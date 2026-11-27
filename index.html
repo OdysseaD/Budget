@@ -127,7 +127,7 @@ details summary{cursor:pointer;font-weight:600}
       <section class="panel sec" style="gap:10px">
         <h2>Mettre à jour tes données</h2>
         <p class="hint" style="margin:0">Ajoute le fichier <b>operations.csv</b> de ta synchro bancaire (dossier Drive « Synchro bancaire »), ou un fichier de données préparé pour toi. L'appli <b>ajoute</b> ce qui manque et ne remplace jamais rien.</p>
-        <div class="toolbar"><button class="primary" id="btnMerge">Ajouter depuis un fichier</button><input type="file" id="mergeFile" accept=".csv,.json,text/csv,application/json" hidden></div>
+        <div class="toolbar"><button class="primary" id="btnMerge">Ajouter depuis un fichier</button><input type="file" id="mergeFile" hidden></div>
         <div id="mergeConfirm"></div>
       </section>
       <section class="panel sec" style="gap:10px">
@@ -144,7 +144,7 @@ details summary{cursor:pointer;font-weight:600}
       <section class="panel sec" style="gap:10px">
         <h2>Sauvegardes</h2>
         <div id="autoZone"></div>
-        <div class="toolbar"><button id="btnBackup2">Télécharger une sauvegarde</button><button id="btnRestore">Restaurer une sauvegarde</button><input type="file" id="restoreFile" accept=".json,application/json" hidden></div>
+        <div class="toolbar"><button id="btnBackup2">Télécharger une sauvegarde</button><button id="btnRestore">Restaurer une sauvegarde</button><input type="file" id="restoreFile" hidden></div>
         <p class="hint" id="lastBackup"></p>
         <div id="restoreConfirm"></div>
         <details><summary>Copies de secours automatiques (7 derniers jours)</summary><div id="snapList" class="tw" style="margin-top:8px"></div></details>
