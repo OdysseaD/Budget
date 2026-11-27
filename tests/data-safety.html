@@ -154,6 +154,11 @@ function fakeSB(store){
  w.__budget.planNote(NOTE);await wait(100);
  ok(txt(d.getElementById("noteConfirm")).includes("Rien de nouveau"),"note read twice adds nothing");
  ok(w.__budget.monthTrack("2026-11").rows.find(r=>r.name==="Courses").reel===83.5,"cash spending counted in the budget");
+ // the note as really written: day headings without month or year, month alone, amount before or after, cents, words, dollars, withdrawals
+ const PN=w.__budget.parseNote("Liquide\n\nMars\nSamedi 21\nRetrait 30 euros\n\nDimanche 22\n2 euros pain\n8,10 cafés\n\nSam 28\n20e. restaurant\n\nSamedi 4 avril\n50cent. photocopies\n\nSamedi 16 mai\n30 euros réparation\nB1234\n\nDim 17\n1.5\n\nMercredi 1er juillet\n1 euro journal\n\n7 août\nGlace 4.5\n\n4 sep voyage\nRetrait 20 dollars\n10 dollars musée\n\n27 septembre\nTrois euros fruits\n100 € ritirati\n\n21 oct. 2026\n2.40 croissant");
+ const pk=PN.map(x=>x.date+" "+x.amount+" "+x.label).join(" | ");
+ ok(pk==="2026-03-22 2 pain | 2026-03-22 8.1 cafés | 2026-03-28 20 restaurant | 2026-04-04 0.5 photocopies | 2026-05-16 30 réparation | 2026-05-17 1.5 Liquide | 2026-07-01 1 journal | 2026-08-07 4.5 Glace | 2026-09-04 8.6 musée (10 $) | 2026-09-27 3 fruits | 2026-10-21 2.4 croissant","note: real-life format read correctly ("+pk+")");
+ ok(PN.withdrawals===3,"note: cash withdrawals are not counted as spending");
  // 9c. projects: monthly set-aside shown in the month's budget
  w.__budget.S.projects.push({id:"p1",kind:"cadeau",label:"Anniversaire",amount:90,date:"2027-01-15",pocket:"",saved:0});
  ok(w.__budget.projectsForMonth("2026-11").length===1&&w.__budget.projectsForMonth("2026-11")[0].pl.monthly===45,"project: 90 € in 2 months = 45 € to set aside this month");
