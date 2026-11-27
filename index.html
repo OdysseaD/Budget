@@ -1892,7 +1892,7 @@ $("mergeFile").addEventListener("change",async()=>{const f=$("mergeFile").files[
    Sync rules: the local copy stays the working copy; "echeancier.cloud" in localStorage remembers the last cloud
    revision seen and whether local changes are not sent yet. Nothing is overwritten silently: if both sides
    changed, the user chooses, and the other version goes into the local snapshots. */
-const CLOUD={url:"",key:""}; /* à remplir avec TON projet Supabase (jamais celui d'Anna) */
+const CLOUD={url:"https://gqoeiacahpcikjetlokr.supabase.co",key:"sb_publishable_wS7OukaEcNAtDHGBSeot6w_cf93vzBB"}; /* clé publique (publishable) : faite pour être dans le code, la sécurité vient des règles RLS */
 const SB_SRC="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js",SB_SRI="sha384-0w2KAL2YHP6wKOkUDzkCDGgVvfmHnj02DHeQ6XcHOgTfFsGyonKOpShMH1x6nk9o";
 const CLOUD_KEY="echeancier.cloud";
 /* back from the bank (Enable Banking adds ?code=…&state=…): keep them, clean the URL before the Supabase client sees it */
