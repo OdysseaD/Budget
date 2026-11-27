@@ -961,7 +961,9 @@ function ebTx(rows){ebLearn(rows);const day=iso(new Date());
   return rows.map(r=>({id:String(r.id||""),acc:ebAcc(r.uid,r.compte),bank:r.banque||"",date:r.date||"",vdate:r.date_valeur||"",amount:r2(num(r.montant)),currency:r.devise||"EUR",label:r.libelle||"",cp:r.contrepartie||"",fetched:day}))
     .filter(t=>t.id&&(t.date||t.vdate))}
 async function bankCall(action){if(!C.sb||!C.sb.functions)return {code:"absent"};
-  let r;try{r=await C.sb.functions.invoke("bank",{body:{action}})}catch(e){return {code:"absent"}}
+  let r;try{r=await C.sb.functions.invoke("bank",{body:{action}});
+    /* the function may have been created as "Bank" in the dashboard: names are case-sensitive */
+    if(r&&r.error&&r.error.context&&r.error.context.status===404)r=await C.sb.functions.invoke("Bank",{body:{action}})}catch(e){return {code:"absent"}}
   if(r&&r.data&&!r.error)return {data:r.data};
   let b=null;try{const c=r&&r.error&&r.error.context;b=c&&typeof c.json==="function"?await c.json():null}catch(e){}
   return {code:(b&&b.error)||"absent",body:b}}
