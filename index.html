@@ -741,12 +741,17 @@ function renderCloudZone(){
   if(!cloudOn()){z.innerHTML=`<p class="hint" style="margin:0">Pas configuré sur cette page.</p>`;return}
   if(C.state==="connecting"&&!C.user){z.innerHTML=`<p class="hint" style="margin:0">Connexion…</p>`;return}
   if(!C.user){
-    z.innerHTML=C.sent?`<p style="margin:0;font-size:.9rem">Lien envoyé à <b>${esc(C.sent)}</b>. Ouvre-le <b>sur cet appareil et dans ce navigateur</b> (regarde aussi les indésirables).</p><div><button class="ghost" id="clAgain">Changer d'adresse</button></div>`
+    z.innerHTML=C.sent?`<p style="margin:0;font-size:.9rem">E-mail envoyé à <b>${esc(C.sent)}</b> (regarde aussi les indésirables). Tape le code à 6 chiffres qu'il contient, ou ouvre le lien <b>sur cet appareil et dans ce navigateur</b>.</p>
+       <form id="clCode" class="toolbar"><input id="clTok" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,10}" required placeholder="code reçu" style="width:9rem"><button class="primary" type="submit">Valider</button></form>
+       <div><button class="ghost" id="clAgain">Changer d'adresse</button></div>`
       :`<p class="hint" style="margin:0">Connecte-toi pour mettre tes données à l'abri et les retrouver sur ton téléphone et ton ordinateur. Tu reçois un lien par e-mail, pas de mot de passe.</p>${C.state==="offline"?`<p class="hint warnc" style="margin:0">Service en ligne injoignable pour l'instant.</p>`:""}
        <form id="clForm" class="toolbar"><input id="clEmail" type="email" required placeholder="ton e-mail" autocomplete="email" style="flex:1;min-width:12rem"><button class="primary" type="submit">Recevoir le lien</button></form>`;
     const f=$("clForm");if(f)f.onsubmit=async e=>{e.preventDefault();const email=$("clEmail").value.trim();if(!email)return;
       try{const r=await C.sb.auth.signInWithOtp({email,options:{emailRedirectTo:location.origin+location.pathname}});if(r.error)throw r.error;C.sent=email;render()}
-      catch(err){toast("Envoi impossible : "+(err&&err.message||"réessaie plus tard"))}};
+      catch(err){const m=String(err&&err.message||"");toast(/rate limit/i.test(m)?"Trop d'e-mails envoyés : le service gratuit en permet 2 par heure. Utilise le dernier e-mail reçu, ou réessaie dans une heure.":"Envoi impossible : "+(m||"réessaie plus tard"))}};
+    const cf=$("clCode");if(cf)cf.onsubmit=async e=>{e.preventDefault();const token=$("clTok").value.trim();if(!token)return;
+      try{const r=await C.sb.auth.verifyOtp({email:C.sent,token,type:"email"});if(r.error)throw r.error;C.sent=null;const u=r.data&&(r.data.user||(r.data.session&&r.data.session.user));if(u&&(!C.user||C.user.id!==u.id)){C.user=u;cloudPull()}render();toast("Connecté")}
+      catch(err){toast("Code refusé : "+(err&&err.message||"réessaie"))}};
     const a=$("clAgain");if(a)a.onclick=()=>{C.sent=null;render()};return}
   const st={ok:"<b class=\"ok\">✓ À jour.</b> Chaque modification est envoyée en ligne.",syncing:"Envoi en cours…",offline:"<b class=\"warnc\">Hors ligne.</b> Tes modifications partiront au retour de la connexion.",conflict:"<b class=\"bad\">À vérifier :</b> choisis une version dans le bandeau en haut.",confirm:"<b class=\"warnc\">En attente :</b> confirme ton compte dans le bandeau en haut."}[C.state]||"";
   z.innerHTML=`<p style="margin:0;font-size:.9rem">Connecté : <b>${esc(C.user.email||"")}</b></p><p style="margin:0;font-size:.9rem">${st}${C.last?` <span class="muted">Dernière synchro à ${esc(new Date(C.last).toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"}))}.</span>`:""}</p>
