@@ -1,0 +1,126 @@
+ÉCHÉANCIER — ta trésorerie de micro-entrepreneuse
+====================================================
+
+OUVRIR L'APPLI
+--------------
+En ligne : https://annabalaguy.github.io/echeancier/
+(ajoute-la à tes favoris, ou sur iPhone : Partager > « Sur l'écran d'accueil »)
+
+Sans compte, tes données ne quittent pas ton navigateur : la page est juste
+servie par GitHub. Avec un compte en ligne (voir plus bas), elles sont aussi
+enregistrées sur ton espace Supabase, accessible à toi seule.
+
+ATTENTION si tu utilisais déjà le fichier en local : la version en ligne ne voit pas
+les données du fichier local (le navigateur les range à part). Pour les récupérer :
+version locale > « Sauvegarder », puis version en ligne > Réglages > « Restaurer ».
+
+Ou, hors ligne :
+1. Dézippe le dossier et range-le à un endroit fixe (par ex. Documents/Echeancier).
+2. Double-clique sur « index.html ». Elle s'ouvre dans ton navigateur.
+3. Astuce : ajoute la page à tes favoris pour la retrouver.
+
+Pas d'installation, pas de compte, pas d'internet nécessaire (sauf pour les polices).
+Rien n'est envoyé nulle part : tout reste sur ton ordinateur.
+
+COMPTE EN LIGNE (recommandé)
+----------------------------
+Réglages > « Compte en ligne » : tape ton e-mail, ouvre le lien reçu SUR CET APPAREIL.
+Ensuite chaque modification est enregistrée en ligne, et tu retrouves tout sur ton
+téléphone ou un autre ordinateur en te connectant avec le même e-mail.
+- Une mise à jour du site ne touche jamais à tes données.
+- Les 60 dernières versions sont gardées en ligne : Réglages > « Versions en ligne ».
+- Si tu modifies sur deux appareils en même temps, l'appli te demande quelle version
+  garder. Rien n'est écrasé sans ton choix ; l'autre version va dans les copies de secours.
+- « Effacer toutes mes données » n'efface que l'appareil, pas la copie en ligne.
+
+IMPORTANT : TES DONNÉES
+-----------------------
+SAUVEGARDE AUTOMATIQUE (Chrome ou Edge sur ordinateur) : Réglages > « Activer la
+sauvegarde automatique ». Choisis un fichier dans un dossier synchronisé (Google Drive,
+iCloud Drive, Dropbox) : chaque modification y est copiée toute seule. À chaque visite,
+le navigateur peut redemander ton accord : clique « Reprendre » dans le bandeau.
+Sur Safari, Firefox ou téléphone, ce n'est pas possible : fais « Sauvegarder » à la main
+(l'appli te le rappelle tous les 14 jours).
+Sur un nouvel ordinateur, choisis ton fichier de sauvegarde existant : l'appli le
+recharge au lieu de l'écraser.
+
+COPIES DE SECOURS : l'appli garde aussi une copie par jour (7 derniers jours) dans le
+navigateur. Réglages > « Copies de secours automatiques » pour revenir en arrière.
+
+- Elles sont enregistrées dans le navigateur, sur cet ordinateur.
+- Ouvre toujours l'appli avec le MÊME navigateur, et ne déplace pas le dossier
+  (sinon le navigateur peut ne plus retrouver tes données).
+- Fais une sauvegarde régulièrement : bouton « Sauvegarder » en haut.
+  Ça télécharge un fichier .json. Garde-le (Drive, clé USB…).
+- Pour changer d'ordinateur : onglet « Réglages & sauvegarde » > « Restaurer une sauvegarde ».
+- Vider l'historique / les données de navigation peut tout effacer. D'où la sauvegarde.
+
+PREMIERS PAS
+------------
+1. Onglet « Réglages & sauvegarde » : vérifie ton activité, la fréquence URSSAF,
+   ton régime de TVA, la TVA payée l'an dernier et ton taux d'imposition
+   (taux de prélèvement à la source, sur impots.gouv.fr). Clique « Ces réglages sont bons ».
+2. Supprime les exemples (bandeau bleu).
+3. Saisis ton solde bancaire (total BNP + Crédit Agricole).
+4. Ajoute tes échéances avec le bouton « + Ajouter » : appels de fonds du syndic, CFE, argent que tu dois,
+   abonnements, et les paiements clients que tu attends.
+   L'URSSAF et la TVA se calculent toutes seules à partir de tes paiements clients.
+
+IMPORTER TES RELEVÉS (CSV)
+--------------------------
+Sur le site de ta banque, dans la liste des opérations, cherche « Télécharger » ou
+« Exporter » et choisis le format CSV (prends 3 mois ou plus). Puis bouton
+« Importer un relevé ». L'appli :
+- retrouve les échéances payées (syndic, URSSAF, impôts…) et les coche,
+- te propose d'ajouter les virements reçus comme paiements clients,
+- remplit l'onglet « Mes dépenses » : catégories, abonnements, frais bancaires.
+Tu peux réimporter un fichier qui chevauche le précédent : les doublons sont ignorés.
+
+DISPONIBLE MAINTENANT
+---------------------
+Solde − impôts déjà dus − factures des 30 prochains jours − grosses échéances ponctuelles
+de l'année (ex. un remboursement dans 2 mois) − coussin. C'est ce que tu peux dépenser.
+Prélèvements automatiques : une fois ton solde mis à jour après leur date, ils sont comptés
+payés tout seuls (décoche « Prélèvement automatique » pour ceux que tu paies à la main).
+Modifier le montant d'une échéance récurrente ne change que l'avenir : le passé est gardé.
+
+BUDGET MENSUEL
+--------------
+Onglet « Budget » :
+- Charges à date : tes échéances qui reviennent (prêt, mutuelle, syndic, taxe
+  foncière…). Saisis-les UNE fois dans l'Échéancier en « Chaque mois / trimestre /
+  année » : le budget les reprend tout seul, ramenées au mois.
+- Provisions, dépenses courantes, épargne : des enveloppes sans date (vacances,
+  train, courses, sorties…), en € par mois ou par an.
+- Coût de vie : le total par mois.
+- À encaisser pour le couvrir : ce que tes clients doivent te payer (TTC) chaque
+  mois, une fois enlevés TVA, URSSAF et impôt.
+- Gardé net : ce qui te reste vraiment de tes paiements clients. C'est ton salaire.
+- Couvert jusqu'au : si plus rien ne rentrait, jusqu'à quand ton argent tiendrait,
+  en comptant tes grosses dépenses ponctuelles déjà prévues.
+Ne mets PAS l'URSSAF, la TVA ni l'impôt dans le budget : l'appli les met déjà de côté
+sur chaque paiement client. Tes acomptes mensuels d'impôt sur le revenu : saisis-les
+en « Autre impôt » et coche « acompte d'impôt sur le revenu ».
+
+AJOUTER DEPUIS UN FICHIER
+-------------------------
+Réglages > « Ajouter depuis un fichier » ajoute des échéances et des lignes de budget
+préparées dans un fichier .json, sans rien remplacer. Ce qui existe déjà est ignoré.
+
+EXPORTER VERS TON CALENDRIER
+----------------------------
+Bouton « Calendrier » : télécharge un fichier .ics. Ouvre-le pour
+ajouter toutes tes échéances (avec rappel 3 jours avant) à Google Agenda, Apple
+Calendrier ou Outlook. Si tu modifies tes échéances, refais un export.
+Astuce Google Agenda : importe-le dans un agenda dédié « Échéancier », que tu pourras
+supprimer et réimporter proprement.
+
+LIMITES À CONNAÎTRE
+-------------------
+- Les taux sont les taux standard 2026 ; vérifie le tien dans ton espace URSSAF
+  (l'ACRE le réduit).
+- Les dates de TVA sont approximatives : le jour exact dépend de ton SIREN.
+- Les formats CSV des banques changent parfois. Si un import ne marche pas,
+  essaie l'autre format proposé par la banque (CSV / Excel-CSV).
+- Ce n'est pas un logiciel de comptabilité ni de facturation : à partir de
+  septembre 2027, tes factures devront passer par une plateforme agréée.
