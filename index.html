@@ -603,11 +603,11 @@ function planNote(text){const P=noteDiff(text);S.notePlan=P;if(S.tab!=="today")s
 function addNoteItems(list){ensureCash();for(const it of list)S.tx.push({id:"cash:"+newId(),acc:CASH,bank:"cash",date:it.date||TODAY,vdate:"",amount:-it.amount,currency:"EUR",label:it.label,cp:"",raw:it.raw,src:"note"})}
 /* lines read wrongly by an earlier version (a day heading taken for an amount, "50cent." for 50 €) are put right */
 function noteRepair(){let n=0;S.tx=S.tx.filter(t=>{if(t.acc!==CASH||t.src!=="note"||!t.raw)return true;const r=parseNote(t.raw);
-    if(!r.length){n++;return false}if(Math.abs(t.amount)!==r[0].amount){t.amount=-r[0].amount;t.label=r[0].label;n++}return true});return n}
+    if(!r.length){n++;return false}if(Math.abs(t.amount)!==r[0].amount){t.amount=-r[0].amount;n++}return true});return n}
 function noteDiff(text){let fixed=noteRepair();const items=parseNote(text);
   /* a line once saved without its date (day heading not understood) gets the date of the note, when it appears only once */
   const cnt={},one={};for(const i of items){cnt[i.raw]=(cnt[i.raw]||0)+1;one[i.raw]=i}const exn={};for(const t of cashTx())if(t.src==="note"&&t.raw)exn[t.raw]=(exn[t.raw]||0)+1;
-  for(const t of cashTx())if(t.src==="note"&&t.raw&&cnt[t.raw]===1&&exn[t.raw]===1&&one[t.raw].date&&t.date!==one[t.raw].date){t.date=one[t.raw].date;fixed++}
+  for(const t of cashTx())if(t.src==="note"&&t.raw&&cnt[t.raw]===1&&exn[t.raw]===1&&((one[t.raw].date&&t.date!==one[t.raw].date)||t.label!==one[t.raw].label)){if(one[t.raw].date)t.date=one[t.raw].date;t.label=one[t.raw].label;fixed++}
   const ex=cashTx();
   const byRaw={},byDA={};for(const t of ex){if(t.raw)byRaw[t.raw]=(byRaw[t.raw]||0)+1;const k=t.date+"|"+Math.abs(t.amount).toFixed(2);byDA[k]=(byDA[k]||0)+1}
   const add=[],dup=[];for(const it of items){const k=(it.date||"")+"|"+it.amount.toFixed(2);
@@ -930,8 +930,13 @@ let inboxAt=0;
 async function inboxCheck(force){
   if(!C.sb||!C.user||S.readOnly||C.state!=="ok"||C.busy)return;if(!force&&Date.now()-inboxAt<60000)return;inboxAt=Date.now();
   let rows;try{const r=await C.sb.from("budget_inbox").select("id,kind,payload,created_at").is("done_at",null).in("kind",["operations","liquide"]).order("id");if(r.error)throw r.error;rows=r.data||[]}catch(e){C.inbox="absent";return}
-  C.inbox="ok";if(!rows.length)return;
-  let nOps=0,nCash=0,nFix=0;const ids=[];
+  C.inbox="ok";let nOps=0,nCash=0,nFix=noteRepair();const ids=[];
+  /* once: re-read the last note already received with the new reader, so lines an older version misread (dates, headings,
+     withdrawals) are put right and the ones it missed are added */
+  if(S.settings.noteFix!==2&&!rows.some(r=>r.kind==="liquide")){try{const r=await C.sb.from("budget_inbox").select("payload,created_at").eq("kind","liquide").order("id",{ascending:false}).limit(1);
+    const x=r&&!r.error&&(r.data||[])[0];if(x&&x.payload&&x.payload.text!=null){const P=noteDiff(String(x.payload.text));if(P.add.length){addNoteItems(P.add);nCash+=P.add.length}nFix+=P.fixed}S.settings.noteFix=2}catch(e){}}
+  if(rows.some(r=>r.kind==="liquide"))S.settings.noteFix=2;
+  if(!rows.length){if(nFix||nCash){commit();toast("Note liquide relue : "+(nFix?plural(nFix,"ligne corrigée","lignes corrigées"):"")+(nFix&&nCash?", ":"")+(nCash?plural(nCash,"ligne ajoutée","lignes ajoutées"):""))}return}
   for(const row of rows){const pl=row.payload||{};ids.push(row.id);
     if(row.kind==="operations"&&pl.csv){const tx=parseSyncCsv(String(pl.csv))||[];const p=planMerge({tx});if(p.tx.length){S.tx.push(...p.tx);nOps+=p.tx.length}}
     if(row.kind==="liquide"&&pl.text!=null){const P=noteDiff(String(pl.text));if(P.add.length){addNoteItems(P.add);nCash+=P.add.length}if(P.fixed)nFix+=P.fixed;S.settings.noteSeen=row.created_at}}

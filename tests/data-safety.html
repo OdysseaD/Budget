@@ -236,6 +236,17 @@ function fakeSB(store){
  d.querySelector('[data-tab="today"]').click();await wait(200);
  d.getElementById("syncNow").click();await wait(300);d.getElementById("syncNow").click();await wait(300);
  ok(store.inbox.filter(r=>r.kind==="sync"&&!r.done_at).length===1,"'sync now' asks the Mac once, even if pressed twice");
+ // h2) a note misread by an older version (no date -> today, day heading and withdrawal counted) is put right from the last note received
+ await clean();{const V=JSON.parse(JSON.stringify(V1));V.accounts.liquide={name:"Liquide",type:"cash",bank:"cash"};
+   const bad=(raw,amount,label)=>({id:"cash:"+raw,acc:"liquide",bank:"cash",date:"2026-11-20",vdate:"",amount:-amount,currency:"EUR",label,cp:"",raw,src:"note"});
+   V.tx.push(bad("SAMEDI 21",21,"Samedi"),bad("RETRAIT 30 EUROS",30,"Retrait"),bad("DIMANCHE 22",22,"Dimanche"),bad("2 EUROS PAIN",2,"pain"),bad("50CENT. PHOTOCOPIES",50,"cent. photocopies"));
+   localStorage.setItem(KEY,JSON.stringify(V))}
+ localStorage.setItem("budget.cloud",JSON.stringify({uid:"u1",rev:3,dirty:false}));
+ store={row:{rev:3,data:JSON.parse(localStorage.getItem(KEY))},user:U,inbox:[{id:1,kind:"liquide",payload:{text:"Liquide\nMars\nSamedi 21\nRetrait 30 euros\nDimanche 22\n2 euros pain\n50cent. photocopies\n3 euros fruits"},done_at:"2026-11-20T10:00:00Z"}]};
+ window.__ECH_FAKE_SB=fakeSB(store);[w,d]=await open();await wait(600);
+ {const c=JSON.parse(localStorage.getItem(KEY)).tx.filter(t=>t.acc==="liquide").map(t=>t.date+" "+(-t.amount)+" "+t.label).sort().join(" | ");
+  ok(c==="2026-03-22 0.5 photocopies | 2026-03-22 2 pain | 2026-03-22 3 fruits","note misread before: headings and withdrawal removed, dates and amounts put right, missing line added ("+c+")")}
+ window.__ECH_FAKE_SB=null;
  // i) "sync now" through the Supabase function (like Anna's app): bank lines land on the right account, nothing doubled
  await clean();localStorage.setItem(KEY,JSON.stringify(V1));localStorage.setItem("budget.cloud",JSON.stringify({uid:"u1",rev:3,dirty:false}));
  const FTX=[{id:"t1",uid:"UID1",banque:"x",compte:"Compte ...1234",date:"2026-11-06",date_valeur:"",montant:-50,devise:"EUR",libelle:"CARTE X1234 05/11 SUPERMARCHE TOTO",contrepartie:""},
