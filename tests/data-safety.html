@@ -37,13 +37,18 @@ const V1={app:"budget",version:1,savedAt:"2026-11-19T10:00:00.000Z",futureField:
 window.__ECH_FAKE_SB=null;
 function fakeSB(store){
   store.calls=[];store.hist=store.hist||[];const copy=x=>JSON.parse(JSON.stringify(x));
-  const from=table=>{const st={op:null,f:{},p:null};
+  const from=table=>{const st={op:null,f:{},p:null,in:{},isnull:false};
     const run=async()=>{store.calls.push(table+":"+st.op);
       if(table==="echeancier_history")return {data:copy(store.hist).reverse(),error:null};
+      if(table==="budget_mac_link"){store.link=copy(st.p);return {data:null,error:null}}
+      if(table==="budget_inbox"){store.inbox=store.inbox||[];const match=r=>(!st.isnull||r.done_at==null)&&(!st.in.kind||st.in.kind.includes(r.kind))&&(!st.f.kind||r.kind===st.f.kind)&&(!st.in.id||st.in.id.includes(r.id));
+        if(st.op==="select")return {data:copy(store.inbox.filter(match)),error:null};
+        if(st.op==="insert"){store.inbox.push({id:store.inbox.length+100,done_at:null,...copy(st.p)});return {data:null,error:null}}
+        if(st.op==="update"){store.inbox.filter(match).forEach(r=>Object.assign(r,st.p));return {data:null,error:null}}}
       if(st.op==="select")return {data:store.row?copy(store.row):null,error:null};
       if(st.op==="insert"){if(store.row)return {data:null,error:{message:"duplicate"}};store.row=copy({data:st.p.data,rev:st.p.rev});return {data:{rev:store.row.rev},error:null}}
       if(st.op==="update"){if(!store.row||store.row.rev!==st.f.rev)return {data:[],error:null};store.hist.push({id:store.hist.length+1,rev:store.row.rev,saved_at:new Date().toISOString(),data:store.row.data});store.row=copy({data:st.p.data,rev:st.p.rev});return {data:[{rev:store.row.rev}],error:null}}};
-    const api={select(){if(!st.op)st.op="select";return api},eq(k,v){st.f[k]=v;return api},order(){return api},limit(){return api},
+    const api={select(){if(!st.op)st.op="select";return api},eq(k,v){st.f[k]=v;return api},is(k,v){if(v===null)st.isnull=true;return api},in(k,v){st.in[k]=v;return api},upsert(p){st.op="upsert";st.p=p;return api},order(){return api},limit(){return api},
       insert(p){st.op="insert";st.p=p;return api},update(p){st.op="update";st.p=p;return api},maybeSingle:run,single:run,then(a,b){return run().then(a,b)}};
     return api};
   return {from,auth:{onAuthStateChange(){return {data:{subscription:{unsubscribe(){}}}}},getSession:async()=>({data:{session:store.user?{user:store.user}:null}}),signInWithOtp:async()=>({error:null}),signOut:async()=>{store.user=null;return {error:null}}}};
@@ -207,6 +212,21 @@ function fakeSB(store){
  d.querySelector('[data-tab="settings"]').click();await wait(100);
  setFile(w,d.getElementById("mergeFile"),{...V1,kind:"ajout"});await wait(300);d.getElementById("mgYes").click();await wait(2400);
  ok(store.row.rev===5&&store.row.data.app==="budget"&&store.hist.some(h=>h.data.app==="echeancier"),"cloud: imported data replaces the old copy, which stays in the online history");
+ // h) what the Mac drops in the mailbox is merged automatically, once
+ await clean();localStorage.setItem(KEY,JSON.stringify(V1));localStorage.setItem("budget.cloud",JSON.stringify({uid:"u1",rev:3,dirty:false}));
+ const MCSV="id,banque,compte,date,date_valeur,montant,devise,statut,libelle,contrepartie,recupere_le\nt1,x,Banque A #aaa111,2026-11-06,2026-11-06,-50.00,EUR,BOOK,CARTE X1234 05/11 SUPERMARCHE TOTO,,2026-11-21\nm1,x,Banque A #aaa111,2026-11-19,2026-11-19,-9.00,EUR,BOOK,SUPERMARCHE TATA,,2026-11-21\n";
+ store={row:{rev:3,data:V1},user:U,inbox:[{id:1,kind:"operations",payload:{csv:MCSV},done_at:null},{id:2,kind:"liquide",payload:{text:"19/11 journal 2,00\n18/11 supermarche 4"},done_at:null},{id:3,kind:"export",payload:{month:"2026-10"},done_at:null}]};
+ window.__ECH_FAKE_SB=fakeSB(store);[w,d]=await open();await wait(600);
+ saved=JSON.parse(localStorage.getItem(KEY));
+ ok(saved.tx.filter(t=>t.id==="m1").length===1&&saved.tx.filter(t=>t.id==="t1").length===1,"mailbox: new bank operations added, known ones not doubled");
+ ok(saved.tx.filter(t=>t.acc==="liquide").length===2,"mailbox: cash note read automatically");
+ ok(store.inbox[0].done_at&&store.inbox[1].done_at&&!store.inbox[2].done_at,"mailbox: items marked as read, export requests left for the Mac");
+ await w.__budget.inboxCheck(true);await wait(100);
+ ok(JSON.parse(localStorage.getItem(KEY)).tx.length===saved.tx.length,"mailbox: nothing added twice");
+ d.querySelector('[data-tab="budget"]').click();await wait(200);
+ d.getElementById("expMac").click();await wait(300);
+ const er=store.inbox.find(r=>r.kind==="export"&&r.payload.month==="2026-11");
+ ok(er&&er.payload.ops.length>0&&er.payload.budgets.length>0,"one click asks the Mac to fill the Excel tab, with the month's rows");
  window.__ECH_FAKE_SB=null;
  await clean();
 }catch(e){ok(false,"exception: "+(e&&e.stack||e))}

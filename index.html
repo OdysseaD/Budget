@@ -487,21 +487,24 @@ function renderToday(){
     <p>${money(T.vie.reel)} dépensés sur ${money(T.vie.budget)} prévus${T.isCur&&left>0?`, soit <b>${money(left/rest)} par jour</b> sur ${rest} jour${rest>1?"s":""}`:""}.</p>
     <p>${T.isCur?(projGap>10?`Au rythme actuel, tu finirais le mois à ${money(T.vie.proj)} : ${money(projGap)} de plus que prévu.`:`Au rythme actuel, tu restes dans ton budget.`):""}</p>
   </div>
+  <div class="cards">
+    <div class="card" id="cSG"><span class="eyebrow">Reste sur SG</span><span class="v">${tr?money(tr.sg):"—"}</span><span class="hint">${tr&&tr.card?`Carte à débiter : ${money(tr.card)}, soit ${money(tr.sg-tr.card)} après.`:""}${si.due?` Paie le ${esc(dLong(si.due))}${si.late?` <b class="bad">en retard</b>`:""}.`:""}</span></div>
+    <div class="card" id="cRev"><span class="eyebrow">Reste sur Revolut</span><span class="v">${tr?money(tr.revolut):"—"}</span><span class="hint">${tr?`Compte courant. Poches : ${money(tr.poches)}.`:""}</span></div>
+    <div class="card" id="cFixes"><span class="eyebrow">Charges fixes du mois</span><span class="v">${money(T.fixes.reel)}</span><span class="hint">sur ${money(T.fixes.budget)} prévus</span></div>
+  </div>
+  ${savCard()}
   <section class="panel sec" style="gap:10px" id="cashPanel"><div class="top"><h2>Liquide</h2><button class="primary" id="cashAdd">+ Dépense en liquide</button></div>
     <p class="hint" style="margin:0">${money(cashMonth(ym))} payés en liquide ce mois-ci. Ajoute une dépense ici, ou colle le texte de ta note : les lignes déjà présentes ne sont jamais ajoutées deux fois.</p>
     <details id="noteBox"${S.notePlan?" open":""}><summary>Coller ma note « liquide »</summary><div class="sec" style="gap:8px;margin-top:8px"><textarea id="noteText" rows="5" placeholder="Colle ici tout le texte de ta note"></textarea><div><button id="noteRead">Lire la note</button></div></div></details>
     <div id="noteConfirm"></div></section>
-  <div class="cards">
-    <div class="card" id="cTreso"><span class="eyebrow">Tout ton argent, estimé</span><span class="v">${tr?money(tr.total):"—"}</span><span class="hint">${tr?`SG ${money(tr.sg)} · Revolut ${money(tr.revolut)} · poches ${money(tr.poches)}`:"Pas encore de solde de référence."}</span></div>
-    <div class="card" id="cCard"><span class="eyebrow">Carte SG à débiter</span><span class="v">${tr?money(tr.card):"—"}</span><span class="hint">Achats à débit différé, déjà comptés dans tes catégories.</span></div>
-    <div class="card" id="cPay"><span class="eyebrow">Prochaine paie</span><span class="v">${si.due?esc(dShort(si.due)):"—"}</span><span class="hint">${si.avg?`≈ ${money(si.avg)}, elle financera ${esc(monthLbl(addMonths(si.due.slice(0,7),1)).toLowerCase())}.`:""}${si.late?` <b class="bad">En retard.</b>`:""}</span></div>
-    <div class="card" id="cFixes"><span class="eyebrow">Charges fixes du mois</span><span class="v">${money(T.fixes.reel)}</span><span class="hint">sur ${money(T.fixes.budget)} prévus</span></div>
-  </div>
   <section class="panel" id="toCheck"><h2>À vérifier</h2>${ck.length?`<div class="list">${ck.map((c,i)=>`<div class="row click" data-ck="${i}"><div class="l"><div>${esc(c.t)}</div></div><span class="muted">›</span></div>`).join("")}</div>`:`<p class="hint">Rien à signaler.</p>`}</section>
   <p class="hint">Données jusqu'au ${tr&&tr.asOf?esc(dLong(tr.asOf)):"—"}. Pour mettre à jour : Réglages → Ajouter depuis un fichier (operations.csv).</p>`;
   el.querySelectorAll("[data-ck]").forEach(x=>x.onclick=()=>{const c=ck[+x.dataset.ck];if(c.filter)S.opsFilter=c.filter;setTab(c.go)});
+  const sc=$("cSav");if(sc)sc.onclick=()=>setTab("history");
   $("cashAdd").onclick=openCash;$("noteRead").onclick=()=>planNote($("noteText").value);renderNotePlan();
 }
+function savCard(){const sv=[...S.savings].sort((a,b)=>a.date<b.date?-1:1);if(!sv.length)return "";const tot=x=>r2(num(x.assurance_vie)+num(x.livret_a)+num(x.ldd)+num(x.poches_epargne)),l=sv[sv.length-1],p=sv.length>1?sv[sv.length-2]:null;
+  return `<div class="card" id="cSav" style="cursor:pointer" data-go="history"><span class="eyebrow">Ton épargne au ${esc(dLong(l.date))}</span><span class="v">${money(tot(l))}</span><span class="hint">Assurance vie ${money(num(l.assurance_vie))} · Livret A ${money(num(l.livret_a))} · LDD ${money(num(l.ldd))} · poches ${money(num(l.poches_epargne))}${p?` · ${tot(l)-tot(p)>=0?"+":""}${money(tot(l)-tot(p))} depuis le ${esc(dShort(p.date))}`:""}</span></div>`}
 function monthPicker(id,ym,list){return `<select id="${id}" aria-label="Mois">${list.map(m=>`<option value="${m}"${m===ym?" selected":""}>${esc(monthLbl(m))}</option>`).join("")}</select>`}
 function renderBudget(){
   const el=$("tab-budget");if(!hasData()){el.innerHTML="";return}
@@ -566,18 +569,20 @@ function parseNote(text){
     const label=(l.slice(0,pick.index)+" "+l.slice(pick.index+pick[0].length)).replace(/[€:;\-–]+/g," ").replace(/\s+/g," ").trim()||"Liquide";
     out.push({date:date||ctx,amount:r2(amount),label,raw:norm(raw)})}
   return out}
-function planNote(text){const items=parseNote(text);const ex=cashTx();
+function planNote(text){const P=noteDiff(text);S.notePlan=P;if(S.tab!=="today")setTab("today");else renderNotePlan()}
+function addNoteItems(list){ensureCash();for(const it of list)S.tx.push({id:"cash:"+newId(),acc:CASH,bank:"cash",date:it.date||TODAY,vdate:"",amount:-it.amount,currency:"EUR",label:it.label,cp:"",raw:it.raw,src:"note"})}
+function noteDiff(text){const items=parseNote(text);const ex=cashTx();
   const byRaw={},byDA={};for(const t of ex){if(t.raw)byRaw[t.raw]=(byRaw[t.raw]||0)+1;const k=t.date+"|"+Math.abs(t.amount).toFixed(2);byDA[k]=(byDA[k]||0)+1}
   const add=[],dup=[];for(const it of items){const k=(it.date||"")+"|"+it.amount.toFixed(2);
     if(byRaw[it.raw]){byRaw[it.raw]--;if(it.date&&byDA[k])byDA[k]--;dup.push(it)}else if(it.date&&byDA[k]){byDA[k]--;dup.push(it)}else add.push(it)}
-  S.notePlan={add,dup,none:!items.length};if(S.tab!=="today")setTab("today");else renderNotePlan()}
+  return {add,dup,none:!items.length}}
 function renderNotePlan(){const z=$("noteConfirm");if(!z)return;const P=S.notePlan;if(!P){z.innerHTML="";return}
   if(P.none){z.innerHTML=`<div class="banner warn"><span>Je n'ai trouvé aucune ligne avec un montant dans ce texte.</span><button class="ghost" id="npNo">OK</button></div>`}
   else if(!P.add.length){z.innerHTML=`<div class="banner info"><span>Rien de nouveau : les ${P.dup.length} dépenses de ta note sont déjà dans l'appli.</span><button class="ghost" id="npNo">OK</button></div>`}
   else z.innerHTML=`<div class="banner info" style="flex-direction:column;align-items:stretch"><span><b>${plural(P.add.length,"nouvelle dépense","nouvelles dépenses")} en liquide</b>${P.dup.length?` (${P.dup.length} déjà dans l'appli, ignorée${P.dup.length>1?"s":""})`:""} :</span>
     <div class="list">${P.add.map(it=>`<div class="row"><div class="l"><div class="t">${esc(it.label)}</div><div class="s">${it.date?esc(dLong(it.date)):"sans date : compté aujourd'hui"} · ${esc(guessCat(it.label))}</div></div><span class="n">${money(-it.amount,true)}</span></div>`).join("")}</div>
     <span class="toolbar"><button class="primary" id="npYes">Ajouter</button><button class="ghost" id="npNo">Annuler</button></span></div>`;
-  const y=$("npYes");if(y)y.onclick=()=>{ensureCash();for(const it of P.add)S.tx.push({id:"cash:"+newId(),acc:CASH,bank:"cash",date:it.date||TODAY,vdate:"",amount:-it.amount,currency:"EUR",label:it.label,cp:"",raw:it.raw,src:"note"});
+  const y=$("npYes");if(y)y.onclick=()=>{addNoteItems(P.add);
     S.notePlan=null;const t=$("noteText");if(t)t.value="";commit();toast("Liquide ajouté")};
   const n=$("npNo");if(n)n.onclick=()=>{S.notePlan=null;renderNotePlan()}}
 /* a Shortcut on the iPhone can open the app with the note's text: .../#liquide=<text> */
@@ -598,8 +603,9 @@ const tsv=rows=>rows.map(r=>r.map(x=>String(x).replace(/[\t\r\n]+/g," ")).join("
 async function copyText(t,what){try{await navigator.clipboard.writeText(t);toast(what+" copiées : colle dans Excel")}catch(e){download("budget-"+Date.now()+".tsv",t,"text/tab-separated-values");toast("Copie impossible ici : fichier téléchargé")}}
 function exportHtml(ym){return `<section class="panel sec" style="gap:10px" id="exportPanel"><h2>Copier vers ton Excel</h2>
   <p class="hint" style="margin:0">L'appli est la référence. Pour archiver ${esc(monthLbl(ym).toLowerCase())} dans ton tracker : duplique ton dernier onglet mensuel, puis colle les opérations en <b>H3</b> (Date, Description, Category, Amount, Source, Finance par) et les budgets dans la colonne C. Les totaux de l'onglet se recalculent tout seuls.</p>
-  <div class="toolbar"><button class="primary" id="expOps">Copier les opérations (${allOps().filter(o=>o.d.slice(0,7)===ym).length})</button><button id="expBud">Copier les budgets</button><button class="ghost" id="expCsv">Télécharger en fichier</button></div></section>`}
-function bindExport(ym){$("expOps").onclick=()=>copyText(tsv(exportRows(ym)),"Opérations");$("expBud").onclick=()=>copyText(tsv(budgetRows(ym)),"Lignes de budget");
+  ${cloudOn()&&C.user?`<div class="toolbar"><button class="primary" id="expMac">Envoyer vers l'Excel</button></div><p class="hint" style="margin:0">Ton Mac crée l'onglet du mois dans ton tracker (une sauvegarde est faite avant), dans l'heure.</p><div id="expStatus"></div><details><summary>Ou copier à la main</summary>`:""}
+  <div class="toolbar"><button class="${cloudOn()&&C.user?"":"primary"}" id="expOps">Copier les opérations (${allOps().filter(o=>o.d.slice(0,7)===ym).length})</button><button id="expBud">Copier les budgets</button><button class="ghost" id="expCsv">Télécharger en fichier</button></div>${cloudOn()&&C.user?"</details>":""}</section>`}
+function bindExport(ym){const em=$("expMac");if(em){em.onclick=()=>requestExport(ym);loadExports()}$("expOps").onclick=()=>copyText(tsv(exportRows(ym)),"Opérations");$("expBud").onclick=()=>copyText(tsv(budgetRows(ym)),"Lignes de budget");
   $("expCsv").onclick=()=>{const q=x=>/[;"\n]/.test(x)?'"'+x.replace(/"/g,'""')+'"':x;download("budget-"+ym+".csv","\ufeff"+[["Date","Description","Category","Amount (EUR)","Source","Finance par"],...exportRows(ym)].map(r=>r.map(q).join(";")).join("\r\n"),"text/csv")}}
 
 function renderOps(){
@@ -812,7 +818,7 @@ async function cloudPull(){
     else if(m.dirty&&hasData()){C.remote=row;C.state="conflict"}
     else takeRemote(row);
   }catch(e){console.error(e);C.state="offline"}
-  C.busy=false;render();if(push)cloudPush();else if(C.again){C.again=false;cloudPull()}
+  C.busy=false;render();if(push)cloudPush();else if(C.again){C.again=false;cloudPull()}else if(C.state==="ok")inboxCheck();
 }
 async function cloudPush(){
   if(!C.sb||!C.user||S.readOnly||C.state==="conflict"||C.state==="confirm")return;if(C.busy){C.again=true;return}
@@ -830,6 +836,36 @@ function keepRemote(){if(!C.remote)return;takeRemote(C.remote);render();toast("V
 function keepLocal(){if(!C.remote)return;snapshotForce(JSON.stringify(C.remote.data));setCmeta({rev:C.remote.rev,dirty:true});C.remote=null;C.state="ok";render();cloudPush();toast("Version de cet appareil gardée. L'autre est dans les copies de secours.")}
 function renderCloudState(){const el=$("cloudState");const t={syncing:"Envoi…",ok:"✓ En ligne",offline:"Hors ligne",conflict:"⚠ À vérifier",confirm:"⚠ À confirmer",connecting:"Connexion…"}[C.state];
   el.hidden=!(C.user&&t);el.textContent=t||"";el.style.color=C.state==="offline"||C.state==="conflict"||C.state==="confirm"?"var(--warn)":""}
+/* ================= what the Mac drops in the mailbox ================= */
+/* The Mac never signs in: with its own secret it can only drop the bank file and the cash note (docs/supabase-mac.sql).
+   Everything is merged here, merge-only, by the same rules as a file added by hand. */
+let inboxAt=0;
+async function inboxCheck(force){
+  if(!C.sb||!C.user||S.readOnly||C.state!=="ok"||C.busy)return;if(!force&&Date.now()-inboxAt<60000)return;inboxAt=Date.now();
+  let rows;try{const r=await C.sb.from("budget_inbox").select("id,kind,payload,created_at").is("done_at",null).in("kind",["operations","liquide"]).order("id");if(r.error)throw r.error;rows=r.data||[]}catch(e){C.inbox="absent";return}
+  C.inbox="ok";if(!rows.length)return;
+  let nOps=0,nCash=0;const ids=[];
+  for(const row of rows){const pl=row.payload||{};ids.push(row.id);
+    if(row.kind==="operations"&&pl.csv){const tx=parseSyncCsv(String(pl.csv))||[];const p=planMerge({tx});if(p.tx.length){S.tx.push(...p.tx);nOps+=p.tx.length}}
+    if(row.kind==="liquide"&&pl.text!=null){const P=noteDiff(String(pl.text));if(P.add.length){addNoteItems(P.add);nCash+=P.add.length}S.settings.noteSeen=row.created_at}}
+  if(nOps||nCash)commit();else persist();
+  try{await C.sb.from("budget_inbox").update({done_at:new Date().toISOString(),result:"lu par l'appli"}).in("id",ids)}catch(e){}
+  const parts=[];if(nOps)parts.push(plural(nOps,"opération bancaire","opérations bancaires"));if(nCash)parts.push(plural(nCash,"dépense en liquide","dépenses en liquide"));
+  if(parts.length)toast("Reçu de ton Mac : "+parts.join(" et "))}
+async function sha256hex(t){const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(t));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("")}
+async function linkMac(){
+  const bytes=new Uint8Array(24);crypto.getRandomValues(bytes);const token=[...bytes].map(x=>x.toString(16).padStart(2,"0")).join("");
+  try{const r=await C.sb.from("budget_mac_link").upsert({user_id:C.user.id,token_hash:await sha256hex(token)});if(r.error)throw r.error}
+  catch(e){toast("Liaison impossible : la boîte aux lettres n'est pas encore installée dans Supabase.");return}
+  C.macToken=token;renderCloudZone();try{await navigator.clipboard.writeText(token);toast("Code du Mac copié")}catch(e){}}
+async function requestExport(ym){
+  try{const r=await C.sb.from("budget_inbox").insert({user_id:C.user.id,kind:"export",payload:{month:ym,label:monthLbl(ym),requested_at:new Date().toISOString(),ops:exportRows(ym),budgets:budgetRows(ym)}});if(r.error)throw r.error;
+    toast("Demande envoyée : ton Mac remplit l'onglet dans l'heure");loadExports()}
+  catch(e){toast("Envoi impossible : "+(e&&e.message||"réessaie"))}}
+async function loadExports(){const z=$("expStatus");if(!z||!C.sb||!C.user)return;
+  try{const r=await C.sb.from("budget_inbox").select("id,payload,created_at,done_at,result").eq("kind","export").order("id",{ascending:false}).limit(3);if(r.error)throw r.error;
+    z.innerHTML=(r.data||[]).map(x=>`<div class="s">${esc((x.payload||{}).label||"")} : ${x.done_at?esc(x.result||"fait")+" ("+esc(new Date(x.done_at).toLocaleString("fr-FR",{dateStyle:"short",timeStyle:"short"}))+")":"en attente de ton Mac"}</div>`).join("")}catch(e){}}
+
 function renderCloudZone(){
   const z=$("cloudZone");if(!z)return;
   if(!cloudOn()){z.innerHTML=`<p class="hint" style="margin:0">Pas configuré sur cette page.</p>`;return}
@@ -849,7 +885,11 @@ function renderCloudZone(){
     const a=$("clAgain");if(a)a.onclick=()=>{C.sent=null;render()};return}
   const st={ok:"<b class=\"ok\">✓ À jour.</b> Chaque modification est envoyée en ligne.",syncing:"Envoi en cours…",offline:"<b class=\"warnc\">Hors ligne.</b> Tes modifications partiront au retour de la connexion.",conflict:"<b class=\"bad\">À vérifier :</b> choisis une version dans le bandeau en haut.",confirm:"<b class=\"warnc\">En attente :</b> confirme ton compte dans le bandeau en haut."}[C.state]||"";
   z.innerHTML=`<p style="margin:0;font-size:.9rem">Connecté : <b>${esc(C.user.email||"")}</b></p><p style="margin:0;font-size:.9rem">${st}${C.last?` <span class="muted">Dernière synchro à ${esc(new Date(C.last).toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"}))}.</span>`:""}</p>
-    <div class="toolbar"><button id="clSync">Synchroniser maintenant</button><button id="clHist">Versions en ligne</button><button class="ghost" id="clOut">Se déconnecter</button></div><div id="clHistBox"></div>`;
+    <div class="toolbar"><button id="clSync">Synchroniser maintenant</button><button id="clHist">Versions en ligne</button><button class="ghost" id="clOut">Se déconnecter</button></div><div id="clHistBox"></div>
+    <div class="sec" style="gap:6px;border-top:1px solid var(--line);padding-top:10px"><h3>Ton Mac</h3>
+      <p class="hint" style="margin:0">Ton Mac dépose chaque jour tes opérations bancaires et ta note « liquide », et remplit ton Excel quand tu le demandes. Il n'a accès qu'à ça.</p>
+      ${C.macToken?`<p style="margin:0;font-size:.9rem"><b>Code copié.</b> Il ne sera plus affiché : colle-le sur ton Mac quand je te le demande.</p><code style="overflow-wrap:anywhere;font-size:.8rem">${esc(C.macToken)}</code>`:`<div><button id="clMac">Relier mon Mac (nouveau code)</button></div>`}</div>`;
+  const mb=$("clMac");if(mb)mb.onclick=linkMac;
   $("clSync").onclick=()=>cloudPull();
   $("clOut").onclick=async()=>{try{await C.sb.auth.signOut()}catch(e){}C.user=null;C.state="signedout";render();toast("Déconnecté. Tes données restent sur cet appareil.")};
   $("clHist").onclick=async()=>{try{const r=await C.sb.from("echeancier_history").select("id,rev,saved_at,data").eq("user_id",C.user.id).order("saved_at",{ascending:false}).limit(15);if(r.error)throw r.error;C.hist=r.data||[]}catch(e){toast("Versions en ligne indisponibles.");return}
@@ -869,7 +909,7 @@ const dayCheck=()=>{if(iso(new Date())!==TODAY&&!document.querySelector("dialog[
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)dayCheck()});
 load();render();readHashNote();window.addEventListener("hashchange",readHashNote);initAutoFile();cloudInit();
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(()=>{});
-window.__budget={S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth};
+window.__budget={S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
 })();
 </script>
 </body>
