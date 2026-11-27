@@ -506,7 +506,7 @@ function renderToday(){
   el.querySelectorAll("[data-ck]").forEach(x=>x.onclick=()=>{const c=ck[+x.dataset.ck];if(c.filter)S.opsFilter=c.filter;setTab(c.go)});
   const sc=$("cSav");if(sc)sc.onclick=()=>setTab("history");
   el.querySelectorAll("[data-go]").forEach(x=>{if(x.id!=="cSav")x.onclick=()=>setTab(x.dataset.go)});
-  const sn=$("syncNow");if(sn){sn.onclick=requestSync;loadSyncStatus()}
+  const sn=$("syncNow");if(sn){sn.onclick=()=>requestSync(false);loadSyncStatus()}
   $("cashAdd").onclick=openCash;$("noteRead").onclick=()=>planNote($("noteText").value);renderNotePlan();
 }
 function savCard(){const sv=[...S.savings].sort((a,b)=>a.date<b.date?-1:1);if(!sv.length)return "";const tot=x=>r2(num(x.assurance_vie)+num(x.livret_a)+num(x.ldd)+num(x.poches_epargne)),l=sv[sv.length-1],p=sv.length>1?sv[sv.length-2]:null;
@@ -791,7 +791,7 @@ function splitCsv(line){const out=[];let cur="",q=false;for(let i=0;i<line.lengt
 function parseSyncCsv(text){const lines=text.replace(/^﻿/,"").split(/\r?\n/).filter(l=>l.trim());if(!lines.length)return null;
   const head=splitCsv(lines[0]).map(h=>h.trim());if(!head.includes("id")||!head.includes("montant")||!head.includes("compte"))return null;
   return lines.slice(1).map(l=>{const v=splitCsv(l),o={};head.forEach((h,i)=>o[h]=v[i]??"");
-    return {id:o.id,acc:accKey(o.compte),bank:o.banque,date:o.date||"",vdate:o.date_valeur||"",amount:r2(num(o.montant)),currency:o.devise||"EUR",label:o.libelle||"",cp:o.contrepartie||"",fetched:o.recupere_le||""}}).filter(t=>t.id&&(t.date||t.vdate))}
+    return {id:o.id,acc:ebAcc("",o.compte),bank:o.banque,date:o.date||"",vdate:o.date_valeur||"",amount:r2(num(o.montant)),currency:o.devise||"EUR",label:o.libelle||"",cp:o.contrepartie||"",fetched:o.recupere_le||""}}).filter(t=>t.id&&(t.date||t.vdate))}
 function planMerge(d){
   const p={tx:[],accounts:[],categories:[],rules:[],learned:[],balances:[],months:[],history:[],savings:[],projects:[],budgets:[],settings:[]};
   const ids=new Set(S.tx.map(t=>t.id));for(const t of d.tx||[])if(t&&t.id&&!ids.has(t.id)){ids.add(t.id);p.tx.push(t)}
@@ -874,7 +874,7 @@ async function cloudPull(){
     else if(m.dirty&&hasData()){C.remote=row;C.state="conflict"}
     else takeRemote(row);
   }catch(e){console.error(e);C.state="offline"}
-  C.busy=false;render();if(push)cloudPush();else if(C.again){C.again=false;cloudPull()}else if(C.state==="ok")inboxCheck();
+  C.busy=false;render();if(push)cloudPush();else if(C.again){C.again=false;cloudPull()}else if(C.state==="ok"){inboxCheck();autoSync()}
 }
 async function cloudPush(){
   if(!C.sb||!C.user||S.readOnly||C.state==="conflict"||C.state==="confirm")return;if(C.busy){C.again=true;return}
@@ -918,17 +918,51 @@ async function requestExport(ym){
   try{const r=await C.sb.from("budget_inbox").insert({user_id:C.user.id,kind:"export",payload:{month:ym,label:monthLbl(ym),requested_at:new Date().toISOString(),ops:exportRows(ym),budgets:budgetRows(ym)}});if(r.error)throw r.error;
     toast("Demande envoyée : ton Mac remplit l'onglet dans l'heure");loadExports()}
   catch(e){toast("Envoi impossible : "+(e&&e.message||"réessaie"))}}
-/* "Synchroniser maintenant": the Mac fetches the bank right away (at most 3 extra times a day, the bank's limit) */
-let syncPoll=null;
-async function requestSync(){if(!C.sb||!C.user)return;
+/* "Synchroniser maintenant": like Anna's app, a small Supabase function ("bank", supabase/functions/bank) asks the bank
+   directly, read-only; its private key stays in Supabase. If the function is not installed yet, the Mac does it instead. */
+let syncPoll=null,syncing=false;
+/* the function gives the bank's account number (uid); the account it belongs to is learned from operations we already have
+   (same ids as the Mac file), so SG, card and Revolut lines land in the right place */
+function ebAcc(uid,label){const M=S.settings.ebAcc||{};return M[uid]||M["l:"+label]||accKey(label)}
+function ebLearn(rows){const M=S.settings.ebAcc||(S.settings.ebAcc={}),by=new Map(S.tx.map(t=>[t.id,t.acc]));
+  for(const r of rows){const a=by.get(r.id);if(!a)continue;if(r.uid&&!M[r.uid])M[r.uid]=a;if(r.compte&&!/#[0-9a-z]{4,}\s*$/i.test(r.compte)&&!M["l:"+r.compte])M["l:"+r.compte]=a}}
+function ebTx(rows){ebLearn(rows);const day=iso(new Date());
+  return rows.map(r=>({id:String(r.id||""),acc:ebAcc(r.uid,r.compte),bank:r.banque||"",date:r.date||"",vdate:r.date_valeur||"",amount:r2(num(r.montant)),currency:r.devise||"EUR",label:r.libelle||"",cp:r.contrepartie||"",fetched:day}))
+    .filter(t=>t.id&&(t.date||t.vdate))}
+async function bankCall(action){if(!C.sb||!C.sb.functions)return {code:"absent"};
+  let r;try{r=await C.sb.functions.invoke("bank",{body:{action}})}catch(e){return {code:"absent"}}
+  if(r&&r.data&&!r.error)return {data:r.data};
+  let b=null;try{const c=r&&r.error&&r.error.context;b=c&&typeof c.json==="function"?await c.json():null}catch(e){}
+  return {code:(b&&b.error)||"absent",body:b}}
+async function requestSync(auto){if(!C.sb||!C.user||S.readOnly||syncing)return;syncing=true;const btn=$("syncNow");if(btn&&!auto){btn.disabled=true;btn.textContent="Synchro en cours…"}
+  try{const r=await bankCall("sync");
+    if(r.data&&Array.isArray(r.data.transactions)){const d=r.data,p=planMerge({tx:ebTx(d.transactions)});if(p.tx.length)S.tx.push(...p.tx);
+      S.settings.bankSync={at:new Date().toISOString(),n:p.tx.length,errors:(d.errors||[]).map(e=>e.bank+" "+(e.account||"")),links:d.links||[]};commit();
+      if(!auto||p.tx.length)toast(p.tx.length?"Comptes à jour : "+plural(p.tx.length,"nouvelle opération","nouvelles opérations"):"Comptes à jour : rien de nouveau");return}
+    if(auto)return;
+    if(r.code==="limit"){toast("Déjà 4 synchros en 24 heures, la limite de la banque : réessaie plus tard.");return}
+    if(r.code==="bank_error"){toast("La banque n'a pas répondu, réessaie dans un moment.");return}
+    if(r.code==="not_signed_in"){toast("Reconnecte-toi à ton compte en ligne, puis réessaie.");return}
+    await macSync()}
+  finally{syncing=false;if(btn&&btn.isConnected){btn.disabled=false;btn.textContent="Synchroniser maintenant"}loadSyncStatus()}}
+async function macSync(){
   try{const q=await C.sb.from("budget_inbox").select("id").eq("kind","sync").is("done_at",null);if(q.error)throw q.error;
     if(!(q.data||[]).length){const r=await C.sb.from("budget_inbox").insert({user_id:C.user.id,kind:"sync",payload:{requested_at:new Date().toISOString()}});if(r.error)throw r.error}
     toast("Demandé à ton Mac : tes comptes arrivent d'ici 10 minutes");clearInterval(syncPoll);let n=0;
-    syncPoll=setInterval(()=>{if(++n>20){clearInterval(syncPoll);return}cloudPull();loadSyncStatus()},60000);loadSyncStatus()}
-  catch(e){toast("Impossible pour l'instant : ton Mac n'est pas encore relié à l'appli.")}}
-async function loadSyncStatus(){const z=$("syncStatus");if(!z||!C.sb||!C.user)return;
-  try{const r=await C.sb.from("budget_inbox").select("created_at,done_at,result").eq("kind","sync").order("id",{ascending:false}).limit(1);if(r.error)throw r.error;const x=(r.data||[])[0];
-    z.textContent=!x?"":x.done_at?(x.result||"Fait")+" ("+new Date(x.done_at).toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"})+")":"Demande en cours, ton Mac s'en occupe."}catch(e){}}
+    syncPoll=setInterval(()=>{if(++n>20){clearInterval(syncPoll);return}cloudPull();loadSyncStatus()},60000)}
+  catch(e){toast("Impossible pour l'instant : ni la fonction bancaire ni ton Mac ne sont encore installés.")}}
+/* on opening, at most every 12 hours (2 a day), once the function has worked: leaves room for the button within the bank's 4 a day */
+function autoSync(){const b=S.settings.bankSync;if(!b||!b.at||Date.now()-Date.parse(b.at)<12*3600e3)return;requestSync(true)}
+const hm=d=>new Date(d).toLocaleString("fr-FR",{weekday:"short",hour:"2-digit",minute:"2-digit"});
+function bankWarn(){const b=S.settings.bankSync;if(!b)return "";const w=[];
+  for(const l of b.links||[]){if(l.status==="expired")w.push(`L'accès ${l.bank} a expiré : il faut le renouveler.`);
+    else if(l.valid_until&&Date.parse(l.valid_until)-Date.now()<30*864e5)w.push(`L'accès ${l.bank} expire le ${dLong(String(l.valid_until).slice(0,10))} : pense à le renouveler.`)}
+  if((b.errors||[]).length)w.push("Pas de réponse pour : "+b.errors.join(", ")+".");return w.join(" ")}
+async function loadSyncStatus(){const z=$("syncStatus");if(!z||!C.sb||!C.user)return;const b=S.settings.bankSync;
+  let mac=null;try{const r=await C.sb.from("budget_inbox").select("created_at,done_at,result").eq("kind","sync").order("id",{ascending:false}).limit(1);if(!r.error)mac=(r.data||[])[0]||null}catch(e){}
+  if(!z.isConnected)return;
+  if(b&&(!mac||Date.parse(b.at)>=Date.parse(mac.created_at))){z.textContent=`Dernière synchro ${hm(b.at)} : ${b.n?plural(b.n,"nouvelle opération","nouvelles opérations"):"rien de nouveau"}. ${bankWarn()}`.trim();return}
+  z.textContent=!mac?"":mac.done_at?(mac.result||"Fait")+" ("+hm(mac.done_at)+")":"Demande en cours, ton Mac s'en occupe."}
 async function loadExports(){const z=$("expStatus");if(!z||!C.sb||!C.user)return;
   try{const r=await C.sb.from("budget_inbox").select("id,payload,created_at,done_at,result").eq("kind","export").order("id",{ascending:false}).limit(3);if(r.error)throw r.error;
     z.innerHTML=(r.data||[]).map(x=>`<div class="s">${esc((x.payload||{}).label||"")} : ${x.done_at?esc(x.result||"fait")+" ("+esc(new Date(x.done_at).toLocaleString("fr-FR",{dateStyle:"short",timeStyle:"short"}))+")":"en attente de ton Mac"}</div>`).join("")}catch(e){}}
@@ -963,8 +997,12 @@ function renderCloudZone(){
       <form id="pwSet" class="toolbar"><input id="pwNew" type="password" required minlength="8" placeholder="8 caractères minimum" autocomplete="new-password" style="flex:1;min-width:12rem"><button type="submit">Enregistrer le mot de passe</button></form></div>
     <div class="sec" style="gap:6px;border-top:1px solid var(--line);padding-top:10px"><h3>Ton Mac</h3>
       <p class="hint" style="margin:0">Ton Mac dépose chaque jour tes opérations bancaires et ta note « liquide », et remplit ton Excel quand tu le demandes. Il n'a accès qu'à ça.</p>
-      ${C.macToken?`<p style="margin:0;font-size:.9rem"><b>Code copié.</b> Il ne sera plus affiché : colle-le sur ton Mac quand je te le demande.</p><code style="overflow-wrap:anywhere;font-size:.8rem">${esc(C.macToken)}</code>`:`<div><button id="clMac">Relier mon Mac (nouveau code)</button></div>`}</div>`;
+      ${C.macToken?`<p style="margin:0;font-size:.9rem"><b>Code copié.</b> Il ne sera plus affiché : colle-le sur ton Mac quand je te le demande.</p><code style="overflow-wrap:anywhere;font-size:.8rem">${esc(C.macToken)}</code>`:`<div><button id="clMac">Relier mon Mac (nouveau code)</button></div>`}</div>
+    <div class="sec" style="gap:6px;border-top:1px solid var(--line);padding-top:10px"><h3>Ta banque</h3>
+      <p class="hint" style="margin:0">Le bouton « Synchroniser maintenant » interroge ta banque par une petite fonction de ton Supabase, en lecture seule. Pour l'installer, on te demande ton numéro d'utilisateur : c'est lui qui réserve la fonction à toi seul.</p>
+      <div class="toolbar"><code style="overflow-wrap:anywhere;font-size:.8rem">${esc(C.user.id)}</code><button id="clUid">Copier</button></div></div>`;
   const mb=$("clMac");if(mb)mb.onclick=linkMac;
+  const ub=$("clUid");if(ub)ub.onclick=async()=>{try{await navigator.clipboard.writeText(C.user.id);toast("Numéro copié")}catch(e){toast("Copie impossible : sélectionne-le à la main")}};
   const ps=$("pwSet");if(ps)ps.onsubmit=async e=>{e.preventDefault();try{const r=await C.sb.auth.updateUser({password:$("pwNew").value});if(r.error)throw r.error;$("pwNew").value="";toast("Mot de passe enregistré : tu peux te connecter avec partout")}catch(err){toast("Impossible : "+(err&&err.message||"réessaie"))}};
   $("clSync").onclick=()=>cloudPull();
   $("clOut").onclick=async()=>{try{await C.sb.auth.signOut()}catch(e){}C.user=null;C.state="signedout";render();toast("Déconnecté. Tes données restent sur cet appareil.")};

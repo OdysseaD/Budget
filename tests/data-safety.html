@@ -51,7 +51,8 @@ function fakeSB(store){
     const api={select(){if(!st.op)st.op="select";return api},eq(k,v){st.f[k]=v;return api},is(k,v){if(v===null)st.isnull=true;return api},in(k,v){st.in[k]=v;return api},upsert(p){st.op="upsert";st.p=p;return api},order(){return api},limit(){return api},
       insert(p){st.op="insert";st.p=p;return api},update(p){st.op="update";st.p=p;return api},maybeSingle:run,single:run,then(a,b){return run().then(a,b)}};
     return api};
-  return {from,auth:{onAuthStateChange(){return {data:{subscription:{unsubscribe(){}}}}},getSession:async()=>({data:{session:store.user?{user:store.user}:null}}),signInWithOtp:async()=>({error:null}),signOut:async()=>{store.user=null;return {error:null}}}};
+  return {from,auth:{onAuthStateChange(){return {data:{subscription:{unsubscribe(){}}}}},getSession:async()=>({data:{session:store.user?{user:store.user}:null}}),signInWithOtp:async()=>({error:null}),signOut:async()=>{store.user=null;return {error:null}}},
+    functions:store.fn?{invoke:async(name,o)=>{store.fnCalls=(store.fnCalls||0)+1;return store.fn(name,o)}}:undefined};
 }
 (async()=>{try{
  // 1. saved data loads and survives a change, field by field
@@ -230,6 +231,27 @@ function fakeSB(store){
  d.querySelector('[data-tab="today"]').click();await wait(200);
  d.getElementById("syncNow").click();await wait(300);d.getElementById("syncNow").click();await wait(300);
  ok(store.inbox.filter(r=>r.kind==="sync"&&!r.done_at).length===1,"'sync now' asks the Mac once, even if pressed twice");
+ // i) "sync now" through the Supabase function (like Anna's app): bank lines land on the right account, nothing doubled
+ await clean();localStorage.setItem(KEY,JSON.stringify(V1));localStorage.setItem("budget.cloud",JSON.stringify({uid:"u1",rev:3,dirty:false}));
+ const FTX=[{id:"t1",uid:"UID1",banque:"x",compte:"Compte ...1234",date:"2026-11-06",date_valeur:"",montant:-50,devise:"EUR",libelle:"CARTE X1234 05/11 SUPERMARCHE TOTO",contrepartie:""},
+   {id:"f2",uid:"UID1",banque:"x",compte:"Compte ...1234",date:"2026-11-20",date_valeur:"",montant:-12.3,devise:"EUR",libelle:"SUPERMARCHE TUTU",contrepartie:""},
+   {id:"f3",uid:"UID9",banque:"y",compte:"Autre ...9999",date:"2026-11-20",date_valeur:"",montant:-1,devise:"EUR",libelle:"X",contrepartie:""}];
+ let fnMode="ok";
+ store={row:{rev:3,data:V1},user:U,inbox:[],fn:async(name,o)=>{if(name!=="bank")return {data:null,error:{}};
+   if(fnMode==="limit")return {data:null,error:{context:{json:async()=>({error:"limit"})}}};
+   return {data:{transactions:FTX,accounts:[],errors:[],links:[{bank:"x",status:"ok",valid_until:"2027-05-26T00:00:00Z"}]},error:null}}};
+ window.__ECH_FAKE_SB=fakeSB(store);[w,d]=await open();await wait(600);
+ ok(!store.fnCalls,"bank function: no automatic sync before it has worked once");
+ d.getElementById("syncNow").click();await wait(400);
+ saved=JSON.parse(localStorage.getItem(KEY));
+ ok(saved.tx.filter(t=>t.id==="t1").length===1&&saved.tx.some(t=>t.id==="f2"&&t.acc==="#aaa111"&&t.amount===-12.3),"bank function: new operation added on the account learned from a known one, known one not doubled");
+ ok(saved.tx.some(t=>t.id==="f3"&&t.acc==="Autre ...9999"),"bank function: an unknown account keeps the bank's name");
+ ok(!store.inbox.some(r=>r.kind==="sync"),"bank function: the Mac is not asked when the function answers");
+ ok(txt(d.getElementById("syncStatus")).includes("Dernière synchro"),"bank function: last sync shown");
+ const n1=saved.tx.length;d.getElementById("syncNow").click();await wait(400);
+ ok(JSON.parse(localStorage.getItem(KEY)).tx.length===n1,"bank function: pressing again adds nothing twice");
+ fnMode="limit";d.getElementById("syncNow").click();await wait(400);
+ ok(!store.inbox.some(r=>r.kind==="sync")&&txt(d.getElementById("toast")||d.body).includes("limite"),"bank function: the bank's daily limit is explained, not sent to the Mac");
  window.__ECH_FAKE_SB=null;
  await clean();
 }catch(e){ok(false,"exception: "+(e&&e.stack||e))}

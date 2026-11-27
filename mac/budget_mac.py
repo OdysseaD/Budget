@@ -17,6 +17,9 @@ Usage :
         (lit le code dans le presse-papiers du Mac, sans l'afficher)
   python3 budget_mac.py tout          ce que fait le LaunchAgent toutes les 10 minutes
   python3 budget_mac.py note          affiche ce que le script lit dans la note (pour vérifier)
+  python3 budget_mac.py transferer-banques
+        confie à la fonction « bank » de Supabase les accès SG et Revolut déjà validés sur ce Mac
+        (sessions.json), pour que le bouton de l'appli interroge la banque sans le Mac
 """
 import datetime as dt, hashlib, json, os, re, shutil, subprocess, sys, tempfile, urllib.request
 
@@ -236,6 +239,20 @@ def traiter_demandes(cfg, etat):
             rpc(cfg, "budget_mac_done", {"p_token": cfg["token"], "p_id": d["id"], "p_result": resultat})
 
 
+def cmd_transferer_banques():
+    cfg = lire(CONFIG, {})
+    if not cfg.get("token"):
+        sys.exit("Mac pas encore relié : lance « relier ».")
+    s = lire(os.path.join(DOSSIER, "sessions.json"), {})
+    banques = [{"aspsp": nom, "session_id": b.get("session_id"), "valid_until": b.get("valide_jusqua") or "",
+                "accounts": [{"uid": c["uid"], "name": c.get("nom", ""), "last4": c.get("iban_fin", "")} for c in b.get("comptes", [])]}
+               for nom, b in s.get("banques", {}).items() if b.get("session_id")]
+    if not banques:
+        sys.exit("Aucun accès bancaire trouvé dans sessions.json.")
+    n = rpc(cfg, "budget_mac_bank_import", {"p_token": cfg["token"], "p_banks": banques})
+    log(f"Accès bancaires confiés à l'appli : {n} banque(s) (" + ", ".join(f"{b['aspsp']} : {len(b['accounts'])} compte(s)" for b in banques) + ").")
+
+
 def cmd_tout():
     cfg = lire(CONFIG, {})
     if not cfg.get("token"):
@@ -254,6 +271,8 @@ if __name__ == "__main__":
         cmd_relier(sys.argv[2:])
     elif c == "tout":
         cmd_tout()
+    elif c == "transferer-banques":
+        cmd_transferer_banques()
     elif c == "note":
         print(note_texte(lire(CONFIG, {}).get("note", "liquide")))
     else:
