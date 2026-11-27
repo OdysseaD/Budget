@@ -1,0 +1,234 @@
+#!/usr/bin/env python3
+"""Budget : le petit facteur du Mac (aucune IA, aucune donnée personnelle dans ce fichier).
+
+Toutes les heures (LaunchAgent) :
+  - dépose le fichier d'opérations bancaires s'il a changé (synchro Enable Banking du matin) ;
+  - dépose le texte de ta note « liquide » si elle a changé ;
+  - traite les demandes « Envoyer vers l'Excel » de l'appli : copie de sauvegarde du tracker,
+    puis nouvel onglet du mois rempli (opérations en H3, budgets en colonne C).
+
+Le Mac n'a qu'un code secret limité (créé dans l'appli : Réglages > Ton Mac). Avec lui, il peut
+seulement déposer ces deux choses et lire les demandes d'Excel. Il ne lit jamais tes données.
+
+Usage :
+  python3 budget_mac.py relier --tracker "chemin/du/tracker.xlsx" --sauvegardes "dossier"
+        (lit le code dans le presse-papiers du Mac, sans l'afficher)
+  python3 budget_mac.py tout          ce que fait le LaunchAgent toutes les heures
+  python3 budget_mac.py note          affiche ce que le script lit dans la note (pour vérifier)
+"""
+import datetime as dt, hashlib, json, os, re, shutil, subprocess, sys, tempfile, urllib.request
+
+DOSSIER = os.path.dirname(os.path.abspath(__file__))
+CONFIG = os.path.join(DOSSIER, "mac_link.json")
+ETAT = os.path.join(DOSSIER, "mac_state.json")
+JOURNAL = os.path.join(DOSSIER, "journal.txt")
+SUPABASE_URL = "https://gqoeiacahpcikjetlokr.supabase.co"
+SUPABASE_KEY = "sb_publishable_wS7OukaEcNAtDHGBSeot6w_cf93vzBB"  # publique par nature
+
+
+def log(msg):
+    ligne = f"{dt.datetime.now():%Y-%m-%d %H:%M} [mac] {msg}"
+    print(ligne)
+    with open(JOURNAL, "a") as f:
+        f.write(ligne + "\n")
+
+
+def lire(chemin, defaut):
+    try:
+        with open(chemin) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return defaut
+
+
+def ecrire(chemin, obj):
+    with open(chemin, "w") as f:
+        json.dump(obj, f, indent=1, ensure_ascii=False)
+    os.chmod(chemin, 0o600)
+
+
+def rpc(cfg, nom, args):
+    req = urllib.request.Request(f"{SUPABASE_URL}/rest/v1/rpc/{nom}", data=json.dumps(args).encode(), method="POST",
+                                 headers={"apikey": SUPABASE_KEY, "Authorization": "Bearer " + SUPABASE_KEY,
+                                          "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            corps = r.read()
+            return json.loads(corps) if corps else None
+    except urllib.error.HTTPError as e:
+        raise RuntimeError(f"{nom} : erreur {e.code} {e.read().decode()[:300]}")
+
+
+def empreinte(texte):
+    return hashlib.sha256(texte.encode()).hexdigest()
+
+
+# ---------- liaison ----------
+def cmd_relier(args):
+    code = subprocess.run(["pbpaste"], capture_output=True, text=True).stdout.strip()
+    if not re.fullmatch(r"[0-9a-f]{48}", code):
+        sys.exit("Le presse-papiers ne contient pas le code du Mac. Dans l'appli : Réglages > Ton Mac > Relier mon Mac, puis relance.")
+    cfg = lire(CONFIG, {})
+    cfg["token"] = code
+    for i, a in enumerate(args):
+        if a == "--tracker":
+            cfg["tracker"] = os.path.expanduser(args[i + 1])
+        if a == "--sauvegardes":
+            cfg["sauvegardes"] = os.path.expanduser(args[i + 1])
+        if a == "--note":
+            cfg["note"] = args[i + 1]
+    cfg.setdefault("note", "liquide")
+    cfg.setdefault("operations", os.path.join(DOSSIER, "operations.csv"))
+    ecrire(CONFIG, cfg)
+    try:
+        rpc(cfg, "budget_mac_exports", {"p_token": code})
+        log("Mac relié à l'appli (code vérifié).")
+    except RuntimeError as e:
+        sys.exit(f"Code refusé par le coffre en ligne : {e}")
+
+
+# ---------- dépôts ----------
+def note_texte(nom):
+    script = f'''tell application "Notes"
+  set L to (every note whose name is "{nom}")
+  if (count of L) = 0 then set L to (every note whose name contains "{nom}")
+  if (count of L) = 0 then return ""
+  return plaintext of item 1 of L
+end tell'''
+    r = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=60)
+    if r.returncode != 0:
+        raise RuntimeError("lecture de la note impossible : " + r.stderr.strip()[:200])
+    return r.stdout
+
+
+def deposer(cfg, etat):
+    ops = cfg.get("operations")
+    if ops and os.path.exists(ops):
+        with open(ops, encoding="utf-8") as f:
+            csv = f.read()
+        h = empreinte(csv)
+        if etat.get("operations") != h:
+            rpc(cfg, "budget_mac_push", {"p_token": cfg["token"], "p_kind": "operations", "p_payload": {"csv": csv}})
+            etat["operations"] = h
+            log(f"Opérations déposées ({csv.count(chr(10))} lignes).")
+    try:
+        texte = note_texte(cfg.get("note", "liquide"))
+    except Exception as e:  # noqa: BLE001 - une note illisible ne bloque pas le reste
+        log(str(e))
+        return
+    if texte.strip():
+        h = empreinte(texte)
+        if etat.get("note") != h:
+            rpc(cfg, "budget_mac_push", {"p_token": cfg["token"], "p_kind": "liquide", "p_payload": {"text": texte}})
+            etat["note"] = h
+            log("Note « liquide » déposée.")
+
+
+# ---------- Excel ----------
+def nombre(x):
+    try:
+        return float(str(x).replace(",", "."))
+    except ValueError:
+        return x
+
+
+def date_fr(s):
+    try:
+        return dt.datetime.strptime(s, "%d/%m/%Y")
+    except ValueError:
+        return s
+
+
+def remplir_excel(cfg, demande):
+    import openpyxl  # installé une fois : python3 -m pip install --user openpyxl
+    tracker = cfg.get("tracker")
+    if not tracker or not os.path.exists(tracker):
+        return True, "Tracker introuvable sur le Mac : rien n'a été modifié."
+    dossier, nom = os.path.split(tracker)
+    if os.path.exists(os.path.join(dossier, "~$" + nom)):
+        return False, "Excel est ouvert : réessai à l'heure suivante."
+    p = demande["payload"]
+    mois = p["month"]                                   # "2026-11"
+    titre = mois[5:7] + mois[2:4] + " Appli"            # "1126 Appli", comme tes onglets « 1026 AI »
+    sauv = cfg.get("sauvegardes") or dossier
+    os.makedirs(sauv, exist_ok=True)
+    copie = os.path.join(sauv, f"{os.path.splitext(nom)[0]} - avant {titre} - {dt.datetime.now():%Y-%m-%d %H%M%S}.xlsx")
+    shutil.copy2(tracker, copie)
+    wb = openpyxl.load_workbook(tracker)
+    if titre in wb.sheetnames:
+        ws = wb[titre]
+    else:
+        modeles = sorted([n for n in wb.sheetnames if re.fullmatch(r"\d{4} (AI|Appli)", n)], key=lambda n: (n[2:4], n[0:2]))
+        if not modeles:
+            return True, "Aucun onglet mensuel modèle (« MMAA AI ») trouvé : rien n'a été modifié."
+        src = wb[modeles[-1]]
+        ws = wb.copy_worksheet(src)
+        ws.title = titre
+        wb._sheets.remove(ws)
+        wb._sheets.insert(wb._sheets.index(src) + 1, ws)
+    ops, budgets = p.get("ops", []), p.get("budgets", [])
+    derniere = max(ws.max_row, 3 + len(ops))
+    for r in range(3, derniere + 1):
+        for c in range(8, 14):
+            ws.cell(r, c).value = None
+    for i, (d, desc, cat, montant, source, via) in enumerate(ops):
+        r = 3 + i
+        ws.cell(r, 8).value = date_fr(d)
+        ws.cell(r, 8).number_format = "DD/MM/YYYY"
+        ws.cell(r, 9).value = desc
+        ws.cell(r, 10).value = cat
+        ws.cell(r, 11).value = nombre(montant)
+        ws.cell(r, 12).value = source
+        ws.cell(r, 13).value = via
+    fin = max(103, 2 + len(ops))
+    plage = re.compile(r"(\$[A-Z]{1,2}\$3:\$[A-Z]{1,2}\$)(\d+)")
+    for row in ws.iter_rows():
+        for cell in row:
+            if isinstance(cell.value, str) and cell.value.startswith("="):
+                cell.value = plage.sub(lambda m: m.group(1) + str(max(int(m.group(2)), fin)), cell.value)
+    prevu = {n: nombre(v) for n, v in budgets}
+    for r in range(1, ws.max_row + 1):
+        item = ws.cell(r, 2).value
+        if isinstance(item, str) and item in prevu and not str(ws.cell(r, 3).value or "").startswith("="):
+            ws.cell(r, 3).value = prevu[item]
+    ws.cell(1, 1).value = f"{p.get('label', mois)} - réel (envoyé depuis l'appli le {dt.datetime.now():%d/%m/%Y})"
+    fd, tmp = tempfile.mkstemp(suffix=".xlsx", dir=dossier)
+    os.close(fd)
+    wb.save(tmp)
+    os.replace(tmp, tracker)
+    return True, f"Onglet « {titre} » rempli ({len(ops)} opérations). Copie de sécurité faite avant."
+
+
+def traiter_exports(cfg):
+    for d in rpc(cfg, "budget_mac_exports", {"p_token": cfg["token"]}) or []:
+        try:
+            fini, resultat = remplir_excel(cfg, d)
+        except Exception as e:  # noqa: BLE001
+            fini, resultat = True, f"Échec, tracker non modifié : {e}"[:400]
+        log(resultat)
+        if fini:
+            rpc(cfg, "budget_mac_done", {"p_token": cfg["token"], "p_id": d["id"], "p_result": resultat})
+
+
+def cmd_tout():
+    cfg = lire(CONFIG, {})
+    if not cfg.get("token"):
+        sys.exit("Mac pas encore relié : lance « relier ».")
+    etat = lire(ETAT, {})
+    try:
+        deposer(cfg, etat)
+    finally:
+        ecrire(ETAT, etat)
+    traiter_exports(cfg)
+
+
+if __name__ == "__main__":
+    c = sys.argv[1] if len(sys.argv) > 1 else ""
+    if c == "relier":
+        cmd_relier(sys.argv[2:])
+    elif c == "tout":
+        cmd_tout()
+    elif c == "note":
+        print(note_texte(lire(CONFIG, {}).get("note", "liquide")))
+    else:
+        print(__doc__)
