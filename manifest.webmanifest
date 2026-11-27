@@ -1,7 +1,7 @@
 {
-  "name": "Échéancier",
-  "short_name": "Échéancier",
-  "description": "Ta trésorerie de micro-entrepreneuse : ce que tu peux dépenser, tes échéances et ton budget.",
+  "name": "Mon budget",
+  "short_name": "Budget",
+  "description": "Ton budget de salarié : ce qui reste jusqu'à la fin du mois, tes catégories, tes poches et tes projets.",
   "lang": "fr",
   "start_url": "./",
   "scope": "./",

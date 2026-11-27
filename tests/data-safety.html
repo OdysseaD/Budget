@@ -1,25 +1,39 @@
 <!doctype html><meta charset="utf-8"><title>RUNNING</title>
-<!-- Data-safety tests. Run with tests/run.sh. Every future edit of index.html must keep these green. -->
+<!-- Data-safety and budget-trap tests. Run with tests/run.sh. Every edit of index.html must keep these green.
+     Fake, generic data only: this repository is public. -->
 <iframe id="f" style="width:1100px;height:900px"></iframe><pre id="o"></pre>
 <script>
-const KEY="echeancier.v1",out=[];let fails=0;
+const KEY="budget.v1",out=[];let fails=0;
+window.__BUDGET_TODAY="2026-11-20";
 const ok=(c,m)=>{out.push((c?"PASS ":"FAIL ")+m);if(!c)fails++};
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const open=()=>new Promise(r=>{f.onload=async()=>{await wait(400);r([f.contentWindow,f.contentDocument])};f.src="../index.html?"+Math.random()});
-const idbPut=(k,v)=>new Promise((res,rej)=>{const r=indexedDB.open("echeancier",1);r.onupgradeneeded=()=>r.result.createObjectStore("kv");r.onsuccess=()=>{const tx=r.result.transaction("kv","readwrite");tx.objectStore("kv").put(v,k);tx.oncomplete=()=>{r.result.close();res()};tx.onerror=rej}});
-const idbDel=()=>new Promise(r=>{const q=indexedDB.deleteDatabase("echeancier");q.onsuccess=q.onerror=q.onblocked=r});
-const today=new Date(),iso=d=>d.toISOString().slice(0,10),y=today.getFullYear();
-// A realistic v1 save, as written by the very first published version. Never change it: it IS the old format.
-const V1={app:"echeancier",version:1,savedAt:"2026-11-07T10:00:00.000Z",
- settings:{activity:"bic",urssafRate:21.2,vl:false,urssafFreq:"quarterly",tvaRegime:"simplifie",tvaRate:20,prevYearTva:0,buffer:300,balance:2500,balanceDate:iso(today),confirmed:true},
- items:[{id:"i1",kind:"out",category:"syndic",label:"Appel de fonds T1",amount:480,date:y+"-12-01",recur:"quarterly",until:null,person:"",tvaRate:null,tvaDed:0,note:"",paid:[],example:false},
-        {id:"i2",kind:"in",category:"client",label:"Facture F-100",amount:1200,date:y+"-01-15",recur:"none",until:null,person:"",tvaRate:20,tvaDed:0,note:"note é&<b>",paid:[y+"-01-15"],example:false}],
- paid:{["urssaf:"+y+"-T1"]:y+"-04-30"},tx:[{id:"t1",date:y+"-01-15",label:"VIR CLIENT",amount:1200,bank:"BNP Paribas"}],rules:{"NETFLIX":"Abonnements & télécom"},lastBackup:null};
-const num=v=>parseFloat(String(v).replace(/[^0-9,-]/g,'').replace(',','.'));
-const dLongT=s=>{const[y,m,dd]=s.split('-').map(Number);return new Date(y,m-1,dd).toLocaleDateString('fr-FR',{day:'numeric',month:'long',year:'numeric'})};
+const idbPut=(k,v)=>new Promise((res,rej)=>{const r=indexedDB.open("budget",1);r.onupgradeneeded=()=>r.result.createObjectStore("kv");r.onsuccess=()=>{const tx=r.result.transaction("kv","readwrite");tx.objectStore("kv").put(v,k);tx.oncomplete=()=>{r.result.close();res()};tx.onerror=rej}});
+const idbDel=()=>new Promise(r=>{const q=indexedDB.deleteDatabase("budget");q.onsuccess=q.onerror=q.onblocked=r});
 const clean=async()=>{localStorage.clear();await idbDel()};
-const T=iso(today),setFile=(w,input,obj)=>{const dt=new w.DataTransfer();dt.items.add(new w.File([JSON.stringify(obj)],"a.json",{type:"application/json"}));input.files=dt.files;input.dispatchEvent(new w.Event("change"))};
-// Fake Supabase client: one row per user + history, optimistic "rev" like the real table.
+const setFile=(w,input,content,name)=>{const dt=new w.DataTransfer();dt.items.add(new w.File([typeof content==="string"?content:JSON.stringify(content)],name||"a.json"));input.files=dt.files;input.dispatchEvent(new w.Event("change"))};
+const setBuffer=(d,v)=>{const e=d.getElementById("sBuffer");e.value=String(v);e.dispatchEvent(new Event("input",{bubbles:true}))};
+const txt=e=>(e&&e.textContent||"").replace(/[  ]/g," ");
+// A realistic saved file, version 1. Never change it: it IS the old format. Fake names and amounts only.
+const TX=(id,acc,date,amount,label,vdate)=>({id,acc,bank:"x",date,vdate:vdate||date,amount,currency:"EUR",label,cp:"",fetched:"2026-11-20"});
+const V1={app:"budget",version:1,savedAt:"2026-11-19T10:00:00.000Z",futureField:{keep:"me"},
+ settings:{payDay:29,buffer:300,salaryMatch:"EMPLOYEUR",selfNames:["DUPONT JEAN"],theme:""},
+ accounts:{"#aaa111":{name:"Banque A",type:"main",bank:"sg"},"#ccc333":{name:"Carte A",type:"card",bank:"sg"},"#bbb222":{name:"Banque B",type:"main",bank:"revolut"},
+   "#ddd444":{name:"Poche Copro",type:"pocket",bank:"revolut"},"#eee555":{name:"Poche commune",type:"shared",bank:"revolut"},"#fff666":{name:"Compte USD",type:"main",bank:"revolut",ignore:true}},
+ categories:[{name:"Courses",group:"vie",budget:300,pace:true},{name:"Loyer",group:"fixes",budget:800},{name:"Charges copro",group:"fixes",budget:500,paidBy:"Poche Copro"},{name:"Poche Vacances",group:"poches",budget:100}],
+ budgets:{},rules:[{re:"SUPERMARCHE",cat:"Courses",note:""},{re:"SYNDIC",cat:"Charges copro",note:""}],learned:{},
+ tx:[TX("t1","#aaa111","2026-11-06",-50,"CARTE X1234 05/11 SUPERMARCHE TOTO"),
+     TX("t2","#ccc333","",-50,"CARTE X1234 05/11 SUPERMARCHE TOTO comptabilisé le 06/11/2026","2026-11-05"),
+     TX("t3","#ccc333","",-30,"CARTE X1234 15/11 SUPERMARCHE TOTO comptabilisé le 02/12/2026","2026-11-15"),
+     TX("t4","#bbb222","2026-11-10",-100,"To EUR Vacances"),
+     TX("t5","#aaa111","2026-11-11",-200,"VIR VERS DUPONT JEAN"),
+     TX("t6","#bbb222","2026-11-12",-12,"MYSTERE SHOP"),
+     TX("t7","#eee555","2026-11-13",-20,"RESTO ENTRE AMIS"),
+     TX("t8","#aaa111","2026-10-29",3000,"VIR RECU EMPLOYEUR SA"),
+     TX("t9","#aaa111","2026-11-08",-450,"PRELEVEMENT SYNDIC IMMEUBLE"),
+     TX("t10","#ddd444","2026-11-08",-450,"To DUPONT JEAN"),
+     TX("t11","#fff666","2026-11-09",-99,"USD THING")],
+ balances:[{date:"2026-10-31",sg:1000,revolut:100,poches:500,carte:0}],months:[],history:[],savings:[],projects:[],lastBackup:null};
 window.__ECH_FAKE_SB=null;
 function fakeSB(store){
   store.calls=[];store.hist=store.hist||[];const copy=x=>JSON.parse(JSON.stringify(x));
@@ -35,280 +49,134 @@ function fakeSB(store){
   return {from,auth:{onAuthStateChange(){return {data:{subscription:{unsubscribe(){}}}}},getSession:async()=>({data:{session:store.user?{user:store.user}:null}}),signInWithOtp:async()=>({error:null}),signOut:async()=>{store.user=null;return {error:null}}}};
 }
 (async()=>{try{
- // 1. old data loads and survives a change, field by field
+ // 1. saved data loads and survives a change, field by field
  await clean();localStorage.setItem(KEY,JSON.stringify(V1));
  let [w,d]=await open();
- ok(d.getElementById("list").textContent.includes("Appel de fonds T1"),"v1 data is displayed");
- d.getElementById("balance").value="2600";d.getElementById("balance").dispatchEvent(new Event("input"));await wait(700);
+ ok(txt(d.getElementById("heroLeft")).includes("Vie courante"),"saved data is displayed");
+ setBuffer(d,450);await wait(300);
  let saved=JSON.parse(localStorage.getItem(KEY));
- ok(saved.settings.balance===2600,"change is saved");
- ok(JSON.stringify(saved.items)===JSON.stringify(V1.items),"items unchanged after save");
- ok(JSON.stringify(saved.tx)===JSON.stringify(V1.tx)&&JSON.stringify(saved.paid)===JSON.stringify(V1.paid)&&JSON.stringify(saved.rules)===JSON.stringify(V1.rules),"tx / paid / rules unchanged");
- for(const k of Object.keys(V1.settings))if(k!=="balance"&&k!=="balanceDate")ok(JSON.stringify(saved.settings[k])===JSON.stringify(V1.settings[k]),"setting kept: "+k);
- ok(saved.app==="echeancier"&&saved.version>=1,"format header kept");
+ ok(saved.settings.buffer===450,"change is saved");
+ ok(JSON.stringify(saved.tx)===JSON.stringify(V1.tx),"operations unchanged after save");
+ ok(JSON.stringify(saved.categories)===JSON.stringify(V1.categories)&&JSON.stringify(saved.rules)===JSON.stringify(V1.rules)&&JSON.stringify(saved.accounts)===JSON.stringify(V1.accounts),"categories / rules / accounts unchanged");
+ for(const k of Object.keys(V1.settings))if(k!=="buffer")ok(JSON.stringify(saved.settings[k])===JSON.stringify(V1.settings[k]),"setting kept: "+k);
+ ok(saved.futureField&&saved.futureField.keep==="me","unknown fields are never dropped");
+ ok(saved.app==="budget"&&saved.version>=1,"format header kept");
  // 2. daily snapshot of the data as it was before this session
- const snaps=JSON.parse(localStorage.getItem("echeancier.snapshots")||"[]");
- ok(snaps.length===1&&JSON.parse(snaps[0].raw).settings.balance===2500,"snapshot of previous data taken on load");
- // 3. unreadable data is never overwritten
+ const snaps=JSON.parse(localStorage.getItem("budget.snapshots")||"[]");
+ ok(snaps.length===1&&JSON.parse(snaps[0].raw).settings.buffer===300,"snapshot of previous data taken on load");
+ // 3. budget traps
+ const B=w.__budget,T=B.monthTrack("2026-11"),row=n=>T.rows.find(r=>r.name===n)||{};
+ ok(row("Courses").reel===80,"deferred card: purchase seen on card list and main account counted once (80, got "+row("Courses").reel+")");
+ ok(!B.allOps().some(o=>o.id==="t2"),"card duplicate removed, the main account line wins");
+ ok(B.allOps().find(o=>o.id==="t3").d==="2026-11-15","card purchase counted on the purchase date");
+ ok(B.allOps().find(o=>o.id==="t4").cat==="Interne"&&B.allOps().find(o=>o.id==="t5").cat==="Interne","moves between own accounts are not spending");
+ ok(B.allOps().find(o=>o.id==="t7").cat==="Poche commune","shared pocket spending kept apart");
+ ok(B.allOps().find(o=>o.id==="t8").cat==="Salaire","salary recognised");
+ ok(!B.allOps().some(o=>o.id==="t11"),"ignored account left out");
+ ok(row("Charges copro").reel===450&&row("Charges copro").pocket===450,"bill covered by a pocket is marked as paid by the pocket");
+ ok(T.vie.reel===92,"everyday spending = groceries + unknown (92, got "+T.vie.reel+")");
+ ok(B.allOps().find(o=>o.id==="t6").check,"unknown operation goes to 'to check'");
+ const tr=B.treasuryNow();
+ ok(tr&&tr.sg===1000-50-200-450&&tr.revolut===100-100-12&&tr.poches===500+100-450-20,"money today = reference balances + operations since");
+ ok(tr&&tr.card===30,"card purchases still to be debited");
+ // 4. a correction is learned for the merchant, no AI
+ d.querySelector('[data-tab="ops"]').click();await wait(100);
+ d.querySelector('[data-op="t6"]').click();await wait(50);
+ d.getElementById("opCat").value="Courses";d.getElementById("opAlways").checked=true;d.getElementById("opDlg").close("save");await wait(200);
+ saved=JSON.parse(localStorage.getItem(KEY));
+ ok(saved.learned["MYSTERE SHOP"]==="Courses","correction remembered for this merchant");
+ ok(w.__budget.monthTrack("2026-11").rows.find(r=>r.name==="Courses").reel===92&&!w.__budget.allOps().find(o=>o.id==="t6").check,"learned merchant classified and no longer to check");
+ // 5. unreadable data is never overwritten
  await clean();localStorage.setItem(KEY,"{broken json");
  [w,d]=await open();
- d.getElementById("btnAdd").click();d.getElementById("fLabel").value="x";d.getElementById("fAmount").value="1";d.getElementById("form").requestSubmit();await wait(300);
+ setBuffer(d,1);await wait(300);
  ok(localStorage.getItem(KEY)==="{broken json","corrupt data not overwritten");
- ok(Object.keys(localStorage).some(k=>k.startsWith("echeancier.quarantine.")),"corrupt data quarantined");
- ok(d.getElementById("banners").textContent.includes("pas pu être lues"),"user is warned about corrupt data");
- // 4. data from a newer version is never overwritten by an older page
+ ok(Object.keys(localStorage).some(k=>k.startsWith("budget.quarantine.")),"corrupt data quarantined");
+ ok(txt(d.getElementById("banners")).includes("pas pu être lues"),"user is warned about corrupt data");
+ // 6. data from a newer version is never overwritten by an older page
  await clean();const NEW={...V1,version:999};localStorage.setItem(KEY,JSON.stringify(NEW));
- [w,d]=await open();
- d.getElementById("balance").value="1";d.getElementById("balance").dispatchEvent(new Event("input"));await wait(700);
+ [w,d]=await open();setBuffer(d,1);await wait(300);
  ok(localStorage.getItem(KEY)===JSON.stringify(NEW),"newer-version data not overwritten");
- // 5. another tab's save is picked up, not clobbered
+ // 7. another tab's save is picked up, not clobbered
  await clean();localStorage.setItem(KEY,JSON.stringify(V1));[w,d]=await open();
- const other={...V1,items:[...V1.items,{...V1.items[0],id:"i3",label:"Ajout autre onglet"}]};
+ const other={...V1,tx:[...V1.tx,TX("o1","#aaa111","2026-11-14",-5,"AUTRE ONGLET")]};
  w.dispatchEvent(new w.StorageEvent("storage",{key:KEY,newValue:JSON.stringify(other)}));await wait(100);
- d.getElementById("balance").value="2700";d.getElementById("balance").dispatchEvent(new Event("input"));await wait(700);
- ok(JSON.parse(localStorage.getItem(KEY)).items.some(i=>i.id==="i3"),"other tab's item survives");
- // 7. automatic file backup writes every change; wipe does not touch the file
+ setBuffer(d,700);await wait(300);
+ ok(JSON.parse(localStorage.getItem(KEY)).tx.some(t=>t.id==="o1"),"other tab's operation survives");
+ // 8. automatic file backup writes every change; wipe does not touch the file
  if(navigator.storage&&navigator.storage.getDirectory){
   await clean();localStorage.setItem(KEY,JSON.stringify(V1));
   const dir=await navigator.storage.getDirectory();const fh=await dir.getFileHandle("auto.json",{create:true});
   await idbPut("fh",fh);[w,d]=await open();await wait(300);
-  d.getElementById("balance").value="3333";d.getElementById("balance").dispatchEvent(new Event("input"));await wait(1800);
+  setBuffer(d,333);await wait(1800);
   let fileData=JSON.parse(await (await fh.getFile()).text());
-  ok(fileData.settings.balance===3333&&fileData.items.length===2,"auto backup file follows changes");
-  ok(!d.getElementById("saveState").hidden,"header shows saved status");
+  ok(fileData.settings.buffer===333&&fileData.tx.length===V1.tx.length,"auto backup file follows changes");
   w.document.querySelector('[data-tab="settings"]').click();await wait(100);
   d.getElementById("btnWipe").click();d.getElementById("wpYes").click();await wait(1800);
   fileData=JSON.parse(await (await fh.getFile()).text());
-  ok(fileData.items.length===2,"wipe does not erase the backup file");
+  ok(fileData.tx.length===V1.tx.length,"wipe does not erase the backup file");
  } else out.push("SKIP file backup (no OPFS)");
- // 8. format v2: v1 data is migrated, nothing lost, budget added
- await clean();localStorage.setItem(KEY,JSON.stringify(V1));[w,d]=await open();
- d.getElementById("balance").value="2600";d.getElementById("balance").dispatchEvent(new Event("input"));await wait(700);
- saved=JSON.parse(localStorage.getItem(KEY));
- ok(saved.version===2&&Array.isArray(saved.budget)&&saved.budget.length===0,"v1 -> v2: budget[] added");
- ok(JSON.stringify(saved.items)===JSON.stringify(V1.items),"v1 -> v2: items unchanged");
- // 9. budget: recurring bills (monthly-ised) + envelopes; income-tax instalments kept apart
- const BUD={...V1,version:2,items:[...V1.items,
-   {id:"b1",kind:"out",category:"bill",label:"Mutuelle",amount:58,date:T,recur:"monthly",until:null,person:"",tvaRate:null,tvaDed:0,note:"",paid:[],example:false},
-   {id:"b2",kind:"out",category:"syndic",label:"Syndic",amount:220,date:T,recur:"quarterly",until:null,person:"",tvaRate:null,tvaDed:0,note:"",paid:[],example:false},
-   {id:"b3",kind:"out",category:"tax",label:"Acompte IR",amount:480,date:T,recur:"monthly",until:null,person:"",tvaRate:null,tvaDed:0,note:"",paid:[],example:false,irAcompte:true},
-   {id:"b4",kind:"out",category:"bill",label:"Ancien abonnement",amount:999,date:y-1+"-01-01",recur:"monthly",until:y-1+"-06-01",person:"",tvaRate:null,tvaDed:0,note:"",paid:[],example:false}],
-  budget:[{id:"e1",label:"Courses",group:"courant",amount:300,per:"month",spend:["Courses"],note:""},{id:"e2",label:"Vacances",group:"provision",amount:2400,per:"year",spend:[],note:""}]};
- // the syndic item (i1, 480/quarter starting Dec) is also counted when it starts within 3 months
- const syndicI1=V1.items[0].date<=iso(new Date(today.getTime()+92*864e5))?160:0;
- await clean();localStorage.setItem(KEY,JSON.stringify(BUD));[w,d]=await open();
- d.querySelector('[data-tab="budget"]').click();await wait(100);
- const bt=d.getElementById("tab-budget").textContent.replace(/[  ]/g," ");
- const tot=Math.round(58+220/3+300+200+syndicI1);
- ok(bt.includes(tot.toLocaleString("fr-FR").replace(/[  ]/g," ")+" €/mois"),"budget total = monthly bills + envelopes ("+tot+" €), instalments and ended items excluded");
- ok(bt.includes("Acomptes d'impôt sur le revenu : 480,00 €/mois"),"income-tax instalments shown apart");
- ok(!bt.includes("Ancien abonnement"),"ended recurring item not in budget");
- const an=d.getElementById("analysis");
- ok(an&&an.textContent.replace(/[\u202f\u00a0]/g," ").includes("696 €/an"),"analysis: insurance total per year (mutuelle 58 x 12)");
- ok(an&&[...an.querySelectorAll(".tbar")].some(r=>r.textContent.includes("Logement")&&r.dataset.tip.includes("Syndic")),"analysis: syndic grouped under housing, lines listed in tooltip");
- ok(an&&an.querySelector(".segbar").getAttribute("aria-label").includes("Charges fixes"),"analysis: split bar has a text alternative");
- ok(bt.includes("Reste après ton coût de vie"),"budget shows what is left after the cost of living (salaried)");
- // add an envelope through the dialog
- d.querySelector('[data-bact="add"][data-g="epargne"]').click();d.getElementById("bLabel").value="Épargne de précaution";d.getElementById("bAmount").value="300";d.getElementById("budForm").requestSubmit();await wait(300);
- saved=JSON.parse(localStorage.getItem(KEY));
- ok(saved.budget.length===3&&saved.budget[2].group==="epargne"&&saved.budget[2].amount===300,"envelope added from the budget tab is saved");
- // 9b. runway counts one-off bills beyond 30 days (a 15 000 € repayment in 2 months must shorten it)
- const far=iso(new Date(today.getTime()+60*864e5));
- const RUN={...V1,version:2,settings:{...V1.settings,balance:100000},items:[{id:"o1",kind:"out",category:"debt",label:"Gros remboursement",amount:90000,date:far,recur:"none",until:null,person:"",tvaRate:null,tvaDed:0,note:"",paid:[],example:false}],budget:[{id:"e1",label:"Vie",group:"courant",amount:1000,per:"month",spend:[],note:""}]};
- await clean();localStorage.setItem(KEY,JSON.stringify(RUN));[w,d]=await open();
- d.querySelector('[data-tab="budget"]').click();await wait(100);
- let rt=d.getElementById("tab-budget").textContent.replace(/[\u202f\u00a0]/g," ");
- ok(rt.includes("90 000 € de dépenses ponctuelles")&&!rt.includes("Plus de 2 ans")&&!rt.includes("Pas couvert"),"runway subtracts one-off bills due later than 30 days");
- await clean();localStorage.setItem(KEY,JSON.stringify({...RUN,settings:{...V1.settings,balance:1000},items:[{...RUN.items[0],amount:5000,date:iso(new Date(today.getTime()-5*864e5))}]}));[w,d]=await open();
- d.querySelector('[data-tab="budget"]').click();await wait(100);
- ok(d.getElementById("tab-budget").textContent.includes("Pas couvert"),"runway: overdue bills larger than the balance = not covered");
- // 9c. filter the list by kind: debts still due, all dates, with total
- const FIL={...V1,version:2,items:[...V1.items,
-   {id:"d1",kind:"out",category:"debt",label:"Dette proche",amount:100,date:iso(new Date(today.getTime()+5*864e5)),recur:"none",until:null,person:"",tvaRate:null,tvaDed:0,note:"",paid:[],example:false},
-   {id:"d2",kind:"out",category:"debt",label:"Dette lointaine",amount:250,date:iso(new Date(today.getTime()+200*864e5)),recur:"none",until:null,person:"",tvaRate:null,tvaDed:0,note:"",paid:[],example:false},
-   {id:"d3",kind:"out",category:"debt",label:"Dette réglée",amount:999,date:iso(new Date(today.getTime()+3*864e5)),recur:"none",until:null,person:"",tvaRate:null,tvaDed:0,note:"",paid:[iso(new Date(today.getTime()+3*864e5))],example:false}],budget:[]};
- await clean();localStorage.setItem(KEY,JSON.stringify(FIL));[w,d]=await open();
- ok(!d.getElementById("list").textContent.includes("Dette lointaine"),"default 90-day list hides far debt");
- d.querySelector('#catFilter [data-f="debt"]').click();await wait(100);
- const lt=d.getElementById("list").textContent.replace(/[\u202f\u00a0]/g," ");
- ok(lt.includes("Dette proche")&&lt.includes("Dette lointaine")&&!lt.includes("Dette réglée")&&!lt.includes("Appel de fonds"),"debt filter: all unpaid debts, nothing else");
- ok(lt.includes("2 échéances encore dues")&&lt.includes("350 €"),"debt filter shows count and total still due");
- // 9d. recurring debits fold into one line per month; one-offs stay visible
- const REC={...V1,version:2,budget:[],items:[...["A","B","C"].map((x,i)=>({id:"r"+x,kind:"out",category:"bill",label:"Prélèvement "+x,amount:10*(i+1),date:iso(new Date(today.getTime()+3*864e5)),recur:"monthly",until:null,person:"",tvaRate:null,tvaDed:0,note:"",paid:[],example:false})),
-   {id:"one",kind:"out",category:"debt",label:"Remboursement ponctuel",amount:500,date:iso(new Date(today.getTime()+3*864e5)),recur:"none",until:null,person:"",tvaRate:null,tvaDed:0,note:"",paid:[],example:false}]};
- await clean();localStorage.setItem(KEY,JSON.stringify(REC));[w,d]=await open();
- let L=d.getElementById("list");
- ok(L.textContent.includes("Prélèvements mensuels · 3 lignes")&&!L.textContent.includes("Prélèvement A")&&L.textContent.includes("Remboursement ponctuel"),"recurring debits folded, one-off visible");
- L.querySelector('[data-act="fold"]').click();await wait(100);L=d.getElementById("list");
- ok(L.textContent.includes("Prélèvement A")&&L.textContent.includes("Prélèvement C"),"fold opens to show each debit");
- // 9f. savings ideas: rules fire on matching lines, can be hidden for 6 months
- const TIP={...BUD,items:[...BUD.items,
-   {id:"t1",kind:"out",category:"bill",label:"Protection juridique",amount:7.5,date:T,recur:"monthly",until:null,person:"",tvaRate:null,tvaDed:0,note:"",paid:[],example:false},
-   {id:"t2",kind:"out",category:"bill",label:"Assurance multirisque habitation",amount:30,date:T,recur:"monthly",until:null,person:"",tvaRate:null,tvaDed:0,note:"",paid:[],example:false}],
-   budget:[...BUD.budget,{id:"e9",label:"Train",group:"provision",amount:2520,per:"year",spend:[],note:""}]};
- await clean();localStorage.setItem(KEY,JSON.stringify(TIP));[w,d]=await open();
- d.querySelector('[data-tab="budget"]').click();await wait(100);
- let tp=d.getElementById("tips");
- ok(tp&&tp.textContent.includes("Protection juridique : possible doublon")&&(tp.textContent.includes("Train : une carte de réduction")||tp.textContent.includes("Carte Avantage SNCF")),"savings ideas fire on matching lines");
- tp.querySelector('[data-bact="hidetip"][data-id="pj"]').click();await wait(100);
- ok(!d.getElementById("tips").textContent.includes("possible doublon")&&JSON.parse(localStorage.getItem(KEY)).settings.tipsHidden.pj,"a hidden idea stays hidden and is saved");
- // 9g. weekly recurrence: 52 per year in the budget, every 7 days in the list
- await clean();localStorage.setItem(KEY,JSON.stringify({...V1,version:2,budget:[],items:[{id:"wk",kind:"out",category:"bill",label:"Psy",amount:65,date:iso(new Date(today.getTime()+864e5)),recur:"weekly",until:null,person:"",tvaRate:null,tvaDed:0,note:"",paid:[],example:false}]}));[w,d]=await open();
- d.querySelector('#catFilter [data-f="bill"]').click();await wait(100);
- const wl=d.getElementById("list").textContent.replace(/[\u202f\u00a0]/g," "),nPsy=wl.match(/Psy/g).length;
- ok(nPsy>=12&&nPsy<=15&&/[45] × 65,00 €/.test(wl),"weekly sessions shown as one line per month with count ("+nPsy+" lines)");
- d.querySelector('[data-tab="budget"]').click();await wait(100);
- ok(d.getElementById("tab-budget").textContent.replace(/[\u202f\u00a0]/g," ").includes("281,67 €"),"weekly 65 € = 281,67 €/month in the budget");
- // 9h. market alternatives from offres.json are matched against the lines, with source and date
- await clean();localStorage.setItem(KEY,JSON.stringify({...BUD,items:[...BUD.items,{id:"cl",kind:"out",category:"bill",label:"Abonnement Claude",amount:100,date:T,recur:"monthly",until:null,person:"",tvaRate:null,tvaDed:0,note:"",paid:[],example:false}]}));[w,d]=await open();await wait(400);
- d.querySelector('[data-tab="budget"]').click();
- let tt="";for(let i=0;i<30;i++){await wait(100);tt=(d.getElementById("tips")||{textContent:""}).textContent.replace(/[\u202f\u00a0]/g," ");if(tt.includes("Max ou Pro"))break}
- ok(tt.includes("Abonnement Claude : Max ou Pro ?")&&tt.includes("960 €/an")&&tt.includes("Source"),"market alternative matched with gain (100-20)x12 and source");
- // 9i. review fixes
- const day=n=>iso(new Date(today.getTime()+n*864e5)),IT=(o)=>({kind:"out",category:"bill",recur:"none",until:null,person:"",tvaRate:null,tvaDed:0,note:"",paid:[],example:false,...o});
- // available now counts a big one-off bill due in 60 days
- await clean();localStorage.setItem(KEY,JSON.stringify({...V1,version:2,budget:[],settings:{...V1.settings,balance:20000,balanceDate:T},items:[IT({id:"big",category:"debt",label:"Gros remboursement",amount:15000,date:day(60)})]}));[w,d]=await open();
- const fx=d.getElementById("freeExplain").textContent.replace(/[\u202f\u00a0]/g," ");
- ok(fx.includes("15 000 € de grosses échéances déjà prévues ensuite")&&num(d.getElementById("free").textContent)<5000,"available now subtracts one-off bills beyond 30 days");
- // a direct debit dated before the balance date is already in the balance: not overdue, not subtracted
- await clean();localStorage.setItem(KEY,JSON.stringify({...V1,version:2,budget:[],settings:{...V1.settings,balance:1000,balanceDate:T},items:[IT({id:"dd",label:"Prêt",amount:900,date:day(-10),recur:"monthly"}),IT({id:"nd",label:"Facture manuelle",amount:50,date:day(-10),recur:"monthly",auto:false})]}));[w,d]=await open();
- const ov=[...d.querySelectorAll("#list .group.overdue .row")].map(r=>r.textContent);
- ok(!ov.some(t=>t.includes("Prêt"))&&ov.some(t=>t.includes("Facture manuelle")),"direct debit before balance date counts as paid; manual one stays overdue");
- // editing a recurring series with past occurrences keeps the past
- await clean();localStorage.setItem(KEY,JSON.stringify({...V1,version:2,budget:[],items:[IT({id:"ser",label:"Mutuelle",amount:58,date:day(-40),recur:"monthly",paid:[day(-40),day(-10)]})]}));[w,d]=await open();
- w.document.querySelector('[data-tab="plan"]').click();
- d.getElementById("togglePaid").click();await wait(50);
- [...d.querySelectorAll('#list [data-act="edit"]')][0].click();await wait(50);
- d.getElementById("fAmount").value="65";d.getElementById("form").requestSubmit();await wait(300);
- let its=JSON.parse(localStorage.getItem(KEY)).items;
- ok(its.length===2&&its[0].amount===58&&its[0].until===day(-1)&&its[1].amount===65&&its[1].date>=T,"recurring edit: old series ends yesterday, new one starts now");
- // a client payment marked received takes today's date
- await clean();localStorage.setItem(KEY,JSON.stringify({...V1,version:2,budget:[],items:[IT({id:"inv",kind:"in",category:"client",label:"Facture X",amount:1200,date:day(5),tvaRate:20})]}));[w,d]=await open();
- d.querySelector('#list [data-act="pay"]').click();await wait(200);
- its=JSON.parse(localStorage.getItem(KEY)).items;
- ok(its[0].date===T&&its[0].paid[0]===T,"received payment dated today");
- // 9k. one click to add an expected client payment
- await clean();localStorage.setItem(KEY,JSON.stringify(V1));[w,d]=await open();
- d.getElementById("btnIn").click();await wait(50);
- ok(d.getElementById("kIn").getAttribute("aria-pressed")==="true"&&d.getElementById("fCat").value==="client"&&!d.getElementById("split").hidden===false,"'+ Rentrée attendue' opens a client payment");
- d.getElementById("fCancel").click();
- // 9l. account checks: a double debit is flagged, a big renovation purchase is not "unusual", hidden stays hidden
- const TX=(id,date,label,amount)=>({id,date,label,amount,bank:"BNP Paribas"});
- const txs=[TX("a",day(-5),"CB NETFLIX",-13.49),TX("b",day(-4),"CB NETFLIX",-13.49),TX("c",day(-6),"CB LEROY MERLIN",-1800),
-   ...[-90,-75,-60,-45,-35].map((n,i)=>TX("g"+i,day(n),"CB CARREFOUR",-60)),TX("big",day(-3),"CB CARREFOUR",-900)];
- await clean();localStorage.setItem(KEY,JSON.stringify({...V1,version:2,budget:[],tx:txs}));[w,d]=await open();
- d.querySelector('[data-tab="spend"]').click();await wait(100);
- let ck=d.getElementById("checks").textContent.replace(/[\u202f\u00a0]/g," ");
- ok(ck.includes("Possible doublon : NETFLIX")||ck.includes("Possible doublon"),"double debit flagged");
- ok(!/inhabituelle[^.]*LEROY/i.test(ck)&&ck.includes("Dépense inhabituelle : 900 €"),"renovation not flagged as unusual, a 900 € grocery bill is");
- d.querySelector('#checks [data-chk^="dup:"]').click();await wait(100);
- ok(!d.getElementById("checks").textContent.includes("Possible doublon")&&Object.keys(JSON.parse(localStorage.getItem(KEY)).settings.checksHidden).some(k=>k.startsWith("dup:")),"ignored check stays hidden");
- // 9m. a bill debited in two parts the same day is recognised as the known bill
- await clean();localStorage.setItem(KEY,JSON.stringify({...V1,version:2,budget:[],items:[IT({id:"loan",label:"Prêt immobilier",amount:1060,date:day(-3),recur:"monthly"})],
-   tx:[TX("l1",day(-3),"REMBOURSEMENT DE PRET 00004325842 ECHEANCE",-925.48),TX("l2",day(-3),"REMBOURSEMENT DE PRET 00004325843 ECHEANCE",-135.08),...[-90,-60,-35].map((n,i)=>TX("q"+i,day(n),"CB MONOPRIX",-40))]}));[w,d]=await open();
- d.querySelector('[data-tab="spend"]').click();await wait(100);
- ok(!d.getElementById("checks").textContent.includes("REMBOURSEMENT"),"two-part loan debit not flagged as unusual");
- // 9q. habits: monthly spending trend over the available months, renovation and transfers left out
- const HT=[];for(let i=1;i<=5;i++){const dd=new Date(today.getFullYear(),today.getMonth()-i,10);const ds=iso(dd);
-   HT.push(TX("c"+i,ds,"CB CARREFOUR",-100*i),TX("r"+i,ds,"CB UBER EATS",-20),TX("v"+i,ds,"VIR SEPA VERS LIVRET",-500),TX("w"+i,ds,"CB LEROY MERLIN",-900))}
- await clean();localStorage.setItem(KEY,JSON.stringify({...V1,version:2,budget:[],tx:HT}));[w,d]=await open();
- d.querySelector('[data-tab="spend"]').click();await wait(150);
- const hb=(d.getElementById("habits")||{textContent:""}).textContent.replace(/[\u202f\u00a0]/g," ");
- ok(hb.includes("Tes habitudes")&&hb.includes("Travaux & maison sur la période")&&d.querySelectorAll("#habits .hm").length>=4,"habits panel shows monthly bars and keeps renovation apart");
- ok(!/Virements/.test(hb.split("Par catégorie")[1]||""),"transfers are not a spending category in habits");
- // 9r. atypical period: history before the date is shown greyed and never used as a baseline
- await clean();localStorage.setItem(KEY,JSON.stringify({...V1,version:2,budget:[],tx:HT,settings:{...V1.settings,atypical:{until:T,label:"chez mes parents"}}}));[w,d]=await open();
- d.querySelector('[data-tab="spend"]').click();await wait(150);
- const at=(d.getElementById("habits")||{textContent:""}).textContent;
- ok(at.includes("chez mes parents")&&d.querySelectorAll("#habits .hm.aty").length>=4&&!at.includes("Par catégorie"),"atypical history greyed, no trends computed on it");
- // 9s. a foreign card purchase is not a bank fee; a real fee is
- await clean();localStorage.setItem(KEY,JSON.stringify({...V1,version:2,budget:[],tx:[TX("n1",day(-5),"FACTURE CARTE DU 120326 NETLIFY CARTE 4974XXXXXXXX4060 USA 20,00USD COMMISSION 0,55",-18.62),TX("f1",day(-4),"FRAIS TENUE DE COMPTE",-2.6),...[-60,-40].map((n,i)=>TX("x"+i,day(n),"CB MONOPRIX",-30))]}));[w,d]=await open();
- d.querySelector('[data-tab="spend"]').click();await wait(150);
- const sp=d.getElementById("tab-spend").textContent.replace(/[\u202f\u00a0]/g," ");
- const feeRow=[...d.querySelectorAll("#tab-spend tr")].find(r=>/^Frais bancaires/.test(r.cells&&r.cells[0]&&r.cells[0].textContent||""));
- ok(!feeRow||!feeRow.textContent.includes("21"),"foreign card purchase not counted as bank fee");
- // 9t. subscriptions registry: duplicate family, budget mismatch with one-click update, add to budget
- const SUBT=[];for(const i of [1,2,3]){const ds=iso(new Date(today.getFullYear(),today.getMonth()-i+1,5));
-   SUBT.push(TX("o"+i,ds,"FACTURE CARTE OPENAI *CHATGPT",-22),TX("a"+i,ds,"FACTURE CARTE ANTHROPIC CLAUDE",-108),TX("s"+i,ds,"PRLV SPOTIFY",-11.99))}
- await clean();localStorage.setItem(KEY,JSON.stringify({...V1,version:2,budget:[],tx:SUBT,items:[IT({id:"cl",label:"Abonnement Claude",amount:100,date:iso(new Date(today.getFullYear(),today.getMonth()+1,5)),recur:"monthly"})]}));[w,d]=await open();
- d.querySelector('[data-tab="spend"]').click();await wait(150);
- let rg=(d.getElementById("registry")||{textContent:""}).textContent.replace(/[\u202f\u00a0]/g," ");
- ok(rg.includes("Doublon possible — Assistants IA")&&rg.includes("Ton budget dit 100,00 €"),"registry finds the AI duplicate and the budget gap");
- d.querySelector('#registry [data-sub-upd]').click();await wait(200);
- ok(JSON.parse(localStorage.getItem(KEY)).items.some(i=>/Claude/.test(i.label)&&i.amount===108),"one click sets the budget to the real amount");
- d.querySelector('#registry [data-sub-add]').click();await wait(200);
- ok(JSON.parse(localStorage.getItem(KEY)).items.length>=2,"a subscription missing from the budget can be added");
- d.querySelector('[data-tab="budget"]').click();await wait(150);
- ok((d.getElementById("bilan")||{textContent:""}).textContent.includes("Bilan de"),"monthly review shown in Budget");
- // 9u. wishes with an affordable date, "to organise" reminders
- await clean();localStorage.setItem(KEY,JSON.stringify({...V1,version:2,budget:[{id:"e",label:"Vie",group:"courant",amount:300,per:"month",spend:[],note:""}],
-   settings:{...V1.settings,activity:"bnc",balance:5000,balanceDate:T,irRate:13.6,irForecast:{year:y+1,ca:85000,parts:1},wishes:[{id:"w1",label:"Opération des yeux",amount:2000,note:""}]},
-   items:[IT({id:"cl",label:"Clim",amount:1200,date:day(20),todo:true}),IT({id:"rp",label:"Appeler la banque",amount:0,date:day(10)})]}));[w,d]=await open();
- const bn=d.getElementById("banners").textContent;
- ok(bn.includes("À organiser")&&bn.includes("Clim")&&bn.includes("Rappel")&&bn.includes("Appeler la banque"),"to-organise and reminder shown in À vérifier");
- d.querySelector('[data-tab="budget"]').click();await wait(150);
- const ws=(d.getElementById("wishes")||{textContent:""}).textContent;
- ok(ws.includes("Opération des yeux")&&/Abordable|Pas abordable/.test(ws),"wish shows when it becomes affordable");
- d.querySelector('[data-wish-plan="w1"]').click();await wait(200);
- const sv=JSON.parse(localStorage.getItem(KEY));
- ok(sv.items.some(i=>i.label==="Opération des yeux"&&i.amount===2000)&&!(sv.settings.wishes||[]).length,"planning a wish turns it into a dated bill");
- const diffD=(a,b)=>Math.round((new Date(b)-new Date(a))/864e5);
- // 11. add-from-file merges, skips duplicates, replaces nothing
+ // 9. add from a file: merges, skips duplicates, replaces nothing
  await clean();localStorage.setItem(KEY,JSON.stringify(V1));[w,d]=await open();
  w.document.querySelector('[data-tab="settings"]').click();await wait(100);
- setFile(w,d.getElementById("mergeFile"),{app:"echeancier",kind:"ajout",items:[{...V1.items[0],id:"zz"},{kind:"out",category:"debt",label:"Rembourser Jade",amount:1320,date:y+"-11-15",person:"Jade"}],budget:[{label:"Courses",group:"courant",amount:300,per:"month"}]});await wait(300);
- ok(d.getElementById("mergeConfirm").textContent.includes("1 échéance et 1 ligne"),"merge preview counts new lines only");
+ const CSV="id,banque,compte,date,date_valeur,montant,devise,statut,libelle,contrepartie,recupere_le\nt1,x,Banque A #aaa111,2026-11-06,2026-11-06,-50.00,EUR,BOOK,CARTE X1234 05/11 SUPERMARCHE TOTO,,2026-11-21\nn1,x,Banque A #aaa111,2026-11-19,2026-11-19,-7.50,EUR,BOOK,\"SUPERMARCHE, TITI\",,2026-11-21\n";
+ setFile(w,d.getElementById("mergeFile"),CSV,"operations.csv");await wait(300);
+ ok(txt(d.getElementById("mergeConfirm")).includes("1 nouvelle opération"),"sync file: preview counts new operations only");
  d.getElementById("mgYes").click();await wait(300);
  saved=JSON.parse(localStorage.getItem(KEY));
- ok(saved.items.length===3&&saved.items.some(i=>i.label==="Rembourser Jade")&&saved.budget.length===1,"merge adds lines");
- ok(JSON.stringify(saved.items.slice(0,2))===JSON.stringify(V1.items),"merge keeps existing items untouched");
- setFile(w,d.getElementById("mergeFile"),{app:"echeancier",kind:"ajout",items:[{kind:"out",category:"debt",label:"Rembourser Jade",amount:1320,date:y+"-11-15"}],budget:[]});await wait(300);
- ok(d.getElementById("mergeConfirm").textContent.includes("Rien à ajouter"),"same file twice adds nothing");
- // 12. cloud sync (fake Supabase)
+ ok(saved.tx.length===V1.tx.length+1&&saved.tx.some(t=>t.id==="n1"&&t.acc==="#aaa111"&&t.amount===-7.5&&t.label==="SUPERMARCHE, TITI"),"sync file: new operation added with its account");
+ ok(JSON.stringify(saved.tx.slice(0,V1.tx.length))===JSON.stringify(V1.tx),"sync file: existing operations untouched");
+ setFile(w,d.getElementById("mergeFile"),CSV,"operations.csv");await wait(300);
+ ok(txt(d.getElementById("mergeConfirm")).includes("Rien à ajouter"),"same file twice adds nothing");
+ setFile(w,d.getElementById("mergeFile"),{app:"budget",version:1,kind:"ajout",categories:[{name:"Courses",group:"vie",budget:999},{name:"Sport",group:"vie",budget:20}],settings:{buffer:5}});await wait(300);
+ d.getElementById("mgYes").click();await wait(300);
+ saved=JSON.parse(localStorage.getItem(KEY));
+ ok(saved.categories.find(c=>c.name==="Courses").budget===300&&saved.categories.some(c=>c.name==="Sport")&&saved.settings.buffer===300,"data file adds what is missing, never replaces a budget or setting");
+ // 10. cloud sync (fake Supabase)
  const U={id:"u1",email:"a@example.test"};let store;
- // a) first sign-in: local data goes online
  // a0) signed in through a link to an unknown account: nothing leaves the device until confirmed
  await clean();localStorage.setItem(KEY,JSON.stringify(V1));store={row:null,user:{id:"attacker",email:"someone@else.test"}};window.__ECH_FAKE_SB=fakeSB(store);[w,d]=await open();await wait(300);
  ok(store.row===null&&!store.calls.some(c=>c.includes("insert")||c.includes("update")),"cloud: unknown account gets no data before confirmation");
- ok(d.getElementById("banners").textContent.includes("someone@else.test"),"cloud: confirmation names the signed-in account");
+ ok(txt(d.getElementById("banners")).includes("someone@else.test"),"cloud: confirmation names the signed-in account");
  d.getElementById("caNo").click();await wait(200);
  ok(store.row===null&&store.user===null,"cloud: refusing signs out, nothing sent");
+ // a) first sign-in: local data goes online
  await clean();localStorage.setItem(KEY,JSON.stringify(V1));store={row:null,user:U};window.__ECH_FAKE_SB=fakeSB(store);[w,d]=await open();await wait(300);
  d.getElementById("caYes").click();await wait(300);
- ok(store.row&&store.row.rev===1&&store.row.data.items.length===2,"cloud: first sign-in uploads local data");
+ ok(store.row&&store.row.rev===1&&store.row.data.tx.length===V1.tx.length,"cloud: first sign-in uploads local data");
  // b) a change is pushed with rev+1
- d.getElementById("balance").value="2600";d.getElementById("balance").dispatchEvent(new Event("input"));await wait(2400);
- ok(store.row.rev===2&&store.row.data.settings.balance===2600,"cloud: change pushed (rev 2)");
+ setBuffer(d,600);await wait(2400);
+ ok(store.row.rev===2&&store.row.data.settings.buffer===600,"cloud: change pushed (rev 2)");
  ok(store.hist.length===1&&store.hist[0].rev===1,"cloud: previous version kept in history");
- ok(!d.getElementById("cloudState").hidden&&d.getElementById("cloudState").textContent.includes("En ligne"),"cloud: header shows online");
+ ok(!d.getElementById("cloudState").hidden&&txt(d.getElementById("cloudState")).includes("En ligne"),"cloud: header shows online");
  // c) changed on another device, nothing pending here: online version is taken
- store.row={rev:5,data:{...V1,version:2,budget:[],items:[...V1.items,{...V1.items[0],id:"r9",label:"Vient du téléphone"}]}};
+ store.row={rev:5,data:{...V1,tx:[...V1.tx,TX("r9","#aaa111","2026-11-15",-3,"VIENT DU TELEPHONE")]}};
  [w,d]=await open();await wait(300);
  saved=JSON.parse(localStorage.getItem(KEY));
- ok(saved.items.some(i=>i.id==="r9")&&JSON.parse(localStorage.getItem("echeancier.cloud")).rev===5,"cloud: newer online data loaded on open");
+ ok(saved.tx.some(t=>t.id==="r9")&&JSON.parse(localStorage.getItem("budget.cloud")).rev===5,"cloud: newer online data loaded on open");
  // d) both sides changed: nothing overwritten until the user chooses
- localStorage.setItem("echeancier.cloud",JSON.stringify({uid:"u1",rev:5,dirty:true}));
+ localStorage.setItem("budget.cloud",JSON.stringify({uid:"u1",rev:5,dirty:true}));
  const localBefore=localStorage.getItem(KEY);
- store.row={rev:6,data:{...V1,version:2,budget:[],items:[{...V1.items[0],id:"r10",label:"Autre appareil"}]}};
+ store.row={rev:6,data:{...V1,tx:[TX("r10","#aaa111","2026-11-15",-4,"AUTRE APPAREIL")]}};
  [w,d]=await open();await wait(300);
- ok(d.getElementById("banners").textContent.includes("à la fois ici et en ligne"),"cloud: conflict shown to the user");
+ ok(txt(d.getElementById("banners")).includes("à la fois ici et en ligne"),"cloud: conflict shown to the user");
  ok(localStorage.getItem(KEY)===localBefore&&store.row.rev===6,"cloud: conflict overwrites nothing");
  d.getElementById("cfRemote").click();await wait(200);
  saved=JSON.parse(localStorage.getItem(KEY));
- const snaps2=JSON.parse(localStorage.getItem("echeancier.snapshots")||"[]");
- ok(saved.items.length===1&&saved.items[0].id==="r10","cloud: 'keep online' applies online data");
- ok(snaps2.some(x=>JSON.parse(x.raw).items.some(i=>i.id==="r9")),"cloud: the discarded local version is kept in snapshots");
+ const snaps2=JSON.parse(localStorage.getItem("budget.snapshots")||"[]");
+ ok(saved.tx.length===1&&saved.tx[0].id==="r10","cloud: 'keep online' applies online data");
+ ok(snaps2.some(x=>JSON.parse(x.raw).tx.some(t=>t.id==="r9")),"cloud: the discarded local version is kept in snapshots");
  // e) another device writes while this page is open: push refused, conflict, no overwrite
- store.row={rev:9,data:{...store.row.data,items:[{...V1.items[0],id:"r11",label:"Écrit ailleurs"}]}};
- d.getElementById("balance").value="1234";d.getElementById("balance").dispatchEvent(new Event("input"));await wait(2400);
- ok(store.row.rev===9&&store.row.data.items[0].id==="r11","cloud: stale push never overwrites newer online data");
- ok(d.getElementById("banners").textContent.includes("à la fois ici et en ligne"),"cloud: stale push turns into a choice");
+ store.row={rev:9,data:{...store.row.data,tx:[TX("r11","#aaa111","2026-11-16",-6,"ECRIT AILLEURS")]}};
+ setBuffer(d,1234);await wait(2400);
+ ok(store.row.rev===9&&store.row.data.tx[0].id==="r11","cloud: stale push never overwrites newer online data");
+ ok(txt(d.getElementById("banners")).includes("à la fois ici et en ligne"),"cloud: stale push turns into a choice");
  d.getElementById("cfLocal").click();await wait(2400);
- ok(store.row.rev===10&&store.row.data.settings.balance===1234,"cloud: 'keep this device' pushes local data");
+ ok(store.row.rev===10&&store.row.data.settings.buffer===1234,"cloud: 'keep this device' pushes local data");
  // f) wiping this device does not wipe the online copy
  w.document.querySelector('[data-tab="settings"]').click();await wait(100);
  d.getElementById("btnWipe").click();d.getElementById("wpYes").click();await wait(2400);
- ok(store.row.rev===10&&store.row.data.items.length>0,"cloud: local wipe keeps the online copy");
+ ok(store.row.rev===10&&store.row.data.tx.length>0,"cloud: local wipe keeps the online copy");
  window.__ECH_FAKE_SB=null;
  await clean();
 }catch(e){ok(false,"exception: "+(e&&e.stack||e))}
