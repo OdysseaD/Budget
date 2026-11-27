@@ -132,6 +132,29 @@ function fakeSB(store){
  d.getElementById("mgYes").click();await wait(300);
  saved=JSON.parse(localStorage.getItem(KEY));
  ok(saved.categories.find(c=>c.name==="Courses").budget===300&&saved.categories.some(c=>c.name==="Sport")&&saved.settings.buffer===300,"data file adds what is missing, never replaces a budget or setting");
+ // 9b. cash: quick entry, note reading with rules, never twice
+ await clean();localStorage.setItem(KEY,JSON.stringify(V1));[w,d]=await open();
+ d.getElementById("cashAdd").click();d.getElementById("cAmount").value="3,50";d.getElementById("cLabel").value="supermarche du coin";d.getElementById("cLabel").dispatchEvent(new Event("input"));
+ ok(d.getElementById("cCat").value==="Courses","cash: category guessed by the rules");
+ d.getElementById("cashDlg").close("save");await wait(200);
+ saved=JSON.parse(localStorage.getItem(KEY));
+ ok(saved.tx.some(t=>t.acc==="liquide"&&t.amount===-3.5&&t.date==="2026-11-20")&&saved.accounts.liquide,"cash: expense saved on a cash account");
+ const NOTE="Liquide\n20/11 supermarche du coin 3,50\n18/11 journal 2€\n17 novembre\nkiosque 1.20";
+ w.__budget.planNote(NOTE);await wait(100);
+ ok(txt(d.getElementById("noteConfirm")).includes("2 nouvelles dépenses")&&txt(d.getElementById("noteConfirm")).includes("1 déjà"),"note: line already entered by hand is recognised");
+ d.getElementById("npYes").click();await wait(200);
+ saved=JSON.parse(localStorage.getItem(KEY));
+ ok(saved.tx.some(t=>t.label==="kiosque"&&t.date==="2026-11-17"&&t.amount===-1.2)&&saved.tx.some(t=>t.label==="journal"&&t.date==="2026-11-18"),"note: dates (dd/mm and day heading) and amounts read");
+ w.__budget.planNote(NOTE);await wait(100);
+ ok(txt(d.getElementById("noteConfirm")).includes("Rien de nouveau"),"note read twice adds nothing");
+ ok(w.__budget.monthTrack("2026-11").rows.find(r=>r.name==="Courses").reel===83.5,"cash spending counted in the budget");
+ // 9c. projects: monthly set-aside shown in the month's budget
+ w.__budget.S.projects.push({id:"p1",kind:"cadeau",label:"Anniversaire",amount:90,date:"2027-01-15",pocket:"",saved:0});
+ ok(w.__budget.projectsForMonth("2026-11").length===1&&w.__budget.projectsForMonth("2026-11")[0].pl.monthly===45,"project: 90 € in 2 months = 45 € to set aside this month");
+ // 9d. copy to the tracker: operations with mapped names, positive amounts, source
+ w.__budget.S.settings.exportMap={cats:{"Interne":"Exclu - interne"},via:{"Salaire":"Revenu"}};
+ const ex=w.__budget.exportRows("2026-11");
+ ok(ex.some(r=>r[0]==="05/11/2026"&&r[2]==="Courses"&&r[3]==="50"&&r[5]==="Revenu")&&ex.some(r=>r[2]==="Exclu - interne")&&ex.some(r=>r[4]==="Espèces")&&!ex.some(r=>r[1].includes("comptabilisé")),"export: tracker columns, names mapped, card counted once");
  // 10. cloud sync (fake Supabase)
  const U={id:"u1",email:"a@example.test"};let store;
  // a0) signed in through a link to an unknown account: nothing leaves the device until confirmed

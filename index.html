@@ -172,6 +172,17 @@ details summary{cursor:pointer;font-weight:600}
   <div class="toolbar"><button class="primary" id="opSave" value="save">Enregistrer</button><button class="ghost" value="cancel">Annuler</button></div>
 </form></dialog>
 
+<dialog id="cashDlg"><form method="dialog" id="cashForm">
+  <h2>Dépense en liquide</h2>
+  <div class="two">
+    <div class="field"><label for="cAmount">Montant (€)</label><input id="cAmount" type="text" inputmode="decimal" autocomplete="off" required placeholder="3,50"></div>
+    <div class="field"><label for="cDate">Date</label><input id="cDate" type="date"></div>
+  </div>
+  <div class="field"><label for="cLabel">Quoi</label><input id="cLabel" list="cashLabels" autocomplete="off" placeholder="ex. boulangerie"><datalist id="cashLabels"></datalist></div>
+  <div class="field"><label for="cCat">Catégorie</label><select id="cCat"></select><span class="hint" id="cGuess" style="margin:0"></span></div>
+  <div class="toolbar"><button class="primary" value="save">Ajouter</button><button class="ghost" value="cancel" formnovalidate>Annuler</button></div>
+</form></dialog>
+
 <dialog id="prDlg"><form method="dialog" id="prForm">
   <h2 id="prTitle">Projet</h2>
   <div class="field"><label for="prKind">Type</label><select id="prKind"><option value="achat">Gros achat</option><option value="cadeau">Cadeau</option><option value="envie">Envie (un jour peut-être)</option></select></div>
@@ -203,7 +214,7 @@ details summary{cursor:pointer;font-weight:600}
      Everything personal arrives through an imported file or the online account. */
 const STORE_KEY="budget.v1",SNAP_KEY="budget.snapshots",SNAP_MAX=7,CLOUD_KEY="budget.cloud",QUAR="budget.quarantine.";
 const DATA_VERSION=1;
-const DEFAULTS={payDay:null,buffer:300,salaryMatch:"",selfNames:[],theme:""};
+const DEFAULTS={payDay:null,buffer:300,salaryMatch:"",selfNames:[],theme:"",exportMap:null};
 const GROUPS=[["fixes","Charges fixes"],["vie","Vie courante"],["poches","Mis dans les poches"],["epargne","Épargne"],["hors","Pas une dépense"]];
 /* categories every budget needs, whatever the person: never personal */
 const BASE_HORS=["Interne","Salaire","Autres revenus","Poche commune","Assurance vie","Arrondis Risparmi"];
@@ -365,7 +376,8 @@ function allOps(){
   return opsCache;
 }
 const catGroup=name=>{if(BASE_HORS.includes(name))return "hors";const c=S.categories.find(c=>c.name===name);return c?c.group:"vie"};
-const isSpend=o=>catGroup(o.cat)!=="hors";
+/* spending = fixed costs + everyday life; money moved to pockets or savings is set aside, not spent */
+const isSpend=o=>{const g=catGroup(o.cat);return g!=="hors"&&g!=="poches"&&g!=="epargne"};
 const monthsWithOps=()=>[...new Set(allOps().map(o=>o.d.slice(0,7)))].sort().reverse();
 const curMonth=()=>{const ms=monthsWithOps();return ms.includes(TODAY.slice(0,7))?TODAY.slice(0,7):(ms[0]||TODAY.slice(0,7))};
 const lastSync=()=>S.tx.reduce((m,t)=>(t.fetched||t.vdate||t.date||"")>m?(t.fetched||t.vdate||t.date):m,"");
@@ -475,6 +487,10 @@ function renderToday(){
     <p>${money(T.vie.reel)} dépensés sur ${money(T.vie.budget)} prévus${T.isCur&&left>0?`, soit <b>${money(left/rest)} par jour</b> sur ${rest} jour${rest>1?"s":""}`:""}.</p>
     <p>${T.isCur?(projGap>10?`Au rythme actuel, tu finirais le mois à ${money(T.vie.proj)} : ${money(projGap)} de plus que prévu.`:`Au rythme actuel, tu restes dans ton budget.`):""}</p>
   </div>
+  <section class="panel sec" style="gap:10px" id="cashPanel"><div class="top"><h2>Liquide</h2><button class="primary" id="cashAdd">+ Dépense en liquide</button></div>
+    <p class="hint" style="margin:0">${money(cashMonth(ym))} payés en liquide ce mois-ci. Ajoute une dépense ici, ou colle le texte de ta note : les lignes déjà présentes ne sont jamais ajoutées deux fois.</p>
+    <details id="noteBox"${S.notePlan?" open":""}><summary>Coller ma note « liquide »</summary><div class="sec" style="gap:8px;margin-top:8px"><textarea id="noteText" rows="5" placeholder="Colle ici tout le texte de ta note"></textarea><div><button id="noteRead">Lire la note</button></div></div></details>
+    <div id="noteConfirm"></div></section>
   <div class="cards">
     <div class="card" id="cTreso"><span class="eyebrow">Tout ton argent, estimé</span><span class="v">${tr?money(tr.total):"—"}</span><span class="hint">${tr?`SG ${money(tr.sg)} · Revolut ${money(tr.revolut)} · poches ${money(tr.poches)}`:"Pas encore de solde de référence."}</span></div>
     <div class="card" id="cCard"><span class="eyebrow">Carte SG à débiter</span><span class="v">${tr?money(tr.card):"—"}</span><span class="hint">Achats à débit différé, déjà comptés dans tes catégories.</span></div>
@@ -484,6 +500,7 @@ function renderToday(){
   <section class="panel" id="toCheck"><h2>À vérifier</h2>${ck.length?`<div class="list">${ck.map((c,i)=>`<div class="row click" data-ck="${i}"><div class="l"><div>${esc(c.t)}</div></div><span class="muted">›</span></div>`).join("")}</div>`:`<p class="hint">Rien à signaler.</p>`}</section>
   <p class="hint">Données jusqu'au ${tr&&tr.asOf?esc(dLong(tr.asOf)):"—"}. Pour mettre à jour : Réglages → Ajouter depuis un fichier (operations.csv).</p>`;
   el.querySelectorAll("[data-ck]").forEach(x=>x.onclick=()=>{const c=ck[+x.dataset.ck];if(c.filter)S.opsFilter=c.filter;setTab(c.go)});
+  $("cashAdd").onclick=openCash;$("noteRead").onclick=()=>planNote($("noteText").value);renderNotePlan();
 }
 function monthPicker(id,ym,list){return `<select id="${id}" aria-label="Mois">${list.map(m=>`<option value="${m}"${m===ym?" selected":""}>${esc(monthLbl(m))}</option>`).join("")}</select>`}
 function renderBudget(){
@@ -503,14 +520,88 @@ function renderBudget(){
     <div id="budTable"><h3 class="gh">Vie courante</h3>${rowsOf("vie")}<h3 class="gh">Charges fixes</h3>${rowsOf("fixes")}</div>
   </section>
   ${adj.length?`<section class="panel" id="adjust"><h2>Propositions d'ajustement</h2><div class="list">${adj.map(a=>`<div class="row"><div class="l"><div class="t">${esc(a.r.name)} ${pillOf(a.r.statut)}</div><div class="s">${esc(a.txt)}</div></div><span class="n">${a.need>0?"+"+money(a.need):""}</span></div>`).join("")}</div></section>`:""}
-  ${pocketsHtml(ym)}`;
+  ${pocketsHtml(ym)}
+  ${exportHtml(ym)}`;
+  bindExport(ym);
   $("bMonth").onchange=e=>{S.month=e.target.value;render()};
   el.querySelectorAll("[data-bud]").forEach(x=>x.onchange=()=>{const b=S.budgets[ym]||(S.budgets[ym]={});b[x.dataset.bud]=num(x.value);commit();toast("Budget de "+monthLbl(ym).toLowerCase()+" mis à jour")});
 }
+/* projects with a date: what to set aside this month, recalculated every month until the date */
+function projectsForMonth(ym){return S.projects.filter(p=>p.kind!=="envie").map(p=>({p,pl:projectPlan(p)})).filter(x=>!x.pl.done&&x.pl.monthly&&x.pl.date&&x.pl.date.slice(0,7)>=ym)}
 function pocketsHtml(ym){
-  const P=S.categories.filter(c=>c.group==="poches"||c.group==="epargne");if(!P.length)return "";
-  return `<section class="panel"><h2>Poches et épargne du mois</h2><p class="hint">Ce que tu prévois de mettre de côté chaque mois.</p><div class="list">${P.map(c=>`<div class="row"><div class="l"><div class="t">${esc(c.name)}</div>${c.note?`<div class="s">${esc(c.note)}</div>`:""}</div><span class="n">${money(budgetOf(ym,c.name))}</span></div>`).join("")}</div></section>`;
+  const P=S.categories.filter(c=>c.group==="poches"||c.group==="epargne"),PR=ym>=TODAY.slice(0,7)?projectsForMonth(ym):[];if(!P.length&&!PR.length)return "";
+  const tot=r2(PR.reduce((s,x)=>s+x.pl.monthly,0));
+  return `<section class="panel" id="setAside"><h2>Mis de côté ce mois-ci</h2><p class="hint">Ce que tu verses dans tes poches et ton épargne${PR.length?", plus ce qu'il faut pour tes projets et cadeaux":""}.</p><div class="list">${P.map(c=>`<div class="row"><div class="l"><div class="t">${esc(c.name)}</div>${c.note?`<div class="s">${esc(c.note)}</div>`:""}</div><span class="n">${money(budgetOf(ym,c.name))}</span></div>`).join("")}
+    ${PR.map(({p,pl})=>`<div class="row"><div class="l"><div class="t">${p.kind==="cadeau"?"Cadeau":"Projet"} : ${esc(p.label)}${p.person?" pour "+esc(p.person):""}</div><div class="s">${money(num(p.amount))} pour le ${esc(dLong(pl.date))}, encore ${pl.months} mois · ${p.pocket?"à verser en plus dans "+esc(p.pocket):"à garder sur ton salaire"}</div></div><span class="n">+${money(pl.monthly)}</span></div>`).join("")}</div>
+    ${PR.length?`<p class="hint" style="margin:8px 0 0">Projets et cadeaux : <b>${money(tot)}</b> à mettre de côté ce mois-ci, en plus de tes poches habituelles. Le montant se recalcule chaque mois jusqu'à la date.</p>`:""}</section>`;
 }
+/* ================= cash ================= */
+const CASH="liquide";
+function ensureCash(){if(!S.accounts[CASH])S.accounts[CASH]={name:"Liquide",type:"cash",bank:"cash"}}
+const cashTx=()=>S.tx.filter(t=>t.acc===CASH);
+const cashMonth=ym=>r2(-allOps().filter(o=>o.acc===CASH&&o.d.slice(0,7)===ym&&o.amount<0).reduce((s,o)=>s+o.amount,0));
+function guessCat(label){if(!label)return "";return classify({acc:CASH,label,cp:"",amount:-1}).cat}
+function openCash(){ensureCash();$("cAmount").value="";$("cLabel").value="";$("cDate").value=TODAY;
+  $("cashLabels").innerHTML=[...new Set(cashTx().map(t=>t.label))].slice(-40).map(l=>`<option value="${esc(l)}">`).join("");
+  const sync=()=>{const g=guessCat($("cLabel").value.trim());$("cCat").innerHTML=catOptions(g&&g!=="Autres"?g:"Autres");$("cGuess").textContent=g&&g!=="Autres"?"Reconnu automatiquement, tu peux changer.":""};
+  $("cLabel").oninput=sync;sync();$("cashDlg").showModal();setTimeout(()=>$("cAmount").focus(),50)}
+$("cashDlg").addEventListener("close",()=>{if($("cashDlg").returnValue!=="save")return;const a=Math.abs(num($("cAmount").value));if(!a)return;ensureCash();
+  const label=$("cLabel").value.trim()||"Liquide",cat=$("cCat").value,g=guessCat(label);
+  const t={id:"cash:"+newId(),acc:CASH,bank:"cash",date:$("cDate").value||TODAY,vdate:"",amount:-r2(a),currency:"EUR",label,cp:"",src:"app"};
+  if(cat&&cat!==g)t.cat=cat;if(cat&&cat!==g&&cat!=="Autres")S.learned[merchant(t)]=cat;t.checked=true;
+  S.tx.push(t);commit();toast("Ajouté : "+money(a,true)+" en liquide")});
+/* reading the cash note: one expense per line, "date amount what" in any order. Rules, no AI. */
+const FR_M=["janv","fevr","mars","avr","mai","juin","juil","aout","sept","oct","nov","dec"];
+function parseNote(text){
+  const out=[];let ctx=null;const yr=+TODAY.slice(0,4);
+  const mk=(d,m,y)=>{let Y=y?(+y<100?2000+ +y:+y):yr;let s=Y+"-"+pad(+m)+"-"+pad(+d);if(!y&&s>TODAY)s=(Y-1)+s.slice(4);return (+m>=1&&+m<=12&&+d>=1&&+d<=31)?s:null};
+  for(const raw of String(text||"").split(/\r?\n/)){let l=raw.trim();if(!l)continue;let date=null;
+    let m=l.match(/^(\d{1,2})[\/.\-](\d{1,2})(?:[\/.\-](\d{2,4}))?\b[\s:,-]*/);
+    if(m){date=mk(m[1],m[2],m[3]);l=l.slice(m[0].length)}
+    else{const n=norm(l);m=n.match(/^(?:[A-Z]+ )?(\d{1,2}) ([A-Z]+)\.?(?: (\d{4}))?\b[\s:,-]*/);const mi=m?FR_M.findIndex(x=>m[2].startsWith(x.toUpperCase())):-1;
+      if(m&&mi>=0){date=mk(m[1],mi+1,m[3]);l=n.slice(m[0].length)}}
+    const am=[...l.matchAll(/(\d+(?:[.,]\d{1,2})?)\s*(€|eur(?:os?)?\b)?/gi)];
+    if(!am.length){if(date)ctx=date;continue}
+    const pick=am.find(x=>x[2])||am[am.length-1];const amount=num(pick[1]);if(!amount)continue;
+    const label=(l.slice(0,pick.index)+" "+l.slice(pick.index+pick[0].length)).replace(/[€:;\-–]+/g," ").replace(/\s+/g," ").trim()||"Liquide";
+    out.push({date:date||ctx,amount:r2(amount),label,raw:norm(raw)})}
+  return out}
+function planNote(text){const items=parseNote(text);const ex=cashTx();
+  const byRaw={},byDA={};for(const t of ex){if(t.raw)byRaw[t.raw]=(byRaw[t.raw]||0)+1;const k=t.date+"|"+Math.abs(t.amount).toFixed(2);byDA[k]=(byDA[k]||0)+1}
+  const add=[],dup=[];for(const it of items){const k=(it.date||"")+"|"+it.amount.toFixed(2);
+    if(byRaw[it.raw]){byRaw[it.raw]--;if(it.date&&byDA[k])byDA[k]--;dup.push(it)}else if(it.date&&byDA[k]){byDA[k]--;dup.push(it)}else add.push(it)}
+  S.notePlan={add,dup,none:!items.length};if(S.tab!=="today")setTab("today");else renderNotePlan()}
+function renderNotePlan(){const z=$("noteConfirm");if(!z)return;const P=S.notePlan;if(!P){z.innerHTML="";return}
+  if(P.none){z.innerHTML=`<div class="banner warn"><span>Je n'ai trouvé aucune ligne avec un montant dans ce texte.</span><button class="ghost" id="npNo">OK</button></div>`}
+  else if(!P.add.length){z.innerHTML=`<div class="banner info"><span>Rien de nouveau : les ${P.dup.length} dépenses de ta note sont déjà dans l'appli.</span><button class="ghost" id="npNo">OK</button></div>`}
+  else z.innerHTML=`<div class="banner info" style="flex-direction:column;align-items:stretch"><span><b>${plural(P.add.length,"nouvelle dépense","nouvelles dépenses")} en liquide</b>${P.dup.length?` (${P.dup.length} déjà dans l'appli, ignorée${P.dup.length>1?"s":""})`:""} :</span>
+    <div class="list">${P.add.map(it=>`<div class="row"><div class="l"><div class="t">${esc(it.label)}</div><div class="s">${it.date?esc(dLong(it.date)):"sans date : compté aujourd'hui"} · ${esc(guessCat(it.label))}</div></div><span class="n">${money(-it.amount,true)}</span></div>`).join("")}</div>
+    <span class="toolbar"><button class="primary" id="npYes">Ajouter</button><button class="ghost" id="npNo">Annuler</button></span></div>`;
+  const y=$("npYes");if(y)y.onclick=()=>{ensureCash();for(const it of P.add)S.tx.push({id:"cash:"+newId(),acc:CASH,bank:"cash",date:it.date||TODAY,vdate:"",amount:-it.amount,currency:"EUR",label:it.label,cp:"",raw:it.raw,src:"note"});
+    S.notePlan=null;const t=$("noteText");if(t)t.value="";commit();toast("Liquide ajouté")};
+  const n=$("npNo");if(n)n.onclick=()=>{S.notePlan=null;renderNotePlan()}}
+/* a Shortcut on the iPhone can open the app with the note's text: .../#liquide=<text> */
+function readHashNote(){try{const h=location.hash||"";if(!h.startsWith("#liquide="))return;const text=decodeURIComponent(h.slice(9).replace(/\+/g," "));history.replaceState(null,"",location.pathname);if(hasData())planNote(text)}catch(e){}}
+
+/* ================= copy to the Excel tracker ================= */
+/* columns of the tracker's monthly tab, operations part: Date, Description, Category, Amount, Source, Finance par.
+   Name mapping (app -> tracker) comes from settings.exportMap in the person's own data, never from the code. */
+function exportRows(ym){const M=S.settings.exportMap||{},cm=M.cats||{},vm=M.via||{},sm=M.source||{};
+  return allOps().filter(o=>o.d.slice(0,7)===ym).sort((a,b)=>a.d<b.d?-1:a.d>b.d?1:0).map(o=>{
+    const g=catGroup(o.cat),income=o.cat==="Salaire"||o.cat==="Autres revenus";
+    const a=accOf(o)||{},src=sm[a.bank]||sm[o.acc]||(a.type==="cash"?"Espèces":a.bank==="sg"?"SG":a.bank==="revolut"?"Revolut":a.name||"");
+    const via=o.cat==="Interne"?(vm.Interne||"Interne"):income?(vm.revenu||"n/a"):(vm[o.via]||o.via);
+    const desc=cleanLabel(o)+(o.note&&!/^(Pas reconnu|Mouvement entre|Retrait d'espèces)/.test(o.note)?" - "+o.note:"");
+    return [o.d.slice(8)+"/"+o.d.slice(5,7)+"/"+o.d.slice(0,4),desc,cm[o.cat]||o.cat,String(r2(income?o.amount:o.cat==="Interne"?Math.abs(o.amount):-o.amount)).replace(".",","),src,via]})}
+function budgetRows(ym){const M=S.settings.exportMap||{},cm=M.cats||{};return S.categories.map(c=>[cm[c.name]||c.name,String(budgetOf(ym,c.name)).replace(".",",")])}
+const tsv=rows=>rows.map(r=>r.map(x=>String(x).replace(/[\t\r\n]+/g," ")).join("\t")).join("\n");
+async function copyText(t,what){try{await navigator.clipboard.writeText(t);toast(what+" copiées : colle dans Excel")}catch(e){download("budget-"+Date.now()+".tsv",t,"text/tab-separated-values");toast("Copie impossible ici : fichier téléchargé")}}
+function exportHtml(ym){return `<section class="panel sec" style="gap:10px" id="exportPanel"><h2>Copier vers ton Excel</h2>
+  <p class="hint" style="margin:0">L'appli est la référence. Pour archiver ${esc(monthLbl(ym).toLowerCase())} dans ton tracker : duplique ton dernier onglet mensuel, puis colle les opérations en <b>H3</b> (Date, Description, Category, Amount, Source, Finance par) et les budgets dans la colonne C. Les totaux de l'onglet se recalculent tout seuls.</p>
+  <div class="toolbar"><button class="primary" id="expOps">Copier les opérations (${allOps().filter(o=>o.d.slice(0,7)===ym).length})</button><button id="expBud">Copier les budgets</button><button class="ghost" id="expCsv">Télécharger en fichier</button></div></section>`}
+function bindExport(ym){$("expOps").onclick=()=>copyText(tsv(exportRows(ym)),"Opérations");$("expBud").onclick=()=>copyText(tsv(budgetRows(ym)),"Lignes de budget");
+  $("expCsv").onclick=()=>{const q=x=>/[;"\n]/.test(x)?'"'+x.replace(/"/g,'""')+'"':x;download("budget-"+ym+".csv","\ufeff"+[["Date","Description","Category","Amount (EUR)","Source","Finance par"],...exportRows(ym)].map(r=>r.map(q).join(";")).join("\r\n"),"text/csv")}}
+
 function renderOps(){
   const el=$("tab-ops");if(!hasData()){el.innerHTML="";return}
   const ms=monthsWithOps();const ym=S.month&&ms.includes(S.month)?S.month:curMonth(),f=S.opsFilter;
@@ -776,9 +867,9 @@ function setTab(t){S.tab=t;document.querySelectorAll(".tabs button").forEach(b=>
 document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>{if(b.dataset.tab!=="ops")S.opsFilter="all";setTab(b.dataset.tab)});
 const dayCheck=()=>{if(iso(new Date())!==TODAY&&!document.querySelector("dialog[open]")&&!IN_TEST)location.reload()};
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)dayCheck()});
-load();render();initAutoFile();cloudInit();
+load();render();readHashNote();window.addEventListener("hashchange",readHashNote);initAutoFile();cloudInit();
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(()=>{});
-window.__budget={S,allOps,monthTrack,treasuryNow,classify,planMerge};
+window.__budget={S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth};
 })();
 </script>
 </body>
