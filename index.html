@@ -709,6 +709,10 @@ async function cloudPull(){
     C.state="syncing";renderCloudState();
     const r=await C.sb.from("echeancier").select("data,rev").eq("user_id",C.user.id).maybeSingle();if(r.error)throw r.error;const row=r.data;
     if(!row){if(!S.readOnly&&hasData()){const ins=await C.sb.from("echeancier").insert({user_id:C.user.id,data:dataObj(),rev:1}).select("rev").single();if(ins.error)throw ins.error;setCmeta({rev:1,dirty:false});C.last=new Date().toISOString()}C.state="ok"}
+    else if(!row.data||row.data.app!=="budget"){
+      /* online copy left by the old app (other format): kept in the online history and in a local copy, then replaced by this app's data */
+      try{snapshotForce(JSON.stringify(row.data||{}))}catch(e){}
+      setCmeta({rev:row.rev,dirty:hasData()});if(hasData())push=true;else{C.state="ok";C.last=new Date().toISOString()}}
     else if(row.rev===m.rev){if(m.dirty)push=true;else{C.state="ok";C.last=new Date().toISOString()}}
     else if(((row.data&&row.data.version)||1)>DATA_VERSION){S.readOnly="newer";C.state="ok"}
     else if(m.dirty&&hasData()){C.remote=row;C.state="conflict"}

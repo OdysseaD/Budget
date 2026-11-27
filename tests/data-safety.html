@@ -177,6 +177,13 @@ function fakeSB(store){
  w.document.querySelector('[data-tab="settings"]').click();await wait(100);
  d.getElementById("btnWipe").click();d.getElementById("wpYes").click();await wait(2400);
  ok(store.row.rev===10&&store.row.data.tx.length>0,"cloud: local wipe keeps the online copy");
+ // g) an online copy left by the old app (other format, higher version) never blocks this app
+ await clean();localStorage.setItem("budget.cloud",JSON.stringify({uid:"u1",rev:0,dirty:false}));
+ store={row:{rev:4,data:{app:"echeancier",version:2,items:[{id:"old"}]}},user:U};window.__ECH_FAKE_SB=fakeSB(store);[w,d]=await open();await wait(300);
+ ok(!txt(d.getElementById("banners")).includes("plus récente"),"cloud: old app's online copy does not lock the page");
+ d.querySelector('[data-tab="settings"]').click();await wait(100);
+ setFile(w,d.getElementById("mergeFile"),{...V1,kind:"ajout"});await wait(300);d.getElementById("mgYes").click();await wait(2400);
+ ok(store.row.rev===5&&store.row.data.app==="budget"&&store.hist.some(h=>h.data.app==="echeancier"),"cloud: imported data replaces the old copy, which stays in the online history");
  window.__ECH_FAKE_SB=null;
  await clean();
 }catch(e){ok(false,"exception: "+(e&&e.stack||e))}
