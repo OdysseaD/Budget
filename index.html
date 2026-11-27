@@ -689,8 +689,11 @@ function loadSb(){return new Promise((res,rej)=>{if(window.supabase)return res(w
   s.src=SB_SRC;s.integrity=SB_SRI;s.crossOrigin="anonymous";s.onload=()=>window.supabase?res(window.supabase):rej(new Error("supabase"));s.onerror=rej;document.head.appendChild(s)})}
 function cloudDirty(){if(!cloudOn())return;C.seq++;setCmeta({dirty:true});if(C.user&&C.state!=="confirm"){clearTimeout(C.pushT);C.pushT=setTimeout(cloudPush,1500)}}
 async function cloudInit(){
-  if(!cloudOn())return;C.state="connecting";render();
-  try{C.sb=FAKE_SB||(await loadSb()).createClient(CLOUD.url,CLOUD.key,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,flowType:"pkce"}})}
+  if(!cloudOn())return;
+  /* a sign-in link that failed (expired, already used) comes back with an error in the address: say it, never stay silent */
+  try{const q=new URLSearchParams((location.hash||"").replace(/^#/,"")+"&"+(location.search||"").replace(/^\?/,""));const er=q.get("error_description")||q.get("error");
+    if(er){setTimeout(()=>toast(/expired|invalid/i.test(er)?"Ce lien a expiré ou a déjà servi. Demande un nouveau lien dans Réglages.":"Connexion impossible : "+er),600);history.replaceState(null,"",location.pathname)}}catch(e){}C.state="connecting";render();
+  try{C.sb=FAKE_SB||(await loadSb()).createClient(CLOUD.url,CLOUD.key,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,flowType:"implicit"}})}
   catch(e){console.error(e);C.state="offline";render();return}
   C.sb.auth.onAuthStateChange((ev,session)=>{const u=session&&session.user||null;
     if(u&&(!C.user||C.user.id!==u.id)){C.user=u;cloudPull()}else if(!u&&C.user){C.user=null;C.state="signedout";render()}});
