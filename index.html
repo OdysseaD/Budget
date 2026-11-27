@@ -113,7 +113,7 @@ details summary{cursor:pointer;font-weight:600}
     <button role="tab" data-tab="budget" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4v8l5.7 5.7"/></svg><span>Budget</span></button>
     <button role="tab" data-tab="ops" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="6" width="17" height="12" rx="2"/><path d="M3.5 10h17M7 14.5h4"/></svg><span>Opérations</span></button>
     <button role="tab" data-tab="projects" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h16v11H4zM3 6h18v3H3zM12 6v14M12 6c-2-3-6-3-6 0M12 6c2-3 6-3 6 0"/></svg><span>Projets</span></button>
-    <button role="tab" data-tab="history" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5M4 19h16M8 15l4-4 3 3 5-6"/></svg><span>Épargne</span></button>
+    <button role="tab" data-tab="history" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5M4 19h16M8 15l4-4 3 3 5-6"/></svg><span>Évolution</span></button>
     <button role="tab" data-tab="settings" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"/></svg><span>Réglages</span></button>
   </div></nav>
   <div id="banners" class="sec" style="gap:8px"></div>
@@ -674,24 +674,74 @@ function lineChart(rows,keys,labels){
     <polyline points="${pts}" fill="none" stroke="var(--accent)" stroke-width="2.5"/>${tot.map((v,i)=>`<circle cx="${x(i)}" cy="${y(v)}" r="3" fill="var(--accent)"><title>${esc(rows[i][labels])} : ${money(v)}</title></circle>`).join("")}
     <text x="${P}" y="${H-6}">${esc(rows[0][labels])}</text><text x="${W-8}" y="${H-6}" text-anchor="end">${esc(rows[rows.length-1][labels])}</text>
     <text x="2" y="${y(max/1.08)+4}">${esc(money(max/1.08))}</text></svg></div>`}
+/* ================= trends: plain arithmetic over the months you have ================= */
+function monthSeries(){
+  const hm=new Set(S.history.map(h=>h.mois)),cur=TODAY.slice(0,7),byCat={},grp={};
+  for(const h of S.history){if(h.groupe!=="vie"&&h.groupe!=="fixes")continue;(byCat[h.categorie]||(byCat[h.categorie]={}))[h.mois]=num(h.reel);grp[h.categorie]=h.groupe}
+  const om=monthsWithOps().filter(m=>!hm.has(m)&&m<=cur);
+  for(const m of om){for(const r of monthTrack(m).rows){if(!r.reel&&!(m===cur&&r.proj))continue;(byCat[r.name]||(byCat[r.name]={}))[m]=m===cur&&r.pace?r.proj:r.reel;grp[r.name]=r.group;if(m===cur&&r.pace)(byCat[r.name]._proj=true)}}
+  const months=[...new Set([...hm,...om])].sort();const full=months.filter(m=>m<cur);
+  return {months,full,cur,byCat,grp}}
+const avgOf=(o,ms)=>ms.length?r2(ms.reduce((s,m)=>s+(o[m]||0),0)/ms.length):0;
+function bars(o,months,cur){const vals=months.map(m=>o[m]||0),mx=Math.max(...vals,1);
+  return `<svg viewBox="0 0 ${months.length*14} 28" width="${months.length*14}" height="28" aria-hidden="true">${vals.map((v,i)=>`<rect x="${i*14+2}" y="${28-Math.max(1,v/mx*26)}" width="10" height="${Math.max(1,v/mx*26)}" rx="2" fill="${months[i]===cur?"var(--warn)":"var(--accent)"}"><title>${esc(monthLbl(months[i]))} : ${money(v)}</title></rect>`).join("")}</svg>`}
+function trendsHtml(){
+  const M=monthSeries(),{months,full,cur,byCat,grp}=M;if(!full.length)return `<section class="panel"><p class="hint">Pas encore assez de mois pour comparer.</p></section>`;
+  const cats=Object.keys(byCat).map(n=>({n,g:grp[n],avg:avgOf(byCat[n],full),cur:r2(byCat[n][cur]||0),proj:!!byCat[n]._proj,last:byCat[n][full[full.length-1]]||0,first:byCat[n][full[0]]||0}));
+  const big=cats.filter(c=>c.g==="vie").sort((a,b)=>b.avg-a.avg).slice(0,8);
+  const per=`${esc(monthLbl(full[0]).toLowerCase())} à ${esc(monthLbl(full[full.length-1]).toLowerCase())}`;
+  const trend=c=>{const d=c.last-c.avg;return Math.abs(d)<Math.max(10,c.avg*.15)?"stable":d>0?`<span class="warnc">en hausse</span>`:`<span class="ok">en baisse</span>`};
+  const cmp=cats.filter(c=>c.avg>0||c.cur>0).map(c=>({...c,d:r2(c.cur-c.avg)})).sort((a,b)=>b.d-a.d);
+  const fixes=cats.filter(c=>c.g==="fixes").sort((a,b)=>b.avg-a.avg),fixAvg=r2(fixes.reduce((s,c)=>s+c.avg,0));
+  /* subscriptions: what came back at least twice in the last 3 months */
+  const since=addMonths(cur,-3),subs={};for(const o of allOps().filter(o=>/subscri|abonnement/i.test(o.cat)&&o.amount<0&&o.d.slice(0,7)>=since)){const k=o.merchant||cleanLabel(o);(subs[k]||(subs[k]={n:k,ms:new Set(),tot:0,c:0,via:o.via})).ms.add(o.d.slice(0,7));subs[k].tot-=o.amount;subs[k].c++}
+  const SL=Object.values(subs).filter(x=>x.ms.size>=2).map(x=>({...x,month:r2(x.tot/x.ms.size)})).sort((a,b)=>b.month-a.month),subM=r2(SL.reduce((s,x)=>s+x.month,0));
+  return `
+  <section class="panel sec" style="gap:10px" id="bigCats"><h2>Tes plus grosses dépenses</h2><p class="hint" style="margin:0">Vie courante, moyenne par mois de ${per}. Barre orange : le mois en cours.</p>
+    <div class="list">${big.map(c=>`<div class="row"><div class="l"><div class="t">${esc(c.n)}</div><div class="s">${money(c.avg)} par mois · ${trend(c)}</div></div>${bars(byCat[c.n],months,cur)}</div>`).join("")}</div></section>
+  <section class="panel sec" style="gap:10px" id="vsAvg"><h2>${esc(monthLbl(cur))} comparé à ta moyenne</h2><p class="hint" style="margin:0">Pour les courses, restos, boulangerie et transports, c'est au rythme actuel jusqu'à la fin du mois.</p>
+    ${(()=>{const row=c=>`<div class="row"><div class="l"><div class="t">${esc(c.n)}</div><div class="s">${money(c.cur)}${c.proj?" au rythme actuel":""} · moyenne ${money(c.avg)}</div></div><span class="n ${c.d>0?"bad":"ok"}">${c.d>0?"+":""}${money(c.d)}</span></div>`;
+      const up=cmp.filter(c=>c.d>=10),dn=cmp.filter(c=>c.d<=-10).reverse();
+      return `<h3>Plus que d'habitude</h3>${up.length?`<div class="list">${up.map(row).join("")}</div>`:`<p class="hint">Rien.</p>`}
+      ${dn.length?`<details><summary>Moins que d'habitude (${dn.length})</summary><div class="list">${dn.map(row).join("")}</div></details>`:""}`})()}</section>
+  <section class="panel sec" style="gap:10px" id="fixedYear"><h2>Charges fixes et abonnements</h2>
+    <div class="cards"><div class="card"><span class="eyebrow">Charges fixes</span><span class="v">${money(fixAvg)}/mois</span><span class="hint">soit ${money(fixAvg*12)} par an</span></div>
+      <div class="card"><span class="eyebrow">Abonnements</span><span class="v">${money(subM)}/mois</span><span class="hint">soit ${money(subM*12)} par an</span></div></div>
+    <div class="list">${fixes.map(c=>`<div class="row"><div class="l"><div class="t">${esc(c.n)}</div><div class="s">${money(c.avg*12)} par an</div></div><span class="n">${money(c.avg)}/mois</span></div>`).join("")}</div>
+    ${SL.length?`<h3 style="margin-top:6px">Abonnements repérés</h3><div class="list">${SL.map(x=>`<div class="row"><div class="l"><div class="t">${esc(x.n)}</div><div class="s">vu ${x.ms.size} mois sur les 3 derniers${x.via!=="Salaire"?" · "+esc(x.via):""} · ${money(x.month*12)} par an</div></div><span class="n">${money(x.month,true)}/mois</span></div>`).join("")}</div>`:""}
+  </section>`}
+function multiChart(rows,series,lbl){
+  const W=640,H=220,P=40;if(rows.length<2)return "";const all=rows.flatMap(r=>series.map(s=>num(r[s.k]))),max=Math.max(...all)*1.08||1;
+  const x=i=>P+i*(W-P-10)/(rows.length-1),y=v=>H-24-(v/max)*(H-40);
+  return `<div class="chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Évolution de ta trésorerie de ${esc(rows[0][lbl])} à ${esc(rows[rows.length-1][lbl])}">
+    ${[0,.5,1].map(f=>`<line x1="${P}" x2="${W-10}" y1="${y(max/1.08*f)}" y2="${y(max/1.08*f)}" stroke="var(--line)"/><text x="2" y="${y(max/1.08*f)+4}">${esc(money(max/1.08*f))}</text>`).join("")}
+    ${series.map(s=>`<polyline points="${rows.map((r,i)=>x(i)+","+y(num(r[s.k]))).join(" ")}" fill="none" stroke="${s.c}" stroke-width="${s.w||2}" ${s.dash?'stroke-dasharray="5 4"':""}/>${rows.map((r,i)=>`<circle cx="${x(i)}" cy="${y(num(r[s.k]))}" r="3" fill="${s.c}"><title>${esc(r[lbl])} · ${esc(s.l)} : ${money(num(r[s.k]))}</title></circle>`).join("")}`).join("")}
+    ${rows.map((r,i)=>`<text x="${x(i)}" y="${H-6}" text-anchor="middle">${esc(r[lbl])}</text>`).join("")}</svg>
+    <div class="toolbar" style="font-size:.8rem;gap:12px">${series.map(s=>`<span><span style="display:inline-block;width:14px;height:3px;background:${s.c};vertical-align:middle;margin-right:4px"></span>${esc(s.l)}</span>`).join("")}</div></div>`}
 function renderHistory(){
   const el=$("tab-history");if(!hasData()){el.innerHTML="";return}
+  const view=S.histView||"spend";
+  const seg=`<div class="toolbar" role="group" aria-label="Vue">${[["spend","Tes dépenses"],["save","Épargne et trésorerie"]].map(([k,l])=>`<button class="${view===k?"primary":"ghost"}" data-hv="${k}">${l}</button>`).join("")}</div>`;
+  if(view==="spend"){el.innerHTML=seg+trendsHtml();el.querySelectorAll("[data-hv]").forEach(b=>b.onclick=()=>{S.histView=b.dataset.hv;render()});return}
   const tr=treasuryNow(),bal=[...S.balances].sort((a,b)=>a.date<b.date?-1:1).map(b=>({...b,lbl:dShort(b.date)}));
   if(tr)bal.push({date:tr.asOf,lbl:dShort(tr.asOf||TODAY)+" (estimé)",sg:tr.sg,revolut:tr.revolut,poches:tr.poches,carte:tr.card,est:true});
   const sav=[...S.savings].sort((a,b)=>a.date<b.date?-1:1).map(s=>({...s,lbl:dShort(s.date)+" "+s.date.slice(2,4),total:r2(num(s.assurance_vie)+num(s.livret_a)+num(s.ldd)+num(s.poches_epargne))}));
   const last=sav[sav.length-1];
-  el.innerHTML=`
+  el.innerHTML=seg+`
   <section class="panel sec" style="gap:10px" id="savings"><div class="top"><h2>Ton épargne</h2><button id="addSav">+ Nouveau relevé</button></div>
     ${last?`<div class="cards"><div class="card"><span class="eyebrow">Total au ${esc(dLong(last.date))}</span><span class="v">${money(last.total)}</span><span class="hint">assurance vie ${money(num(last.assurance_vie))} · Livret A ${money(num(last.livret_a))} · LDD ${money(num(last.ldd))} · poches ${money(num(last.poches_epargne))}</span></div></div>`:""}
     ${lineChart(sav,["assurance_vie","livret_a","ldd","poches_epargne"],"lbl")}
     <form id="savForm" class="sec" hidden style="gap:8px"><div class="two"><div class="field"><label for="svDate">Date</label><input id="svDate" type="date" value="${TODAY}"></div><div class="field"><label for="svAv">Assurance vie</label><input id="svAv" type="number" step="0.01" value="${last?num(last.assurance_vie):""}"></div><div class="field"><label for="svLa">Livret A</label><input id="svLa" type="number" step="0.01" value="${last?num(last.livret_a):""}"></div><div class="field"><label for="svLdd">LDD</label><input id="svLdd" type="number" step="0.01" value="${last?num(last.ldd):""}"></div><div class="field"><label for="svPo">Poches d'épargne</label><input id="svPo" type="number" step="0.01" value="${last?num(last.poches_epargne):""}"></div></div><div class="toolbar"><button class="primary">Ajouter ce relevé</button></div><p class="hint" style="margin:0">L'assurance vie n'est pas reliée à la banque : recopie sa valeur depuis ton espace en ligne.</p></form>
   </section>
-  <section class="panel sec" style="gap:10px" id="treasury"><h2>Tout ton argent disponible, fin de mois</h2>
+  <section class="panel sec" style="gap:10px" id="treasury"><h2>Ta trésorerie, fin de mois</h2>
+    <p class="hint" style="margin:0">Tout ton argent disponible : comptes SG et Revolut, plus les poches. Le dernier point est l'estimation d'aujourd'hui.</p>
+    ${multiChart(bal.map(b=>({...b,total:r2(num(b.sg)+num(b.revolut)+num(b.poches)),lbl:b.est?"auj.":b.lbl})),[{k:"total",l:"Total",c:"var(--ink)",w:3},{k:"sg",l:"SG",c:"var(--accent)"},{k:"poches",l:"Poches",c:"var(--warn)"},{k:"revolut",l:"Revolut",c:"var(--income)",dash:true}],"lbl")}
     <div class="list">${[...bal].reverse().map(b=>`<div class="row"><div class="l"><div class="t">${esc(b.lbl)}</div><div class="s">SG ${money(num(b.sg))} · Revolut ${money(num(b.revolut))} · poches ${money(num(b.poches))}</div></div><b class="n">${money(num(b.sg)+num(b.revolut)+num(b.poches))}</b></div>`).join("")}</div>
   </section>
   ${S.months.length?`<section class="panel sec" style="gap:10px" id="pastMonths"><h2>Ce que ton salaire a absorbé, mois par mois</h2>
     <div class="list">${[...S.months].sort((a,b)=>a.mois<b.mois?1:-1).map(m=>`<div class="row"><div class="l"><div class="t">${esc(monthLbl(m.mois))}</div><div class="s">Salaire ${money(num(m.salaire))} · vie courante ${money(num(m.vie_courante_sur_salaire))} · poches ${money(num(m.mis_dans_les_poches))} · assurance vie ${money(num(m.assurance_vie))}</div></div><span class="n ${num(m.reste_sur_salaire)<0?"bad":"ok"}"><b>${num(m.reste_sur_salaire)>0?"+":""}${money(num(m.reste_sur_salaire))}</b></span></div>`).join("")}</div>
     <p class="hint" style="margin:0">À droite : ce qui reste du salaire. Négatif veut dire que le salaire n'a pas tout couvert et que le compte SG a baissé.</p></section>`:""}`;
+  el.querySelectorAll("[data-hv]").forEach(b=>b.onclick=()=>{S.histView=b.dataset.hv;render()});
   $("addSav").onclick=()=>{$("savForm").hidden=!$("savForm").hidden};
   $("savForm").onsubmit=e=>{e.preventDefault();S.savings.push({date:$("svDate").value||TODAY,assurance_vie:num($("svAv").value),livret_a:num($("svLa").value),ldd:num($("svLdd").value),poches_epargne:num($("svPo").value)});commit();toast("Relevé ajouté")};
 }
@@ -879,7 +929,12 @@ function renderCloudZone(){
        <form id="clCode" class="toolbar"><input id="clTok" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,10}" required placeholder="code reçu" style="width:9rem"><button class="primary" type="submit">Valider</button></form>
        <div><button class="ghost" id="clAgain">Changer d'adresse</button></div>`
       :`<p class="hint" style="margin:0">Connecte-toi pour mettre tes données à l'abri et les retrouver sur ton téléphone et ton ordinateur. Tu reçois un lien par e-mail, pas de mot de passe.</p>${C.state==="offline"?`<p class="hint warnc" style="margin:0">Service en ligne injoignable pour l'instant.</p>`:""}
-       <form id="clForm" class="toolbar"><input id="clEmail" type="email" required placeholder="ton e-mail" autocomplete="email" style="flex:1;min-width:12rem"><button class="primary" type="submit">Recevoir le lien</button></form>`;
+       <form id="clPw" class="sec" style="gap:8px"><input id="pwEmail" type="email" required placeholder="ton e-mail" autocomplete="username"><input id="pwPass" type="password" required placeholder="ton mot de passe" autocomplete="current-password"><div><button class="primary" type="submit">Se connecter</button></div></form>
+       <details><summary>Pas encore de mot de passe ? Recevoir un lien par e-mail</summary><form id="clForm" class="toolbar" style="margin-top:8px"><input id="clEmail" type="email" required placeholder="ton e-mail" autocomplete="email" style="flex:1;min-width:12rem"><button type="submit">Recevoir le lien</button></form>
+       <p class="hint">Ouvre le lien dans ton navigateur, puis crée ton mot de passe dans Réglages : il servira partout, y compris dans l'appli sur l'écran d'accueil.</p></details>`;
+    const pf=$("clPw");if(pf)pf.onsubmit=async e=>{e.preventDefault();
+      try{const r=await C.sb.auth.signInWithPassword({email:$("pwEmail").value.trim(),password:$("pwPass").value});if(r.error)throw r.error;const u=r.data&&r.data.user;if(u&&(!C.user||C.user.id!==u.id)){C.user=u;cloudPull()}render();toast("Connecté")}
+      catch(err){toast(/invalid/i.test(String(err&&err.message))?"E-mail ou mot de passe incorrect. Pas encore de mot de passe ? Crée-le depuis un navigateur où tu es connecté.":"Connexion impossible : "+(err&&err.message||"réessaie"))}};
     const f=$("clForm");if(f)f.onsubmit=async e=>{e.preventDefault();const email=$("clEmail").value.trim();if(!email)return;
       try{const r=await C.sb.auth.signInWithOtp({email,options:{emailRedirectTo:location.origin+location.pathname}});if(r.error)throw r.error;C.sent=email;render()}
       catch(err){const m=String(err&&err.message||"");toast(/rate limit/i.test(m)?"Trop d'e-mails envoyés : le service gratuit en permet 2 par heure. Utilise le dernier e-mail reçu, ou réessaie dans une heure.":"Envoi impossible : "+(m||"réessaie plus tard"))}};
@@ -890,10 +945,14 @@ function renderCloudZone(){
   const st={ok:"<b class=\"ok\">✓ À jour.</b> Chaque modification est envoyée en ligne.",syncing:"Envoi en cours…",offline:"<b class=\"warnc\">Hors ligne.</b> Tes modifications partiront au retour de la connexion.",conflict:"<b class=\"bad\">À vérifier :</b> choisis une version dans le bandeau en haut.",confirm:"<b class=\"warnc\">En attente :</b> confirme ton compte dans le bandeau en haut."}[C.state]||"";
   z.innerHTML=`<p style="margin:0;font-size:.9rem">Connecté : <b>${esc(C.user.email||"")}</b></p><p style="margin:0;font-size:.9rem">${st}${C.last?` <span class="muted">Dernière synchro à ${esc(new Date(C.last).toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"}))}.</span>`:""}</p>
     <div class="toolbar"><button id="clSync">Synchroniser maintenant</button><button id="clHist">Versions en ligne</button><button class="ghost" id="clOut">Se déconnecter</button></div><div id="clHistBox"></div>
+    <div class="sec" style="gap:6px;border-top:1px solid var(--line);padding-top:10px"><h3>Ton mot de passe</h3>
+      <p class="hint" style="margin:0">Pour te connecter sans e-mail, sur ton téléphone (y compris l'appli sur l'écran d'accueil) et ton ordinateur.</p>
+      <form id="pwSet" class="toolbar"><input id="pwNew" type="password" required minlength="8" placeholder="8 caractères minimum" autocomplete="new-password" style="flex:1;min-width:12rem"><button type="submit">Enregistrer le mot de passe</button></form></div>
     <div class="sec" style="gap:6px;border-top:1px solid var(--line);padding-top:10px"><h3>Ton Mac</h3>
       <p class="hint" style="margin:0">Ton Mac dépose chaque jour tes opérations bancaires et ta note « liquide », et remplit ton Excel quand tu le demandes. Il n'a accès qu'à ça.</p>
       ${C.macToken?`<p style="margin:0;font-size:.9rem"><b>Code copié.</b> Il ne sera plus affiché : colle-le sur ton Mac quand je te le demande.</p><code style="overflow-wrap:anywhere;font-size:.8rem">${esc(C.macToken)}</code>`:`<div><button id="clMac">Relier mon Mac (nouveau code)</button></div>`}</div>`;
   const mb=$("clMac");if(mb)mb.onclick=linkMac;
+  const ps=$("pwSet");if(ps)ps.onsubmit=async e=>{e.preventDefault();try{const r=await C.sb.auth.updateUser({password:$("pwNew").value});if(r.error)throw r.error;$("pwNew").value="";toast("Mot de passe enregistré : tu peux te connecter avec partout")}catch(err){toast("Impossible : "+(err&&err.message||"réessaie"))}};
   $("clSync").onclick=()=>cloudPull();
   $("clOut").onclick=async()=>{try{await C.sb.auth.signOut()}catch(e){}C.user=null;C.state="signedout";render();toast("Déconnecté. Tes données restent sur cet appareil.")};
   $("clHist").onclick=async()=>{try{const r=await C.sb.from("echeancier_history").select("id,rev,saved_at,data").eq("user_id",C.user.id).order("saved_at",{ascending:false}).limit(15);if(r.error)throw r.error;C.hist=r.data||[]}catch(e){toast("Versions en ligne indisponibles.");return}
@@ -913,7 +972,7 @@ const dayCheck=()=>{if(iso(new Date())!==TODAY&&!document.querySelector("dialog[
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)dayCheck()});
 load();render();readHashNote();window.addEventListener("hashchange",readHashNote);initAutoFile();cloudInit();
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(()=>{});
-window.__budget={S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
+window.__budget={monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
 })();
 </script>
 </body>
