@@ -227,6 +227,9 @@ function fakeSB(store){
  d.getElementById("expMac").click();await wait(300);
  const er=store.inbox.find(r=>r.kind==="export"&&r.payload.month==="2026-11");
  ok(er&&er.payload.ops.length>0&&er.payload.budgets.length>0,"one click asks the Mac to fill the Excel tab, with the month's rows");
+ d.querySelector('[data-tab="today"]').click();await wait(200);
+ d.getElementById("syncNow").click();await wait(300);d.getElementById("syncNow").click();await wait(300);
+ ok(store.inbox.filter(r=>r.kind==="sync"&&!r.done_at).length===1,"'sync now' asks the Mac once, even if pressed twice");
  window.__ECH_FAKE_SB=null;
  await clean();
 }catch(e){ok(false,"exception: "+(e&&e.stack||e))}

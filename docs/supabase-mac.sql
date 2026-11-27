@@ -12,7 +12,7 @@ create extension if not exists pgcrypto with schema extensions;
 create table if not exists public.budget_inbox (
   id         bigserial primary key,
   user_id    uuid not null default auth.uid() references auth.users(id) on delete cascade,
-  kind       text not null check (kind in ('operations','liquide','export')),
+  kind       text not null check (kind in ('operations','liquide','export','sync')),
   payload    jsonb not null,
   created_at timestamptz not null default now(),
   done_at    timestamptz,
@@ -37,7 +37,7 @@ drop policy if exists "own inbox: read" on public.budget_inbox;
 drop policy if exists "own inbox: export request" on public.budget_inbox;
 drop policy if exists "own inbox: mark done" on public.budget_inbox;
 create policy "own inbox: read" on public.budget_inbox for select using (auth.uid() = user_id);
-create policy "own inbox: export request" on public.budget_inbox for insert with check (auth.uid() = user_id and kind = 'export');
+create policy "own inbox: export request" on public.budget_inbox for insert with check (auth.uid() = user_id and kind in ('export','sync'));
 create policy "own inbox: mark done" on public.budget_inbox for update using (auth.uid() = user_id) with check (auth.uid() = user_id);
 drop policy if exists "own link" on public.budget_mac_link;
 create policy "own link" on public.budget_mac_link for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
@@ -76,19 +76,31 @@ begin
     where b.user_id = u and b.kind = 'export' and b.done_at is null order by b.id;
 end $$;
 
+-- Le Mac lit toutes les demandes qui attendent (Excel, « Synchroniser maintenant »).
+create or replace function public.budget_mac_requests(p_token text)
+returns table(id bigint, kind text, payload jsonb, created_at timestamptz)
+language plpgsql security definer set search_path = public, extensions as $$
+declare u uuid := public.budget_mac_user(p_token);
+begin
+  return query select b.id, b.kind, b.payload, b.created_at from public.budget_inbox b
+    where b.user_id = u and b.kind in ('export','sync') and b.done_at is null order by b.id;
+end $$;
+
 -- Le Mac dit ce qu'il a fait d'une demande.
 create or replace function public.budget_mac_done(p_token text, p_id bigint, p_result text) returns void
 language plpgsql security definer set search_path = public, extensions as $$
 declare u uuid := public.budget_mac_user(p_token);
 begin
   update public.budget_inbox set done_at = now(), result = left(p_result, 500)
-   where id = p_id and user_id = u and kind = 'export';
+   where id = p_id and user_id = u and kind in ('export','sync');
 end $$;
 
 revoke all on function public.budget_mac_user(text) from public, anon, authenticated;
 revoke all on function public.budget_mac_push(text, text, jsonb) from public;
 revoke all on function public.budget_mac_exports(text) from public;
 revoke all on function public.budget_mac_done(text, bigint, text) from public;
+revoke all on function public.budget_mac_requests(text) from public;
+grant execute on function public.budget_mac_requests(text) to anon;
 grant execute on function public.budget_mac_push(text, text, jsonb) to anon;
 grant execute on function public.budget_mac_exports(text) to anon;
 grant execute on function public.budget_mac_done(text, bigint, text) to anon;

@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Budget : le petit facteur du Mac (aucune IA, aucune donnée personnelle dans ce fichier).
 
-Toutes les heures (LaunchAgent) :
+Toutes les 10 minutes (LaunchAgent), sans rien faire si rien n'a changé :
   - dépose le fichier d'opérations bancaires s'il a changé (synchro Enable Banking du matin) ;
-  - dépose le texte de ta note « liquide » si elle a changé ;
+  - dépose le texte de ta note « liquide » si elle a changé (relue toutes les 3 heures) ;
+  - traite le bouton « Synchroniser maintenant » (récupération bancaire, 3 fois par jour au plus,
+    la banque limite les accès automatiques) ;
   - traite les demandes « Envoyer vers l'Excel » de l'appli : copie de sauvegarde du tracker,
     puis nouvel onglet du mois rempli (opérations en H3, budgets en colonne C).
 
@@ -13,7 +15,7 @@ seulement déposer ces deux choses et lire les demandes d'Excel. Il ne lit jamai
 Usage :
   python3 budget_mac.py relier --tracker "chemin/du/tracker.xlsx" --sauvegardes "dossier"
         (lit le code dans le presse-papiers du Mac, sans l'afficher)
-  python3 budget_mac.py tout          ce que fait le LaunchAgent toutes les heures
+  python3 budget_mac.py tout          ce que fait le LaunchAgent toutes les 10 minutes
   python3 budget_mac.py note          affiche ce que le script lit dans la note (pour vérifier)
 """
 import datetime as dt, hashlib, json, os, re, shutil, subprocess, sys, tempfile, urllib.request
@@ -81,7 +83,7 @@ def cmd_relier(args):
     cfg.setdefault("operations", os.path.join(DOSSIER, "operations.csv"))
     ecrire(CONFIG, cfg)
     try:
-        rpc(cfg, "budget_mac_exports", {"p_token": code})
+        rpc(cfg, "budget_mac_requests", {"p_token": code})
         log("Mac relié à l'appli (code vérifié).")
     except RuntimeError as e:
         sys.exit(f"Code refusé par le coffre en ligne : {e}")
@@ -101,7 +103,7 @@ end tell'''
     return r.stdout
 
 
-def deposer(cfg, etat):
+def deposer(cfg, etat, note=True):
     ops = cfg.get("operations")
     if ops and os.path.exists(ops):
         with open(ops, encoding="utf-8") as f:
@@ -111,6 +113,9 @@ def deposer(cfg, etat):
             rpc(cfg, "budget_mac_push", {"p_token": cfg["token"], "p_kind": "operations", "p_payload": {"csv": csv}})
             etat["operations"] = h
             log(f"Opérations déposées ({csv.count(chr(10))} lignes).")
+    if not note or (dt.datetime.now().timestamp() - etat.get("note_lue", 0)) < 3 * 3600:
+        return  # la note est relue toutes les 3 heures (sans ouvrir Notes toutes les 10 minutes)
+    etat["note_lue"] = dt.datetime.now().timestamp()
     try:
         texte = note_texte(cfg.get("note", "liquide"))
     except Exception as e:  # noqa: BLE001 - une note illisible ne bloque pas le reste
@@ -199,12 +204,33 @@ def remplir_excel(cfg, demande):
     return True, f"Onglet « {titre} » rempli ({len(ops)} opérations). Copie de sécurité faite avant."
 
 
-def traiter_exports(cfg):
-    for d in rpc(cfg, "budget_mac_exports", {"p_token": cfg["token"]}) or []:
+SYNCHROS_PAR_JOUR = 3  # en plus de celle de 8 h 30 : la banque limite à 4 accès automatiques par jour
+
+
+def synchroniser(cfg, etat):
+    jour = dt.date.today().isoformat()
+    faites = etat.get("synchros", {}).get(jour, 0)
+    if faites >= SYNCHROS_PAR_JOUR:
+        return True, "Déjà 4 synchros aujourd'hui, la limite de la banque : la prochaine se fera demain à 8 h 30."
+    r = subprocess.run([sys.executable, os.path.join(DOSSIER, "budget_sync.py"), "recuperer", "5"], capture_output=True, text=True, timeout=600)
+    etat["synchros"] = {jour: faites + 1}
+    if r.returncode != 0:
+        return True, "La banque n'a pas répondu : " + (r.stderr or r.stdout).strip()[-200:]
+    deposer(cfg, etat, note=False)
+    return True, "Comptes mis à jour."
+
+
+def traiter_demandes(cfg, etat):
+    sync = None  # plusieurs appuis sur le bouton = une seule synchro
+    for d in rpc(cfg, "budget_mac_requests", {"p_token": cfg["token"]}) or []:
         try:
-            fini, resultat = remplir_excel(cfg, d)
+            if d.get("kind") == "sync":
+                sync = sync or synchroniser(cfg, etat)
+                fini, resultat = sync
+            else:
+                fini, resultat = remplir_excel(cfg, d)
         except Exception as e:  # noqa: BLE001
-            fini, resultat = True, f"Échec, tracker non modifié : {e}"[:400]
+            fini, resultat = True, f"Échec, rien n'a été modifié : {e}"[:400]
         log(resultat)
         if fini:
             rpc(cfg, "budget_mac_done", {"p_token": cfg["token"], "p_id": d["id"], "p_result": resultat})
@@ -217,9 +243,9 @@ def cmd_tout():
     etat = lire(ETAT, {})
     try:
         deposer(cfg, etat)
+        traiter_demandes(cfg, etat)
     finally:
         ecrire(ETAT, etat)
-    traiter_exports(cfg)
 
 
 if __name__ == "__main__":

@@ -501,10 +501,12 @@ function renderToday(){
     <p class="hint" style="margin:0">${money(cashMonth(ym))} payés en liquide ce mois-ci. Ajoute une dépense ici, ou colle le texte de ta note : les lignes déjà présentes ne sont jamais ajoutées deux fois.</p>
     <details id="noteBox"${S.notePlan?" open":""}><summary>Coller ma note « liquide »</summary><div class="sec" style="gap:8px;margin-top:8px"><textarea id="noteText" rows="5" placeholder="Colle ici tout le texte de ta note"></textarea><div><button id="noteRead">Lire la note</button></div></div></details>
     <div id="noteConfirm"></div></section>
-  <p class="hint">Données jusqu'au ${tr&&tr.asOf?esc(dLong(tr.asOf)):"—"}. Pour mettre à jour : Réglages → Ajouter depuis un fichier (operations.csv).</p>`;
+  <div class="toolbar"><span class="hint" style="margin:0;flex:1">Opérations bancaires jusqu'au ${tr&&tr.asOf?esc(dLong(tr.asOf)):"—"}.</span>${cloudOn()&&C.user?`<button id="syncNow">Synchroniser maintenant</button>`:""}</div>
+  <p class="hint" id="syncStatus" style="margin:0"></p>`;
   el.querySelectorAll("[data-ck]").forEach(x=>x.onclick=()=>{const c=ck[+x.dataset.ck];if(c.filter)S.opsFilter=c.filter;setTab(c.go)});
   const sc=$("cSav");if(sc)sc.onclick=()=>setTab("history");
   el.querySelectorAll("[data-go]").forEach(x=>{if(x.id!=="cSav")x.onclick=()=>setTab(x.dataset.go)});
+  const sn=$("syncNow");if(sn){sn.onclick=requestSync;loadSyncStatus()}
   $("cashAdd").onclick=openCash;$("noteRead").onclick=()=>planNote($("noteText").value);renderNotePlan();
 }
 function savCard(){const sv=[...S.savings].sort((a,b)=>a.date<b.date?-1:1);if(!sv.length)return "";const tot=x=>r2(num(x.assurance_vie)+num(x.livret_a)+num(x.ldd)+num(x.poches_epargne)),l=sv[sv.length-1],p=sv.length>1?sv[sv.length-2]:null;
@@ -916,6 +918,17 @@ async function requestExport(ym){
   try{const r=await C.sb.from("budget_inbox").insert({user_id:C.user.id,kind:"export",payload:{month:ym,label:monthLbl(ym),requested_at:new Date().toISOString(),ops:exportRows(ym),budgets:budgetRows(ym)}});if(r.error)throw r.error;
     toast("Demande envoyée : ton Mac remplit l'onglet dans l'heure");loadExports()}
   catch(e){toast("Envoi impossible : "+(e&&e.message||"réessaie"))}}
+/* "Synchroniser maintenant": the Mac fetches the bank right away (at most 3 extra times a day, the bank's limit) */
+let syncPoll=null;
+async function requestSync(){if(!C.sb||!C.user)return;
+  try{const q=await C.sb.from("budget_inbox").select("id").eq("kind","sync").is("done_at",null);if(q.error)throw q.error;
+    if(!(q.data||[]).length){const r=await C.sb.from("budget_inbox").insert({user_id:C.user.id,kind:"sync",payload:{requested_at:new Date().toISOString()}});if(r.error)throw r.error}
+    toast("Demandé à ton Mac : tes comptes arrivent d'ici 10 minutes");clearInterval(syncPoll);let n=0;
+    syncPoll=setInterval(()=>{if(++n>20){clearInterval(syncPoll);return}cloudPull();loadSyncStatus()},60000);loadSyncStatus()}
+  catch(e){toast("Impossible pour l'instant : ton Mac n'est pas encore relié à l'appli.")}}
+async function loadSyncStatus(){const z=$("syncStatus");if(!z||!C.sb||!C.user)return;
+  try{const r=await C.sb.from("budget_inbox").select("created_at,done_at,result").eq("kind","sync").order("id",{ascending:false}).limit(1);if(r.error)throw r.error;const x=(r.data||[])[0];
+    z.textContent=!x?"":x.done_at?(x.result||"Fait")+" ("+new Date(x.done_at).toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"})+")":"Demande en cours, ton Mac s'en occupe."}catch(e){}}
 async function loadExports(){const z=$("expStatus");if(!z||!C.sb||!C.user)return;
   try{const r=await C.sb.from("budget_inbox").select("id,payload,created_at,done_at,result").eq("kind","export").order("id",{ascending:false}).limit(3);if(r.error)throw r.error;
     z.innerHTML=(r.data||[]).map(x=>`<div class="s">${esc((x.payload||{}).label||"")} : ${x.done_at?esc(x.result||"fait")+" ("+esc(new Date(x.done_at).toLocaleString("fr-FR",{dateStyle:"short",timeStyle:"short"}))+")":"en attente de ton Mac"}</div>`).join("")}catch(e){}}
@@ -944,7 +957,7 @@ function renderCloudZone(){
     const a=$("clAgain");if(a)a.onclick=()=>{C.sent=null;render()};return}
   const st={ok:"<b class=\"ok\">✓ À jour.</b> Chaque modification est envoyée en ligne.",syncing:"Envoi en cours…",offline:"<b class=\"warnc\">Hors ligne.</b> Tes modifications partiront au retour de la connexion.",conflict:"<b class=\"bad\">À vérifier :</b> choisis une version dans le bandeau en haut.",confirm:"<b class=\"warnc\">En attente :</b> confirme ton compte dans le bandeau en haut."}[C.state]||"";
   z.innerHTML=`<p style="margin:0;font-size:.9rem">Connecté : <b>${esc(C.user.email||"")}</b></p><p style="margin:0;font-size:.9rem">${st}${C.last?` <span class="muted">Dernière synchro à ${esc(new Date(C.last).toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"}))}.</span>`:""}</p>
-    <div class="toolbar"><button id="clSync">Synchroniser maintenant</button><button id="clHist">Versions en ligne</button><button class="ghost" id="clOut">Se déconnecter</button></div><div id="clHistBox"></div>
+    <div class="toolbar"><button id="clSync">Recharger depuis le compte en ligne</button><button id="clHist">Versions en ligne</button><button class="ghost" id="clOut">Se déconnecter</button></div><div id="clHistBox"></div>
     <div class="sec" style="gap:6px;border-top:1px solid var(--line);padding-top:10px"><h3>Ton mot de passe</h3>
       <p class="hint" style="margin:0">Pour te connecter sans e-mail, sur ton téléphone (y compris l'appli sur l'écran d'accueil) et ton ordinateur.</p>
       <form id="pwSet" class="toolbar"><input id="pwNew" type="password" required minlength="8" placeholder="8 caractères minimum" autocomplete="new-password" style="flex:1;min-width:12rem"><button type="submit">Enregistrer le mot de passe</button></form></div>

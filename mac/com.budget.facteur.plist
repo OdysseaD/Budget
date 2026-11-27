@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- Lance budget_mac.py toutes les heures. Remplacer DOSSIER par le chemin complet de BudgetSync, puis :
+<!-- Lance budget_mac.py toutes les 10 minutes. Remplacer DOSSIER par le chemin complet de BudgetSync, puis :
      cp com.budget.facteur.plist ~/Library/LaunchAgents/ && launchctl load ~/Library/LaunchAgents/com.budget.facteur.plist -->
 <plist version="1.0"><dict>
   <key>Label</key><string>com.budget.facteur</string>
   <key>ProgramArguments</key><array><string>/usr/bin/python3</string><string>DOSSIER/budget_mac.py</string><string>tout</string></array>
-  <key>StartInterval</key><integer>3600</integer>
+  <key>StartInterval</key><integer>600</integer>
   <key>RunAtLoad</key><true/>
   <key>StandardOutPath</key><string>DOSSIER/facteur.log</string>
   <key>StandardErrorPath</key><string>DOSSIER/facteur.log</string>
