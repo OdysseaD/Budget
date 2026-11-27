@@ -67,17 +67,6 @@ function fakeSB(store){
  w.dispatchEvent(new w.StorageEvent("storage",{key:KEY,newValue:JSON.stringify(other)}));await wait(100);
  d.getElementById("balance").value="2700";d.getElementById("balance").dispatchEvent(new Event("input"));await wait(700);
  ok(JSON.parse(localStorage.getItem(KEY)).items.some(i=>i.id==="i3"),"other tab's item survives");
- // 6. income tax provision
- await clean();localStorage.setItem(KEY,JSON.stringify({...V1,settings:{...V1.settings,irRate:30}}));[w,d]=await open();
- d.querySelector('#rangeSeg [data-r="365"]').click();await wait(100);
- const irRow=[...d.querySelectorAll("#list .row")].find(r=>r.textContent.includes("Impôt sur le revenu "+y));
- ok(irRow&&irRow.textContent.includes("150,00"),"income tax provision: 1200 TTC -> 1000 HT -> 500 imposable x 30% = 150");
- d.getElementById("btnAdd").click();d.getElementById("kIn").click();d.getElementById("fAmount").value="1200";d.getElementById("fAmount").dispatchEvent(new Event("input"));
- ok(d.getElementById("split").textContent.includes("Impôt sur le revenu")&&d.getElementById("split").textContent.includes("150,00"),"income tax shown in the payment split");
- d.getElementById("fCancel").click();
- await clean();localStorage.setItem(KEY,JSON.stringify({...V1,settings:{...V1.settings,irRate:30,vl:true}}));[w,d]=await open();
- d.querySelector('#rangeSeg [data-r="365"]').click();await wait(100);
- ok(!d.getElementById("list").textContent.includes("Impôt sur le revenu"),"no income tax provision with versement libératoire");
  // 7. automatic file backup writes every change; wipe does not touch the file
  if(navigator.storage&&navigator.storage.getDirectory){
   await clean();localStorage.setItem(KEY,JSON.stringify(V1));
@@ -118,8 +107,7 @@ function fakeSB(store){
  ok(an&&an.textContent.replace(/[\u202f\u00a0]/g," ").includes("696 €/an"),"analysis: insurance total per year (mutuelle 58 x 12)");
  ok(an&&[...an.querySelectorAll(".tbar")].some(r=>r.textContent.includes("Logement")&&r.dataset.tip.includes("Syndic")),"analysis: syndic grouped under housing, lines listed in tooltip");
  ok(an&&an.querySelector(".segbar").getAttribute("aria-label").includes("Charges fixes"),"analysis: split bar has a text alternative");
- const need=Math.round((58+220/3+300+200+syndicI1)/((1/1.2)*(1-.212)));
- ok(bt.includes(need.toLocaleString("fr-FR").replace(/[  ]/g," ")+" €/mois TTC"),"amount to invoice = cost / share really yours ("+need+" €)");
+ ok(bt.includes("Reste après ton coût de vie"),"budget shows what is left after the cost of living (salaried)");
  // add an envelope through the dialog
  d.querySelector('[data-bact="add"][data-g="epargne"]').click();d.getElementById("bLabel").value="Épargne de précaution";d.getElementById("bAmount").value="300";d.getElementById("budForm").requestSubmit();await wait(300);
  saved=JSON.parse(localStorage.getItem(KEY));
@@ -153,16 +141,6 @@ function fakeSB(store){
  ok(L.textContent.includes("Prélèvements mensuels · 3 lignes")&&!L.textContent.includes("Prélèvement A")&&L.textContent.includes("Remboursement ponctuel"),"recurring debits folded, one-off visible");
  L.querySelector('[data-act="fold"]').click();await wait(100);L=d.getElementById("list");
  ok(L.textContent.includes("Prélèvement A")&&L.textContent.includes("Prélèvement C"),"fold opens to show each debit");
- // 9e. savings goal + simulator
- await clean();localStorage.setItem(KEY,JSON.stringify({...BUD,settings:{...BUD.settings,savings:1000}}));[w,d]=await open();
- d.querySelector('[data-tab="budget"]').click();await wait(100);
- let bx=d.getElementById("tab-budget").textContent.replace(/[\u202f\u00a0]/g," ");
- ok(bx.includes("1 000 € sur")&&bx.includes("mois de dépenses essentielles"),"savings goal shows progress");
- const sa=d.getElementById("simAmt");sa.value="1200";sa.dispatchEvent(new Event("input",{bubbles:true}));await wait(50);
- bx=d.getElementById("simOut").textContent.replace(/[\u202f\u00a0]/g," ");
- ok(bx.includes("Il te reste 788 € net"),"simulator: 1200 TTC -> 1000 HT -> 788 net after URSSAF 21.2%");
- const sn=d.getElementById("savNow");sn.value="2500";sn.dispatchEvent(new Event("input",{bubbles:true}));sn.dispatchEvent(new Event("change",{bubbles:true}));await wait(100);
- ok(JSON.parse(localStorage.getItem(KEY)).settings.savings===2500,"savings amount is saved");
  // 9f. savings ideas: rules fire on matching lines, can be hidden for 6 months
  const TIP={...BUD,items:[...BUD.items,
    {id:"t1",kind:"out",category:"bill",label:"Protection juridique",amount:7.5,date:T,recur:"monthly",until:null,person:"",tvaRate:null,tvaDed:0,note:"",paid:[],example:false},
@@ -209,11 +187,6 @@ function fakeSB(store){
  d.querySelector('#list [data-act="pay"]').click();await wait(200);
  its=JSON.parse(localStorage.getItem(KEY)).items;
  ok(its[0].date===T&&its[0].paid[0]===T,"received payment dated today");
- // 9j. "how much, by when": a 15 000 € bill in 20 days with 5 000 € available
- await clean();localStorage.setItem(KEY,JSON.stringify({...V1,version:2,budget:[{id:"e",label:"Vie",group:"courant",amount:300,per:"month",spend:[],note:""}],settings:{...V1.settings,balance:5000,balanceDate:T},items:[IT({id:"p",category:"debt",label:"Parents",amount:15000,date:day(20)})]}));[w,d]=await open();
- d.querySelector('[data-tab="budget"]').click();await wait(100);
- const no=(d.getElementById("needOut")||{textContent:""}).textContent.replace(/[\u202f\u00a0]/g," ");
- ok(no.includes("Il te faut encaisser")&&no.includes(dLongT(day(20))),"amount needed and deadline = day the 15 000 € falls ("+no.slice(0,90)+")");
  // 9k. one click to add an expected client payment
  await clean();localStorage.setItem(KEY,JSON.stringify(V1));[w,d]=await open();
  d.getElementById("btnIn").click();await wait(50);
@@ -235,27 +208,6 @@ function fakeSB(store){
    tx:[TX("l1",day(-3),"REMBOURSEMENT DE PRET 00004325842 ECHEANCE",-925.48),TX("l2",day(-3),"REMBOURSEMENT DE PRET 00004325843 ECHEANCE",-135.08),...[-90,-60,-35].map((n,i)=>TX("q"+i,day(n),"CB MONOPRIX",-40))]}));[w,d]=await open();
  d.querySelector('[data-tab="spend"]').click();await wait(100);
  ok(!d.getElementById("checks").textContent.includes("REMBOURSEMENT"),"two-part loan debit not flagged as unusual");
- // 9n. hero second figure: available + net of expected client payments
- await clean();localStorage.setItem(KEY,JSON.stringify({...V1,version:2,budget:[],settings:{...V1.settings,balance:1000,balanceDate:T},items:[IT({id:"exp",kind:"in",category:"client",label:"Facture attendue",amount:1200,date:day(10),tvaRate:20})]}));[w,d]=await open();
- const fn=d.getElementById("freeNextSub").textContent.replace(/[\u202f\u00a0]/g," ");
- ok(!d.getElementById("freeNextBox").hidden&&fn.includes("+788 € nets de 1 paiement attendu"),"hero shows the figure after expected invoices, net ("+fn+")");
- // 9o. revenue history: imported quarters, last-12-months average vs cost of living, no double count with app income
- await clean();localStorage.setItem(KEY,JSON.stringify({...BUD,items:[...BUD.items,IT({id:"pq",kind:"in",category:"client",label:"Facture",amount:1200,date:"2025-02-10",tvaRate:20,paid:["2025-02-10"]})]}));[w,d]=await open();
- w.document.querySelector('[data-tab="settings"]').click();await wait(100);
- const H={app:"echeancier",kind:"ajout",items:[],budget:[],history:{quarters:{"2025-T1":16848,"2025-T2":10740,"2025-T3":10150,"2025-T4":28100,"2026-T1":11050,"2026-T2":14950,"2026-T3":24692,"2026-T4":0},cotis:{"2025-T2":2642}}};
- setFile(w,d.getElementById("mergeFile"),H);await wait(300);
- ok(d.getElementById("mergeConfirm").textContent.includes("historique de 8 trimestres"),"history import previewed");
- d.getElementById("mgYes").click();await wait(200);
- d.querySelector('[data-tab="budget"]').click();await wait(100);
- const ht=(d.getElementById("history")||{textContent:""}).textContent.replace(/[\u202f\u00a0]/g," ");
- ok(ht.includes("65 838 €")&&!ht.includes("66 838"),"2025 total from history only (app income of a recorded quarter not added)");
- // 9p. modulated December VAT instalment replaces the automatic 40 %
- await clean();localStorage.setItem(KEY,JSON.stringify({...V1,version:2,budget:[],settings:{...V1.settings,prevYearTva:12809,prevYearTvaYear:y}}));[w,d]=await open();
- w.document.querySelector('[data-tab="settings"]').click();await wait(100);
- const dt=d.getElementById("sDecTva");dt.value="1500";dt.dispatchEvent(new Event("input",{bubbles:true}));await wait(200);
- w.document.querySelector('[data-tab="plan"]').click();d.querySelector('#rangeSeg [data-r="365"]').click();d.getElementById("togglePaid").click();await wait(100);
- const dec=[...d.querySelectorAll("#list .row")].find(r=>r.textContent.includes("Acompte de TVA de décembre"));
- ok(dec&&dec.textContent.replace(/[\u202f\u00a0]/g," ").includes("1 500,00 €")&&JSON.parse(localStorage.getItem(KEY)).settings.tvaDecOverride.amount===1500,"December VAT instalment uses the modulated amount");
  // 9q. habits: monthly spending trend over the available months, renovation and transfers left out
  const HT=[];for(let i=1;i<=5;i++){const dd=new Date(today.getFullYear(),today.getMonth()-i,10);const ds=iso(dd);
    HT.push(TX("c"+i,ds,"CB CARREFOUR",-100*i),TX("r"+i,ds,"CB UBER EATS",-20),TX("v"+i,ds,"VIR SEPA VERS LIVRET",-500),TX("w"+i,ds,"CB LEROY MERLIN",-900))}
@@ -288,33 +240,19 @@ function fakeSB(store){
  ok(JSON.parse(localStorage.getItem(KEY)).items.length>=2,"a subscription missing from the budget can be added");
  d.querySelector('[data-tab="budget"]').click();await wait(150);
  ok((d.getElementById("bilan")||{textContent:""}).textContent.includes("Bilan de"),"monthly review shown in Budget");
- // 9u. income tax forecast from the scale, wishes with an affordable date, "to organise" reminders
+ // 9u. wishes with an affordable date, "to organise" reminders
  await clean();localStorage.setItem(KEY,JSON.stringify({...V1,version:2,budget:[{id:"e",label:"Vie",group:"courant",amount:300,per:"month",spend:[],note:""}],
    settings:{...V1.settings,activity:"bnc",balance:5000,balanceDate:T,irRate:13.6,irForecast:{year:y+1,ca:85000,parts:1},wishes:[{id:"w1",label:"Opération des yeux",amount:2000,note:""}]},
    items:[IT({id:"cl",label:"Clim",amount:1200,date:day(20),todo:true}),IT({id:"rp",label:"Appeler la banque",amount:0,date:day(10)})]}));[w,d]=await open();
  const bn=d.getElementById("banners").textContent;
  ok(bn.includes("À organiser")&&bn.includes("Clim")&&bn.includes("Rappel")&&bn.includes("Appeler la banque"),"to-organise and reminder shown in À vérifier");
  d.querySelector('[data-tab="budget"]').click();await wait(150);
- const fc=(d.getElementById("irForecast")||{textContent:""}).textContent.replace(/[\u202f\u00a0]/g," ");
- ok(fc.includes("9 996 €")||fc.includes("9 995 €"),"income tax at 85 k€ (BNC, 1 part) ≈ 9 996 € ("+fc.slice(0,0)+")");
  const ws=(d.getElementById("wishes")||{textContent:""}).textContent;
  ok(ws.includes("Opération des yeux")&&/Abordable|Pas abordable/.test(ws),"wish shows when it becomes affordable");
  d.querySelector('[data-wish-plan="w1"]').click();await wait(200);
  const sv=JSON.parse(localStorage.getItem(KEY));
  ok(sv.items.some(i=>i.label==="Opération des yeux"&&i.amount===2000)&&!(sv.settings.wishes||[]).length,"planning a wish turns it into a dated bill");
  const diffD=(a,b)=>Math.round((new Date(b)-new Date(a))/864e5);
- // 9x. a lump sum named "Impôt <year>" is deducted from that year's automatic tax estimate (no double count)
- await clean();localStorage.setItem(KEY,JSON.stringify({...V1,version:2,budget:[],settings:{...V1.settings,activity:"bnc",irRate:20,vl:false},
-   items:[IT({id:"in",kind:"in",category:"client",label:"Client",amount:12000,date:T,tvaRate:20}),IT({id:"lp",category:"tax",label:"Impôt "+y+" : complément",amount:1000,date:T})]}));[w,d]=await open();
- d.querySelector('#rangeSeg [data-r="365"]').click();await wait(150);
- if(diffD(T,(y+1)+"-09-25")<=365){const irRow=[...d.querySelectorAll('#list .row')].find(r=>r.textContent.includes("Impôt sur le revenu "+y));
-   ok(!!irRow&&irRow.textContent.replace(/[\u202f\u00a0]/g,"").includes("320"),"lump sum reduces the automatic income-tax line (10 000 × 66 % × 20 % − 1 000 = 320)");}
- else ok(true,"lump sum test skipped (tax line beyond the 1-year view at this date)");
- // 10. instalments reduce the computed income tax of their year
- await clean();localStorage.setItem(KEY,JSON.stringify({...V1,settings:{...V1.settings,irRate:30},items:[...V1.items,{id:"a1",kind:"out",category:"tax",label:"Acompte",amount:50,date:y+"-01-20",recur:"none",until:null,person:"",tvaRate:null,tvaDed:0,note:"",paid:[y+"-01-20"],example:false,irAcompte:true}]}));[w,d]=await open();
- d.querySelector('#rangeSeg [data-r="365"]').click();await wait(100);
- const irRow2=[...d.querySelectorAll("#list .row")].find(r=>r.textContent.includes("Impôt sur le revenu "+y));
- ok(irRow2&&irRow2.textContent.includes("100,00"),"income tax 150 − 50 of instalments = 100");
  // 11. add-from-file merges, skips duplicates, replaces nothing
  await clean();localStorage.setItem(KEY,JSON.stringify(V1));[w,d]=await open();
  w.document.querySelector('[data-tab="settings"]').click();await wait(100);

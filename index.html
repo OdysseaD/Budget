@@ -385,14 +385,6 @@ dialog{border-radius:var(--r-lg)}
         <div id="list"></div>
       </section>
 
-      <div class="side">
-        <section class="panel">
-          <div class="eyebrow">Chiffre d'affaires <span id="yr"></span> encaissé (HT)</div>
-          <div class="mono" style="font-size:1.1rem" id="ca">—</div>
-          <div class="meter" id="caMeter"><span style="width:0%"></span></div>
-          <p class="hint" id="caHint" style="margin-top:6px"></p>
-        </section>
-      </div>
     </div>
   </div>
 
@@ -406,26 +398,12 @@ dialog{border-radius:var(--r-lg)}
   <div id="tab-settings" hidden>
     <div class="grid2">
       <section class="panel">
-        <h2 style="margin-bottom:12px">Tes réglages fiscaux</h2>
+        <h2 style="margin-bottom:12px">Tes réglages</h2>
         <form id="settings">
-          <div class="field"><label for="sActivity">Type d'activité</label>
-            <select id="sActivity"><option value="vente">Vente de marchandises (BIC)</option><option value="bic">Prestations commerciales / artisanales (BIC)</option><option value="bnc">Prestations libérales (BNC, SSI)</option><option value="cipav">Libéral réglementé (BNC, Cipav)</option></select></div>
           <div class="two">
-            <div class="field"><label for="sRate">Taux URSSAF (%)</label><input id="sRate" type="number" step="0.1" min="0"></div>
-            <div class="field"><label for="sFreq">Déclarations URSSAF</label><select id="sFreq"><option value="monthly">Mensuelles</option><option value="quarterly">Trimestrielles</option></select></div>
+            <div class="field"><label for="sPayDay">Jour de ta paie</label><input id="sPayDay" type="number" step="1" min="1" max="31" inputmode="numeric" placeholder="ex. 28"><p class="hint">Le jour du mois où ton salaire arrive d'habitude.</p></div>
+            <div class="field"><label for="sBuffer">Coussin de sécurité (€)</label><input id="sBuffer" type="number" step="10" min="0"><p class="hint">Ce que tu ne veux jamais dépenser.</p></div>
           </div>
-          <label class="check"><input type="checkbox" id="sVl"> Versement libératoire (+ <span id="vlRateTxt"></span> %)</label>
-          <div class="field" id="irWrap"><label for="sIr">Taux d'imposition à prévoir (%)</label><input id="sIr" type="number" step="0.1" min="0" max="45" inputmode="decimal"><p class="hint">Ton taux de prélèvement à la source (impots.gouv.fr › Gérer mon prélèvement à la source). Il s'applique à ton revenu imposable : chiffre d'affaires HT moins l'abattement de <span id="abTxt"></span> %. Laisse 0 si tu ne veux pas le prévoir.</p></div>
-          <div class="two" id="irFcWrap"><div class="field"><label for="sFcCa">Chiffre d'affaires prévu l'an prochain (€ HT)</label><input id="sFcCa" type="number" step="1000" min="0" placeholder="ex. 85000"></div><div class="field"><label for="sFcParts">Parts fiscales</label><input id="sFcParts" type="number" step="0.5" min="1" placeholder="1"></div></div>
-          <p class="hint" id="irVlNote" hidden>Avec le versement libératoire, ton impôt sur le revenu est déjà payé avec l'URSSAF : rien d'autre à prévoir.</p>
-          <div class="two">
-            <div class="field"><label for="sTva">Déclarations de TVA</label><select id="sTva"><option value="simplifie">CA12 annuelle + 2 acomptes</option><option value="monthly">CA3 mensuelle</option><option value="franchise">Franchise (pas de TVA)</option></select></div>
-            <div class="field"><label for="sTvaRate">Taux de TVA habituel (%)</label><input id="sTvaRate" type="number" step="0.1" min="0"></div>
-          </div>
-          <div class="field" id="prevTvaWrap"><label for="sPrevTva">TVA payée au titre de l'an dernier (€)</label><input id="sPrevTva" type="number" step="1" min="0"><p class="hint">Sert à calculer tes acomptes de juillet (55 %) et décembre (40 %). Laisse 0 si c'est ta première année de TVA ou si elle était inférieure à 1 000 €.</p></div>
-          <div class="field" id="decTvaWrap"><label for="sDecTva">Acompte de décembre modulé (€, facultatif)</label><input id="sDecTva" type="number" step="1" min="0" placeholder="vide = 40 % automatique"><p class="hint">Si tu réduis ton acompte de décembre parce que ta TVA de l'année sera plus faible, indique le montant que tu paies vraiment. Reste au-dessus de ta TVA estimée : une sous-estimation de plus de 10 % est majorée.</p></div>
-          <div class="field"><label for="sBuffer">Coussin de sécurité (€)</label><input id="sBuffer" type="number" step="10" min="0"></div>
-          <p class="hint">Taux standard 2026. Vérifie le tien dans ton espace URSSAF (l'ACRE le réduit). Les dates de TVA sont approximatives : le jour exact dépend de ton SIREN.</p>
           <button type="button" class="primary" id="sConfirm">Ces réglages sont bons</button>
         </form>
       </section>
@@ -535,12 +513,12 @@ const DATA_VERSION=2; /* v2: + budget[] (monthly envelopes) */
 const SNAP_KEY="echeancier.snapshots",SNAP_MAX=7;
 /* ab = abattement forfaitaire pour l'impôt sur le revenu (revenu imposable = CA HT × (1 − ab)) */
 const RATES={vente:{u:12.3,vl:1,cap:203100,ab:.71},bic:{u:21.2,vl:1.7,cap:83600,ab:.50},bnc:{u:25.6,vl:2.2,cap:83600,ab:.34},cipav:{u:23.2,vl:2.2,cap:83600,ab:.34}};
-const DEFAULTS={activity:"bic",urssafRate:21.2,vl:false,urssafFreq:"quarterly",tvaRegime:"simplifie",tvaRate:20,prevYearTva:0,irRate:0,buffer:300,balance:null,balanceDate:null,confirmed:false};
+const DEFAULTS={activity:"bic",urssafRate:0,vl:false,urssafFreq:"quarterly",tvaRegime:"franchise",tvaRate:0,prevYearTva:0,irRate:0,payDay:null,buffer:300,balance:null,balanceDate:null,confirmed:false};
 const CATS={
-  out:[["syndic","Syndic (copropriété)"],["debt","Argent que je dois"],["bill","Facture / abonnement"],["tax","Autre impôt (CFE, impôt sur le revenu…)"],["pro","Dépense pro"],["other","Autre"]],
-  in:[["client","Paiement client"],["owed","On me rembourse"],["other","Autre rentrée"]]
+  out:[["syndic","Syndic (copropriété)"],["debt","Argent que je dois"],["bill","Facture / abonnement"],["tax","Autre impôt (CFE, impôt sur le revenu…)"],["other","Autre"]],
+  in:[["client","Salaire"],["owed","On me rembourse"],["other","Autre rentrée"]]
 };
-const CAT_LABEL={ir:"Impôt revenu",syndic:"Syndic",debt:"Dette",bill:"Facture",tax:"Impôt",pro:"Pro",other:"Autre",client:"Client",owed:"Remboursement",urssaf:"URSSAF",tva:"TVA"};
+const CAT_LABEL={ir:"Impôt revenu",syndic:"Syndic",debt:"Dette",bill:"Facture",tax:"Impôt",pro:"Pro",other:"Autre",client:"Salaire",owed:"Remboursement",urssaf:"URSSAF",tva:"TVA"};
 const CAT_COLOR={ir:"--c-tax",syndic:"--c-syndic",debt:"--c-debt",bill:"--c-bill",tax:"--c-tax",pro:"--c-pro",other:"--c-other",client:"--c-client",owed:"--c-client",urssaf:"--c-urssaf",tva:"--c-tva"};
 const PLACEHOLDERS={syndic:"ex. Appel de fonds T1",debt:"ex. Rembourser le loyer",bill:"ex. Mutuelle, EDF, téléphone",tax:"ex. CFE 2026",pro:"ex. Matériel pour client X",other:"",client:"ex. Facture F-2026-014, client X",owed:"ex. Billets de concert"};
 
@@ -721,18 +699,6 @@ function occurrences(it,from,to){
   while(d<=to&&i<5000){if(it.until&&d>it.until)break;if(d>=from)out.push(d);if(!step&&!weekly)break;i++;d=weekly?addDays(it.date,7*i):addMonths(it.date,step*i,anchor)}
   return out;
 }
-/* French income tax scale (latest one known when written: 2025 law, 2024 income); used to forecast a year's rate */
-const IR_SCALE=[[11497,0],[29315,.11],[83823,.30],[180294,.41],[Infinity,.45]];
-function irFromScale(taxable,parts){const q=taxable/Math.max(1,parts);let t=0,lo=0;for(const [hi,r] of IR_SCALE){if(q>lo)t+=(Math.min(q,hi)-lo)*r;lo=hi}return t*Math.max(1,parts)}
-/* rate on taxable income for a given year: the forecast when one is set for that year, else the current rate */
-function irRateFor(y){const f=S.settings.irForecast;if(f&&+f.year===+y&&num(f.ca)>0){const tx=num(f.ca)*(1-RATES[S.settings.activity].ab);return tx?irFromScale(tx,num(f.parts)||1)/tx*100:0}return num(S.settings.irRate)}
-function splitIncome(amount,rate,date){
-  const st=S.settings;const r=st.tvaRegime==="franchise"?0:rate;
-  const ht=amount/(1+r/100),tva=amount-ht;
-  const ur=ht*num(st.urssafRate)/100,vl=st.vl?ht*RATES[st.activity].vl/100:0;
-  const ir=st.vl?0:ht*(1-RATES[st.activity].ab)*irRateFor(date?+date.slice(0,4):parse(TODAY).getFullYear())/100;
-  return {ht,tva,ur,vl,ir,mine:amount-tva-ur-vl-ir};
-}
 /* a recurring outflow is a direct debit unless unticked: once the balance is updated after its date,
    the debit is already in the balance and must not be subtracted again */
 const isAutoDebit=it=>it.kind==="out"&&it.recur&&it.recur!=="none"&&it.auto!==false;
@@ -744,67 +710,8 @@ function build(){
   for(const it of S.items)for(const d of occurrences(it,from,to))
     ev.push({key:it.id+"@"+d,src:"manual",item:it,date:d,kind:it.kind,cat:it.category,label:it.label,amount:num(it.amount),...paidState(it,d)});
   const income=[];
-  for(const e of ev)if(e.kind==="in"&&e.cat==="client"){e.split=splitIncome(e.amount,e.item.tvaRate??st.tvaRate,e.date);income.push(e)}
-  const ded=ev.filter(e=>e.kind==="out"&&num(e.item.tvaDed)>0&&e.paid).map(e=>({date:e.date,v:num(e.item.tvaDed)}));
-  const urate=(num(st.urssafRate)+(st.vl?RATES[st.activity].vl:0))/100;
-
-  const per={};
-  for(const e of income){
-    const d=parse(e.date);let k,due,lab;
-    if(st.urssafFreq==="monthly"){k=e.date.slice(0,7);due=endOfMonth(d.getFullYear(),d.getMonth()+1);lab=d.toLocaleDateString("fr-FR",{month:"long",year:"numeric"})}
-    else{const q=Math.floor(d.getMonth()/3);k=d.getFullYear()+"-T"+(q+1);due=endOfMonth(d.getFullYear(),q*3+3);lab=(q+1)+(q?"e":"er")+" trimestre "+d.getFullYear()}
-    const p=per[k]||(per[k]={k,due,lab,rec:0,exp:0});if(e.paid)p.rec+=e.split.ht;else p.exp+=e.split.ht;
-  }
-  if(!st.vl&&(num(st.irRate)>0||st.irForecast)){
-    const y0=parse(TODAY).getFullYear(),ab=RATES[st.activity].ab,yrs={};
-    for(const e of income){const y=+e.date.slice(0,4);if(y<Math.max(y0-1,2026))continue;const o=yrs[y]||(yrs[y]={rec:0,exp:0});if(e.paid)o.rec+=e.split.ht;else o.exp+=e.split.ht}
-    /* monthly income-tax instalments (items flagged irAcompte) already pay part of year y's tax */
-    const lim=addDays(TODAY,30),acs=ev.filter(e=>e.src==="manual"&&e.kind==="out"&&e.item.irAcompte);
-    for(const [y,o] of Object.entries(yrs)){const key="ir:"+y,ir=irRateFor(y)/100;
-      /* a one-off tax bill named after the year ("Impôt 2027 …") is money already planned for that year's tax */
-      const lump=ev.filter(e=>e.src==="manual"&&e.kind==="out"&&e.cat==="tax"&&!e.item.irAcompte&&/imp[oô]t/i.test(e.label)&&e.label.includes(String(y))&&e.date>y+"-01-01").reduce((s,e)=>s+e.amount,0);
-      const ofY=acs.filter(e=>e.date.startsWith(y+"-")),acAll=ofY.reduce((s,e)=>s+e.amount,0)+lump,acSoon=ofY.filter(e=>e.paid||e.date<=lim).reduce((s,e)=>s+e.amount,0);
-      const est=(o.rec+o.exp)*(1-ab)*ir;
-      ev.push({key,src:"auto",kind:"out",cat:"ir",date:(+y+1)+"-09-25",label:"Impôt sur le revenu "+y+" (à prévoir)",amount:Math.max(0,est-acAll),reserve:Math.max(0,o.rec*(1-ab)*ir-acSoon),paid:!!S.paid[key],
-        detail:"Estimation : "+money(o.rec)+" encaissés (HT) − abattement "+Math.round(ab*100)+" % = "+money(o.rec*(1-ab))+" imposables, × "+pct(ir*100)+" %"+(acAll?", moins "+money(acAll)+" d'acomptes prélevés en "+y:"")+". Le solde est prélevé à partir de fin septembre "+(+y+1)+"."+(acAll?"":" Si des acomptes sont prélevés chaque mois, ajoute-les comme échéance « Autre impôt » en cochant « acompte d'impôt sur le revenu ».")});
-    }
-  }
-  for(const p of Object.values(per)){
-    const key="urssaf:"+p.k;
-    ev.push({key,src:"auto",kind:"out",cat:"urssaf",date:p.due,label:"Déclaration URSSAF, "+p.lab,amount:(p.rec+p.exp)*urate,reserve:p.rec*urate,paid:!!S.paid[key],
-      detail:"Chiffre d'affaires à déclarer : "+money(p.rec,true)+" encaissés (HT)"+(p.exp>0.5?", plus "+money(p.exp)+" si les paiements attendus arrivent à temps":"")+". Taux "+pct(urate*100)+" %."});
-  }
-  if(st.tvaRegime==="monthly"){
-    const m={};const g=k=>m[k]||(m[k]={coll:0,rec:0,ded:0});
-    for(const e of income){const o=g(e.date.slice(0,7));o.coll+=e.split.tva;if(e.paid)o.rec+=e.split.tva}
-    for(const x of ded)g(x.date.slice(0,7)).ded+=x.v;
-    for(const [k,o] of Object.entries(m)){
-      const [y,mm]=k.split("-").map(Number);const key="tva:"+k;
-      ev.push({key,src:"auto",kind:"out",cat:"tva",date:iso(new Date(y,mm,19)),label:"Déclaration de TVA (CA3), "+monthLbl(k+"-01").toLowerCase(),amount:o.coll-o.ded,reserve:Math.max(0,o.rec-o.ded),paid:!!S.paid[key],
-        detail:"TVA collectée "+money(o.coll)+" moins TVA déductible "+money(o.ded)+". À payer entre le 15 et le 24 selon ton SIREN."});
-    }
-  } else if(st.tvaRegime==="simplifie"){
-    const y0=parse(TODAY).getFullYear();
-    for(const y of [y0-1,y0,y0+1]){
-      let coll=0,rec=0,dd=0,acomptes=0;
-      for(const e of income)if(e.date.startsWith(y+"-")){coll+=e.split.tva;if(e.paid)rec+=e.split.tva}
-      for(const x of ded)if(x.date.startsWith(y+"-"))dd+=x.v;
-      /* instalments belong to the year the "last year's VAT" figure was entered for, so January doesn't drop them */
-      if(y===(st.prevYearTvaYear||2026)&&num(st.prevYearTva)>=1000){
-        const base=num(st.prevYearTva);
-        for(const [mon,share,lbl] of [["07",.55,"juillet"],["12",.40,"décembre"]]){
-          const key="tva:acompte:"+y+"-"+mon,ov=mon==="12"&&st.tvaDecOverride&&st.tvaDecOverride.year===y?num(st.tvaDecOverride.amount):null;
-          const amt=ov!=null?ov:base*share;acomptes+=amt;
-          ev.push({key,src:"auto",kind:"out",cat:"tva",date:y+"-"+mon+"-15",label:"Acompte de TVA de "+lbl,amount:amt,reserve:amt,paid:!!S.paid[key],
-            detail:(ov!=null?"Acompte modulé à "+money(ov)+" (au lieu de "+money(base*share)+", 40 % de la TVA de l'an dernier).":Math.round(share*100)+" % de la TVA de l'an dernier ("+money(base)+").")+" Vers le 15 "+lbl+", le jour exact dépend de ton SIREN."});
-        }
-      }
-      if(coll===0&&dd===0&&acomptes===0)continue;
-      const key="tva:ca12:"+y;const bal=coll-dd-acomptes;
-      ev.push({key,src:"auto",kind:"out",cat:"tva",date:(y+1)+"-05-05",label:"Déclaration annuelle de TVA (CA12) "+y,amount:bal,reserve:Math.max(0,rec-dd-acomptes),paid:!!S.paid[key],
-        detail:"Collectée "+money(coll)+" − déductible "+money(dd)+(acomptes?" − acomptes "+money(acomptes):"")+" = "+(bal<0?"crédit de "+money(-bal):money(bal)+" à payer")+". Déclaration début mai."+(y===y0?" Augmente à chaque encaissement de l'année.":"")});
-    }
-  }
+  /* salaried: no tax is reserved on income (income tax is withheld at source, already out of the net salary) */
+  for(const e of ev)if(e.kind==="in"&&e.cat==="client"){e.split={ht:e.amount,tva:0,ur:0,vl:0,ir:0,mine:e.amount};income.push(e)}
   ev.sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:(a.kind==="in")-(b.kind==="in"));
   return {ev,income};
 }
@@ -825,7 +732,7 @@ function renderBanners(){
   const st=S.settings;const b=[];
   const steps=[
     {done:st.balance!=null,t:"Saisis ton solde bancaire (total de tes comptes)",btn:`<button id="goBal">Saisir</button>`},
-    {done:!!st.confirmed,t:"Vérifie tes réglages fiscaux : activité, URSSAF, TVA",btn:`<button id="openSet">Ouvrir les réglages</button>`},
+    {done:!!st.confirmed,t:"Indique ton jour de paie et ton coussin de sécurité",btn:`<button id="openSet">Ouvrir les réglages</button>`},
     {done:!S.items.some(i=>i.example),t:"Remplace les exemples par tes vraies échéances",btn:`<button id="rmEx">Supprimer les exemples</button>`},
   ];
   if(cloudOn())steps.push({done:!!C.user,t:"Connecte-toi à ton compte en ligne : tes données y sont enregistrées",btn:`<button id="goCloud">Me connecter</button>`});
@@ -836,7 +743,6 @@ function renderBanners(){
   if(S.fhState==="paused")b.push(`<div class="banner warn"><span>Sauvegarde automatique en pause : le navigateur redemande ton accord à chaque visite.</span><button id="afBanner">Reprendre</button></div>`);
   if(S.fhState==="error")b.push(`<div class="banner bad"><span>La sauvegarde automatique n'arrive plus à écrire dans son fichier.</span><button id="goSnap2">Régler</button></div>`);
   if(!S.storageOk)b.push(`<div class="banner bad">Ce navigateur bloque l'enregistrement local : tes données seront perdues en fermant la page. Fais une sauvegarde, ou ouvre le fichier avec Chrome, Firefox ou Edge.</div>`);
-  if(st.tvaRegime==="simplifie"&&(st.prevYearTvaYear||2026)<parse(TODAY).getFullYear())b.push(`<div class="banner warn"><span>Nouvelle année : indique la TVA payée au titre de l'an dernier, pour que tes acomptes de juillet et décembre soient justes.</span><button id="goTva">Régler</button></div>`);
   if(st.balance!=null&&st.balanceDate&&diffDays(st.balanceDate,TODAY)>7)b.push(`<div class="banner warn">Ton solde bancaire date de ${diffDays(st.balanceDate,TODAY)} jours. Mets-le à jour pour un chiffre fiable.</div>`);
   const hasData=S.items.some(i=>!i.example)||S.tx.length;
   const onbCloud=steps.some(x=>!x.done)&&cloudOn()&&!C.user;
@@ -863,7 +769,7 @@ function renderBanners(){
   const cy=$("caYes");if(cy)cy.onclick=confirmAccount;const cn=$("caNo");if(cn)cn.onclick=refuseAccount;
   const cr=$("cfRemote");if(cr)cr.onclick=keepRemote;const cl=$("cfLocal");if(cl)cl.onclick=keepLocal;
   const rm=$("rmEx");if(rm)rm.onclick=()=>{S.items=S.items.filter(i=>!i.example);commit();toast("Exemples supprimés")};
-  const os=$("openSet");if(os)os.onclick=()=>setTab("settings");const gt=$("goTva");if(gt)gt.onclick=()=>{setTab("settings");$("sPrevTva").focus()};
+  const os=$("openSet");if(os)os.onclick=()=>setTab("settings");
   const bk=$("bkNow");if(bk)bk.onclick=FS_OK?enableAutoFile:backup;
   const gs=$("goSnap");if(gs)gs.onclick=()=>setTab("settings");
   const g2=$("goSnap2");if(g2)g2.onclick=()=>setTab("settings");
@@ -912,14 +818,9 @@ function renderPlan(){
     $("freeExplain").textContent=money(bal)+" de solde − "+money(taxRes)+" d'impôts dus − "+money(billsSum)+" à payer sous 30 j"+(laterSum?" − "+money(laterSum)+" de grosses échéances déjà prévues ensuite ("+later.slice(0,3).map(e=>e.label).join(", ")+(later.length>3?"…":"")+")":"")+" − "+money(buffer)+" de coussin."+(free<0?" Il te manque de l'argent : pas de dépense en plus, et relance les paiements en retard.":"")}
   if(lateIn.length){$("banners").insertAdjacentHTML("beforeend",`<div class="banner warn">${lateIn.length} paiement${lateIn.length>1?"s sont":" est"} en retard (${money(lateIn.reduce((s,e)=>s+e.amount,0))}). Relance, ou marque-${lateIn.length>1?"les":"le"} comme reçu${lateIn.length>1?"s":""}.</div>`)}
   renderChart(ev,bal);renderList(ev);
-  const y=parse(TODAY).getFullYear();$("yr").textContent=y;
-  const ca=income.filter(e=>e.paid&&e.date.startsWith(y+"-")).reduce((s,e)=>s+e.split.ht,0);
-  const cap=RATES[st.activity].cap,p=Math.min(100,ca/cap*100);
-  $("ca").textContent=money(ca)+" / "+money(cap);$("caMeter").querySelector("span").style.width=p+"%";$("caMeter").classList.toggle("warn",p>80);
-  $("caHint").textContent=p>80?"Tu approches du plafond de la micro-entreprise. Parles-en à un comptable avant de le dépasser deux années de suite.":Math.round(p)+" % du plafond micro-entreprise pour ton activité.";
 }
 /* list filter by kind of bill; with a filter on, the period is ignored: everything still due is shown */
-const FILTERS=[["all","Tout"],["debt","Dettes"],["tax","Impôts"],["social","URSSAF & TVA"],["bill","Factures & abonnements"],["syndic","Syndic"],["pro","Pro"],["other","Autre"],["in","Rentrées"]];
+const FILTERS=[["all","Tout"],["debt","Dettes"],["tax","Impôts"],["bill","Factures & abonnements"],["syndic","Syndic"],["other","Autre"],["in","Rentrées"]];
 function filterKey(e){if(e.kind==="in")return "in";if(e.cat==="ir"||e.cat==="tax")return "tax";if(e.cat==="urssaf"||e.cat==="tva")return "social";return FILTERS.some(f=>f[0]===e.cat)?e.cat:"other"}
 function renderList(ev){
   /* "Voir les payés" looks back as far as the chosen period (30 d / 90 d / 1 year), so older paid lines stay editable */
@@ -1054,9 +955,7 @@ function formUi(){
   $("amtLbl").textContent=(k==="in"&&cat==="client"&&tvaOn)?"Montant TTC (€)":"Montant (€)";
   $("fLabel").placeholder=PLACEHOLDERS[cat]||"";
   const sp=$("split"),a=num($("fAmount").value);
-  if(k==="in"&&cat==="client"&&a>0){const s=splitIncome(a,num($("fTvaRate").value));sp.hidden=false;
-    sp.innerHTML=`<span>Encaissé</span><span class="amt">${money(a,true)}</span>${tvaOn?`<span>TVA (pour l'État)</span><span class="amt">−${money(s.tva,true)}</span>`:""}<span>URSSAF ${pct(num(st.urssafRate))} % du HT</span><span class="amt">−${money(s.ur,true)}</span>${st.vl?`<span>Versement libératoire</span><span class="amt">−${money(s.vl,true)}</span>`:""}${s.ir>0.005?`<span>Impôt sur le revenu (${pct(num(st.irRate))} % après abattement)</span><span class="amt">−${money(s.ir,true)}</span>`:""}<span class="tot">Vraiment à toi</span><span class="amt tot">${money(s.mine,true)}</span>`}
-  else sp.hidden=true;
+  sp.hidden=true;
 }
 $("kOut").onclick=()=>setKind("out");$("kIn").onclick=()=>setKind("in");
 ["fCat","fAmount","fTvaRate","fRecur","fLabel","fIrAc"].forEach(id=>$(id).addEventListener("input",formUi));
@@ -1103,9 +1002,8 @@ $("form").addEventListener("submit",e=>{e.preventDefault();
 function renderSettingsTab(){const st=S.settings;renderCloudZone();renderBankZone();
   if(cloudOn()&&!S.fbInit){S.fbInit=true;$("fileBackups").open=false}$("fbNote").textContent=cloudOn()?"(facultatif : le compte en ligne suffit)":"";
   if(!$("settings").contains(document.activeElement)){
-    $("sActivity").value=st.activity;$("sRate").value=st.urssafRate;$("sFreq").value=st.urssafFreq;$("sVl").checked=!!st.vl;$("sTva").value=st.tvaRegime;$("sTvaRate").value=st.tvaRate;$("sPrevTva").value=st.prevYearTva||0;$("sFcCa").value=st.irForecast?st.irForecast.ca:"";$("sFcParts").value=st.irForecast?st.irForecast.parts:"";$("sDecTva").value=st.tvaDecOverride&&st.tvaDecOverride.year===parse(TODAY).getFullYear()?st.tvaDecOverride.amount:"";$("sIr").value=st.irRate||0;$("sBuffer").value=st.buffer}
-  $("irWrap").hidden=!!st.vl;$("irVlNote").hidden=!st.vl;$("abTxt").textContent=Math.round(RATES[st.activity].ab*100);
-  $("vlRateTxt").textContent=pct(RATES[st.activity].vl);$("prevTvaWrap").hidden=st.tvaRegime!=="simplifie";$("decTvaWrap").hidden=st.tvaRegime!=="simplifie";$("sConfirm").hidden=!!st.confirmed;
+    $("sPayDay").value=st.payDay||"";$("sBuffer").value=st.buffer}
+  $("sConfirm").hidden=!!st.confirmed;
   const fn=S.fh&&S.fh.name?"« "+esc(S.fh.name)+" »":"ton fichier";
   $("autoZone").innerHTML=({
     unsupported:`<p class="hint" style="font-size:.88rem">Ton navigateur ne permet pas d'écrire automatiquement dans un fichier (seuls Chrome et Edge sur ordinateur le font). Ici, télécharge une sauvegarde régulièrement : l'appli te le rappelle tous les 14 jours.</p>`,
@@ -1120,11 +1018,7 @@ function renderSettingsTab(){const st=S.settings;renderCloudZone();renderBankZon
   $("lastBackup").textContent=S.lastBackup?"Dernière sauvegarde : "+new Date(S.lastBackup).toLocaleString("fr-FR",{dateStyle:"long",timeStyle:"short"}):"Aucune sauvegarde pour l'instant.";
 }
 $("settings").addEventListener("input",e=>{const st=S.settings;
-  if(e.target.id==="sActivity"){st.activity=$("sActivity").value;st.urssafRate=RATES[st.activity].u;$("sRate").value=st.urssafRate}
-  if(e.target.id==="sPrevTva")st.prevYearTvaYear=parse(TODAY).getFullYear();
-  if(e.target.id==="sFcCa"||e.target.id==="sFcParts"){const ca=num($("sFcCa").value);st.irForecast=ca>0?{year:parse(TODAY).getFullYear()+1,ca,parts:num($("sFcParts").value)||1}:null}
-  if(e.target.id==="sDecTva"){const v=$("sDecTva").value;st.tvaDecOverride=v===""?null:{year:parse(TODAY).getFullYear(),amount:num(v)}}
-  st.urssafRate=num($("sRate").value);st.urssafFreq=$("sFreq").value;st.vl=$("sVl").checked;st.tvaRegime=$("sTva").value;st.tvaRate=num($("sTvaRate").value);st.prevYearTva=num($("sPrevTva").value);st.irRate=Math.min(45,Math.max(0,num($("sIr").value)));st.buffer=num($("sBuffer").value);
+  const pd=Math.round(num($("sPayDay").value));st.payDay=pd>=1&&pd<=31?pd:null;st.buffer=num($("sBuffer").value);
   commit();formUi()});
 $("sConfirm").onclick=()=>{S.settings.confirmed=true;commit();toast("Réglages enregistrés")};
 
@@ -1662,7 +1556,7 @@ function budgetCalc(income){
   const sum=a=>a.reduce((s,x)=>s+x.monthly,0);
   const groups={fixe:fixed};for(const g of ["provision","courant","epargne"])groups[g]=env.filter(x=>(x.b.group||"courant")===g);
   const total=sum(fixed)+sum(env);
-  const ratio=splitIncome(1000,num(S.settings.tvaRate)).mine/1000;
+  const ratio=1; /* salaried: the net salary is entirely yours */
   const m0=TODAY.slice(0,7),paidIn=income.filter(e=>e.paid);
   const netOf=m=>paidIn.filter(e=>e.date.startsWith(m)).reduce((s,e)=>s+e.split.mine,0);
   const first=paidIn.length?paidIn.map(e=>e.date).sort()[0].slice(0,7):null;
@@ -1694,10 +1588,10 @@ function renderBudget(){
     else if(cv.date<=TODAY){cover="Pas couvert";coverCls="bad";coverSub="Ce qui est déjà dû dépasse ce que tu as. "+how}
     else{cover=dLong(cv.date);if(diffDays(TODAY,cv.date)<92)coverCls="bad";coverSub=how}}
   const gsum=g=>B.groups[g].reduce((s,x)=>s+x.monthly,0);
-  let netSub=B.netAvg==null?"Aucun paiement client reçu les mois précédents.":"Moyenne sur "+B.netN+" mois : "+money(B.netAvg)+"/mois";
+  let netSub=B.netAvg==null?"Aucun salaire reçu les mois précédents.":"Moyenne sur "+B.netN+" mois : "+money(B.netAvg)+"/mois";
   let netCls="";if(B.netAvg!=null&&B.total>0){if(B.netAvg>=B.total){netCls="ok";netSub+=", ça couvre ton coût de vie."}else{netCls="bad";netSub+=" : il manque "+money(B.total-B.netAvg)+"/mois."}}
   const keep=Math.round(B.ratio*100);
-  const irWarn=!st.vl&&num(st.irRate)<=0?`<div class="banner warn"><span>Ton taux d'imposition est à 0 dans les réglages : l'encaissement nécessaire et « gardé net » ne tiennent pas compte de ton impôt sur le revenu.</span><button data-bact="settings">Régler</button></div>`:"";
+  const irWarn="";
   const rowsHtml=g=>{
     if(g==="fixe")return B.groups.fixe.map(x=>`<tr><td>${esc(x.label)}${x.it.person?`<div class="hint">${esc(x.it.person)}</div>`:""}</td><td class="n">${money(num(x.it.amount),true)} / ${PER_TXT[x.it.recur]}</td><td class="n">${money(x.monthly,true)}</td><td class="n"><button class="ghost" data-bact="item" data-id="${esc(x.it.id)}">Modifier</button></td></tr>`).join("");
     return B.groups[g].map(x=>`<tr><td>${esc(x.label)}${x.b.note?`<div class="hint">${esc(x.b.note)}</div>`:""}</td><td class="n">${money(num(x.b.amount),true)} / ${PER_TXT[x.b.per]||"mois"}</td><td class="n">${money(x.monthly,true)}</td><td class="n"><button class="ghost" data-bact="edit" data-id="${esc(x.b.id)}">Modifier</button></td></tr>`).join("");
@@ -1729,16 +1623,15 @@ function renderBudget(){
     <div class="list-head"><h2>Ton budget mensuel</h2><span class="muted" style="font-size:.85rem">${esc(monthLbl(TODAY))}</span></div>
     <div class="cards c4" style="margin-top:10px">
       <div class="card"><div class="eyebrow">Coût de vie</div><div class="v">${money(B.total)}<span class="muted" style="font-size:.8rem">/mois</span></div><div class="hint">${money(gsum("fixe"))} de charges, ${money(gsum("provision"))} de provisions, ${money(gsum("courant"))} de courant, ${money(gsum("epargne"))} d'épargne</div></div>
-      <div class="card"><div class="eyebrow">À encaisser pour le couvrir</div><div class="v">${B.need==null?"—":money(B.need)}<span class="muted" style="font-size:.8rem">/mois TTC</span></div><div class="hint">Sur 100 € encaissés, ${keep} € sont vraiment à toi (après TVA, URSSAF${!st.vl&&num(st.irRate)>0?", impôt":""}).</div></div>
-      <div class="card"><div class="eyebrow">Gardé net ce mois-ci</div><div class="v ${netCls}">${money(B.netMonth)}</div><div class="hint">${esc(netSub)}</div></div>
+      <div class="card"><div class="eyebrow">Reste après ton coût de vie</div><div class="v ${B.netAvg!=null&&B.netAvg>=B.total?"ok":"bad"}">${B.netAvg==null?"—":money(B.netAvg-B.total)}<span class="muted" style="font-size:.8rem">/mois</span></div><div class="hint">Salaire moyen moins coût de vie : ce qui peut aller à tes projets.</div></div>
+      <div class="card"><div class="eyebrow">Salaire reçu ce mois-ci</div><div class="v ${netCls}">${money(B.netMonth)}</div><div class="hint">${esc(netSub)}</div></div>
       <div class="card"><div class="eyebrow">Couvert jusqu'au</div><div class="v ${coverCls}" style="font-size:1.05rem">${esc(cover)}</div><div class="hint">${esc(coverSub)}</div></div>
     </div>
-    <p class="hint" style="margin-top:10px">« Gardé net » = tes paiements clients reçus, moins TVA, URSSAF et impôt : c'est ton salaire. Ton budget est aussi déduit dans la projection de l'Échéancier.</p>
-  </section>${historyHtml(B)}${irForecastHtml()}${wishesHtml()}${safetyHtml(B)}${analysisHtml(B)}${tipsHtml(B)}
+    <p class="hint" style="margin-top:10px">Ton salaire net est déjà après impôt (prélevé à la source). Ton budget est aussi déduit dans la projection de l'Échéancier.</p>
+  </section>${wishesHtml()}${safetyHtml(B)}${analysisHtml(B)}${tipsHtml(B)}
   <section class="panel"><h2>Le détail de ton budget</h2>
     ${BGROUPS.map(groupHtml).join("")}
   </section>${cmp}`;
-  simUpdate();
 }
 $("tab-budget").addEventListener("click",e=>{const b=e.target.closest("button[data-bact]");if(!b)return;const a=b.dataset.bact;
   if(a==="add")openBud(null,b.dataset.g);
@@ -1836,58 +1729,25 @@ $("tab-budget").addEventListener("focusout",()=>tipEl.hidden=true);
 function essentialsMonthly(B){const A=budgetAnalysis(B);return A.lines.filter(l=>l.kind==="fixe"||(l.kind==="flex"&&["alim","sante","logement"].includes(l.tk))).reduce((s,l)=>s+l.monthly,0)}
 function safetyHtml(B){
   if(B.total<=0)return "";
-  const st=S.settings,ess=essentialsMonthly(B),target=Math.ceil(ess*6/100)*100,sav=st.savings==null?null:num(st.savings);
+  const st=S.settings,ess=essentialsMonthly(B),target=Math.ceil(ess*3/100)*100,sav=st.savings==null?null:num(st.savings);
   const ep=B.groups.epargne.reduce((s,x)=>s+x.monthly,0);
   let goal="";
   if(sav!=null){const p=Math.min(100,sav/target*100);
     const eta=sav>=target?"Objectif atteint.":ep>0?"À "+money(ep)+"/mois, objectif atteint en "+monthLbl(addMonths(TODAY.slice(0,8)+"01",Math.ceil((target-sav)/ep))).toLowerCase()+".":"Ajoute une ligne d'épargne au budget pour savoir quand tu l'atteins.";
     goal=`<div class="meter ${p<50?"warn":""}" style="height:10px"><span style="width:${p}%"></span></div>
       <p style="margin:8px 0 0;font-size:.9rem"><b class="mono">${money(sav)}</b> sur ${money(target)} · couvre <b>${pct(sav/Math.max(1,ess))} mois</b> de dépenses essentielles. ${esc(eta)}</p>`}
-  return `<section class="panel"><div class="grid2">
+  return `<section class="panel"><div>
     <div>
       <h2>Épargne de précaution</h2>
-      <p class="hint" style="margin:4px 0 10px">Cible : 6 mois de dépenses essentielles (charges fixes, courses, santé = ${money(ess)}/mois), la règle courante quand les revenus sont irréguliers.</p>
+      <p class="hint" style="margin:4px 0 10px">Cible : 3 mois de dépenses essentielles (charges fixes, courses, santé = ${money(ess)}/mois), la règle courante pour un salaire régulier.</p>
       <div class="balance-in"><label for="savNow" class="muted" style="font-size:.85rem">Déjà de côté</label><input id="savNow" type="number" step="10" min="0" inputmode="decimal" value="${sav==null?"":sav}" placeholder="ex. 2 000"><span class="muted">€</span></div>
       ${goal||`<p class="hint" style="margin-top:8px">Saisis ce que tu as déjà sur ton livret pour suivre ta progression.</p>`}
       <p class="hint" style="margin-top:6px">Si cette épargne est sur un livret à part, ne la compte pas dans le solde de l'Échéancier.</p>
     </div>
-    <div>
-      <h2>Et si j'encaisse…</h2>
-      <div id="needOut" style="margin:6px 0 10px;font-size:.9rem"></div>
-      <p class="hint" style="margin:4px 0 10px">Tape le montant d'une facture (TTC) pour voir ce qu'il te reste vraiment et ce que ça change.</p>
-      <div class="balance-in"><input id="simAmt" type="number" step="10" min="0" inputmode="decimal" value="${S.sim||""}" placeholder="ex. 3 000"><span class="muted">€ TTC</span></div>
-      <div id="simOut" style="margin-top:8px;font-size:.9rem"></div>
-    </div>
   </div></section>`;
-}
-/* if nothing comes in: walk the next 120 days (bills on their dates, envelopes day by day) from
-   balance − taxes owed − cushion; the first day below zero is the deadline, the lowest point the amount */
-function cashNeed(ev,B){
-  const st=S.settings;if(st.balance==null)return null;
-  const out=ev.filter(e=>e.src==="manual"&&e.kind==="out"&&!e.paid&&!e.item.irAcompte);
-  let cash=num(st.balance)-freeNow(ev).taxRes-num(st.buffer)-out.filter(e=>e.date<TODAY).reduce((s,e)=>s+e.amount,0);
-  const env=B.env.filter(x=>x.b.group!=="epargne").reduce((s,x)=>s+x.monthly,0)*12/365,byD={};
-  for(const e of out)if(e.date>=TODAY)byD[e.date]=(byD[e.date]||0)+e.amount;
-  let d=TODAY,first=null,low=cash,lowD=TODAY;
-  for(let i=0;i<=120;i++){cash-=(byD[d]||0)+env;if(cash<0&&!first)first=d;if(cash<low){low=cash;lowD=d}d=addDays(d,1)}
-  return {first,low,lowD,end:addDays(TODAY,120)};
-}
-function simUpdate(){
-  const o=$("simOut");if(!o)return;
-  { const {ev,income}=build(),B=budgetCalc(income),n=cashNeed(ev,B),r=splitIncome(1000,num(S.settings.tvaRate)).mine/1000,no=$("needOut");
-    if(no)no.innerHTML=!n?`<p class="hint">Saisis ton solde bancaire pour savoir combien encaisser, et avant quand.</p>`
-      :n.first?`<div class="banner warn" style="display:block"><b>Il te faut encaisser ≈ ${money(-n.low/r)} TTC d'ici le ${esc(dLong(n.first))}</b> (≈ ${money(-n.low)} net) pour ne pas passer sous ton coussin. Point le plus bas : le ${esc(dLong(n.lowD))}, avec tes échéances et ton budget, sans aucune rentrée.</div>`
-      :`<p style="margin:0"><b style="color:var(--ok)">Même sans nouvelle rentrée, tu tiens jusqu'au ${esc(dLong(n.end))}</b> au-dessus de ton coussin (point le plus bas ${money(n.low)} au-dessus, le ${esc(dLong(n.lowD))}).</p>`}
-  const a=num(S.sim);if(!(a>0)){o.innerHTML="";return}
-  const st=S.settings,s=splitIncome(a,num(st.tvaRate)),{ev,income}=build(),B=budgetCalc(income);
-  const live=B.total-B.groups.epargne.reduce((t,x)=>t+x.monthly,0),before=coverage(ev,live),after=coverage(ev,live,s.mine);
-  const d=c=>!c?"—":!c.date?"plus de 2 ans":c.date<=TODAY?"pas couvert":dLong(c.date);
-  o.innerHTML=`<p style="margin:0">Il te reste <b class="mono">${money(s.mine)}</b> net : ${s.tva>0.5?"TVA "+money(s.tva)+", ":""}URSSAF ${money(s.ur+s.vl)}${s.ir>0.5?", impôt "+money(s.ir):""} à mettre de côté.</p>
-    <p style="margin:6px 0 0">${B.total>0?"Ça paie <b>"+pct(s.mine/B.total)+" mois</b> de coût de vie.":""}${before&&B.total>0?" Couvert jusqu'au : "+esc(d(before))+" → <b>"+esc(d(after))+"</b>.":""}</p>`;
 }
 let savT;
 $("tab-budget").addEventListener("input",e=>{
-  if(e.target.id==="simAmt"){S.sim=e.target.value;simUpdate()}
   if(e.target.id==="savNow"){const v=e.target.value;S.settings.savings=v===""?null:num(v);clearTimeout(savT);savT=setTimeout(persist,500)}
 });
 /* redraw the goal only once the field is left, never while typing */
@@ -1963,37 +1823,6 @@ function tipsHtml(B){
   </section>`;
 }
 
-/* ================= revenue history (declared turnover by quarter, from her own records) ================= */
-/* Quarters she recorded (HT) are completed by the app's own client payments for quarters not recorded. */
-function revenueQuarters(){
-  const h=(S.settings.revenueHistory||{}).quarters||{},q={...h};
-  for(const it of S.items){if(it.kind!=="in"||it.category!=="client"||it.example)continue;
-    for(const d of (it.paid||[])){const y=+d.slice(0,4),k=y+"-T"+(Math.floor((+d.slice(5,7)-1)/3)+1);if(k in h)continue;
-      q[k]=(q[k]||0)+splitIncome(num(it.amount),it.tvaRate??S.settings.tvaRate).ht}}
-  return q;
-}
-function historyHtml(B){
-  const q=revenueQuarters(),keys=Object.keys(q).sort();if(keys.length<2)return "";
-  const years=[...new Set(keys.map(k=>k.slice(0,4)))],cot=(S.settings.revenueHistory||{}).cotis||{};
-  const yTot=y=>keys.filter(k=>k.startsWith(y)).reduce((s,k)=>s+q[k],0),max=Math.max(...keys.map(k=>q[k]),1);
-  const curY=TODAY.slice(0,4),curQ=Math.floor((+TODAY.slice(5,7)-1)/3)+1;
-  /* last 4 complete quarters */
-  const done=keys.filter(k=>k<curY+"-T"+curQ).slice(-4),last12=done.reduce((s,k)=>s+q[k],0),perMonth=last12/12;
-  const st=S.settings,keepRate=1-num(st.urssafRate)/100-(st.vl?0:(1-RATES[st.activity].ab)*num(st.irRate)/100);
-  const net=perMonth*keepRate,gap=net-B.total;
-  const bars=years.map(y=>`<div class="hy"><div class="hy-bars">${[1,2,3,4].map(n=>{const k=y+"-T"+n,v=q[k];return `<span tabindex="0" class="hq${v==null?" none":""}${k===curY+"-T"+curQ?" cur":""}" style="height:${v?Math.max(3,v/max*100):3}%" data-tip="${esc("T"+n+" "+y+" : "+(v==null?"pas de donnée":money(v)+" HT")+(cot[k]?"\nCotisations payées : "+money(cot[k]):""))}"></span>`}).join("")}</div><b>${y}</b><span class="muted">${money(yTot(y))}${y===curY?" (en cours)":""}</span></div>`).join("");
-  return `<section class="panel" id="history">
-    <h2>Ce que tu factures, depuis ${esc(years[0])}</h2>
-    <p class="hint" style="margin:4px 0 12px">Chiffre d'affaires hors taxes par trimestre, d'après tes relevés notés à la main puis l'appli. Survole un trimestre pour le détail.</p>
-    <div class="hist">${bars}</div>
-    ${done.length===4?`<div class="cards" style="margin-top:16px">
-      <div class="card"><div class="eyebrow">12 derniers mois</div><div class="v">${money(last12)}<span class="muted" style="font-size:.8rem"> HT</span></div><div class="hint">${esc(done[0].replace("-"," ")+" à "+done[3].replace("-"," "))}, soit ${money(perMonth)}/mois en moyenne</div></div>
-      <div class="card"><div class="eyebrow">Ce qu'il t'en reste par mois</div><div class="v">${money(net)}</div><div class="hint">après URSSAF ${pct(num(st.urssafRate))} %${!st.vl&&num(st.irRate)>0?" et impôt":""} (la TVA ne compte pas : elle n'est pas à toi)</div></div>
-      <div class="card"><div class="eyebrow">Face à ton coût de vie</div><div class="v ${gap>=0?"ok":"bad"}">${gap>=0?"+":"−"}${money(Math.abs(gap))}<span class="muted" style="font-size:.8rem">/mois</span></div><div class="hint">${gap>=0?"Ton rythme de facturation couvre ton budget de "+money(B.total)+"/mois.":"Ton rythme de facturation ne couvre pas ton budget de "+money(B.total)+"/mois."}</div></div>
-    </div>`:""}
-  </section>`;
-}
-
 /* ================= wishes ("envies"): not counted anywhere until planned ================= */
 /* Daily cash path for a year if things go as planned: balance − taxes owed − cushion, bills on their dates,
    envelopes day by day (savings excluded), expected payments (net of VAT/URSSAF/tax) on their dates. */
@@ -2025,12 +1854,6 @@ $("tab-budget").addEventListener("click",e=>{const p=e.target.closest("[data-wis
     S.items.push({id:newId(),kind:"out",category:"other",label:w.label,amount:num(w.amount),date:d,recur:"none",until:null,person:"",tvaRate:null,tvaDed:0,note:(w.note?w.note+" · ":"")+"Planifié depuis tes envies",paid:[],example:false,todo:true});
     S.settings.wishes=S.settings.wishes.filter(x=>x.id!==w.id);commit();toast("Planifié le "+dShort(d)+" : modifiable dans l'Échéancier")}});
 /* income tax forecast card for next year */
-function irForecastHtml(){const f=S.settings.irForecast;if(!f||!num(f.ca)||S.settings.vl)return "";const tx=num(f.ca)*(1-RATES[S.settings.activity].ab),t=irFromScale(tx,num(f.parts)||1);
-  return `<section class="panel" id="irForecast"><h2>Ton impôt sur ${esc(String(f.year))}</h2>
-    <p style="margin:6px 0 0">À <b>${money(num(f.ca))}</b> de chiffre d'affaires, ton revenu imposable serait de ${money(tx)} (après l'abattement de ${Math.round(RATES[S.settings.activity].ab*100)} %). Au barème, pour ${num(f.parts)||1} part${(num(f.parts)||1)>1?"s":""} : <b>≈ ${money(t)} d'impôt</b>, soit ${pct(tx?t/tx*100:0)} % de ton revenu imposable, contre ${pct(num(S.settings.irRate))} % aujourd'hui. Mets de côté environ <b>${money(t/12)} par mois</b> en ${esc(String(f.year))}.</p>
-    <p class="hint" style="margin-top:6px">Calcul approximatif sur le dernier barème connu, sans autres revenus, crédits ou réductions d'impôt. L'appli utilise déjà ce taux pour tes encaissements de ${esc(String(f.year))}.</p></section>`}
-
-
 /* ================= add lines from a file (merge, never replace) ================= */
 function planMerge(d){
   const isDate=x=>typeof x==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(x),norm=x=>String(x||"").trim().toLowerCase();
@@ -2069,7 +1892,7 @@ $("mergeFile").addEventListener("change",async()=>{const f=$("mergeFile").files[
    Sync rules: the local copy stays the working copy; "echeancier.cloud" in localStorage remembers the last cloud
    revision seen and whether local changes are not sent yet. Nothing is overwritten silently: if both sides
    changed, the user chooses, and the other version goes into the local snapshots. */
-const CLOUD={url:"https://hfgyhcvzyuvefqamntki.supabase.co",key:"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhmZ3loY3Z6eXV2ZWZxYW1udGtpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTQzMjQ3OTAsImV4cCI6MjEwOTkwMDc5MH0.BxUKtDrJSY2NwBdLWy067Jo8ysKKkmsKEOgKtR-jtWU"};
+const CLOUD={url:"",key:""}; /* à remplir avec TON projet Supabase (jamais celui d'Anna) */
 const SB_SRC="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js",SB_SRI="sha384-0w2KAL2YHP6wKOkUDzkCDGgVvfmHnj02DHeQ6XcHOgTfFsGyonKOpShMH1x6nk9o";
 const CLOUD_KEY="echeancier.cloud";
 /* back from the bank (Enable Banking adds ?code=…&state=…): keep them, clean the URL before the Supabase client sees it */
