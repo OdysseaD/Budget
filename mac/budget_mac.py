@@ -3,7 +3,7 @@
 
 Toutes les 10 minutes (LaunchAgent), sans rien faire si rien n'a changé :
   - dépose le fichier d'opérations bancaires s'il a changé (synchro Enable Banking du matin) ;
-  - dépose le texte de ta note « liquide » si elle a changé (relue toutes les 3 heures) ;
+  - dépose le texte de ta note « liquide » si elle a changé (relue une fois par jour) ;
   - traite le bouton « Synchroniser maintenant » (récupération bancaire, 3 fois par jour au plus,
     la banque limite les accès automatiques) ;
   - traite les demandes « Envoyer vers l'Excel » de l'appli : copie de sauvegarde du tracker,
@@ -116,8 +116,8 @@ def deposer(cfg, etat, note=True):
             rpc(cfg, "budget_mac_push", {"p_token": cfg["token"], "p_kind": "operations", "p_payload": {"csv": csv}})
             etat["operations"] = h
             log(f"Opérations déposées ({csv.count(chr(10))} lignes).")
-    if not note or (dt.datetime.now().timestamp() - etat.get("note_lue", 0)) < 3 * 3600:
-        return  # la note est relue toutes les 3 heures (sans ouvrir Notes toutes les 10 minutes)
+    if not note or (dt.datetime.now().timestamp() - etat.get("note_lue", 0)) < 24 * 3600:
+        return  # la note est relue une fois par jour (sans ouvrir Notes toutes les 10 minutes)
     etat["note_lue"] = dt.datetime.now().timestamp()
     try:
         texte = note_texte(cfg.get("note", "liquide"))
