@@ -302,19 +302,6 @@ function fakeSB(store){
  d.querySelector('[data-wish-plan="w1"]').click();await wait(200);
  const sv=JSON.parse(localStorage.getItem(KEY));
  ok(sv.items.some(i=>i.label==="Opération des yeux"&&i.amount===2000)&&!(sv.settings.wishes||[]).length,"planning a wish turns it into a dated bill");
- // 9v. aides matched on the profile and on what is planned
- await clean();localStorage.setItem(KEY,JSON.stringify({...V1,version:2,budget:[],settings:{...V1.settings,activity:"bnc",profile:{proprietaire:true}},items:[IT({id:"cl",label:"Installation de climatisation",amount:1200,date:day(40)})]}));[w,d]=await open();
- await wait(600);d.querySelector('[data-tab="aides"]').click();await wait(200);
- let ai=(d.getElementById("aides")||{textContent:""}).textContent;
- ok(/maintenant[\s\S]*Prime énergie/.test(ai)&&!ai.includes("Garantie Égalité Femmes"),"aides: clim plan surfaces the CEE prime, women-only aides hidden without the tag");
- d.querySelector('#aides [data-prof="femme"]').click();await wait(200);
- ok(d.getElementById("aides").textContent.includes("Garantie Égalité Femmes"),"aides: ticking a profile tag reveals matching aides");
- // 9w. compta tab: flat allowance explained, recoverable VAT on pro purchases, micro ceiling
- await clean();localStorage.setItem(KEY,JSON.stringify({...V1,version:2,budget:[],tx:[TX("f1",day(-20),"FACTURE CARTE FNAC PARIS",-1200),TX("c1",day(-15),"FACTURE CARTE ANTHROPIC CLAUDE USA",-108)],
-   settings:{...V1.settings,activity:"bnc",tvaRegime:"reel",irForecast:{year:y+1,ca:90000,parts:1}},items:[]}));[w,d]=await open();
- d.querySelector('[data-tab="compta"]').click();await wait(200);
- const ct=d.getElementById("tab-compta").textContent.replace(/[\u202f\u00a0]/g," ");
- ok(ct.includes("200 € de TVA")&&ct.includes("Matériel informatique")&&!ct.includes("ANTHROPIC")&&ct.includes("tu dépasses le plafond"),"compta: VAT on a 1 200 € laptop ≈ 200 €, foreign subscriptions ignored, ceiling warning"+(ct.includes("200 € de TVA")&&ct.includes("tu dépasses")?"":" || "+ct.slice(0,1500)));
  const diffD=(a,b)=>Math.round((new Date(b)-new Date(a))/864e5);
  // 9x. a lump sum named "Impôt <year>" is deducted from that year's automatic tax estimate (no double count)
  await clean();localStorage.setItem(KEY,JSON.stringify({...V1,version:2,budget:[],settings:{...V1.settings,activity:"bnc",irRate:20,vl:false},
