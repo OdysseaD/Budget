@@ -266,7 +266,8 @@ function fakeSB(store){
  ok(txt(d.getElementById("syncStatus")).includes("Dernière synchro"),"bank function: last sync shown");
  const n1=saved.tx.length;d.getElementById("syncNow").click();await wait(400);
  ok(JSON.parse(localStorage.getItem(KEY)).tx.length===n1,"bank function: pressing again adds nothing twice");
- fnMode="limit";d.getElementById("syncNow").click();await wait(400);
+ ok(txt(d.getElementById("toast")).includes("Déjà une synchro"),"bank function: one sync per part of the day");
+ w.__budget.S.settings.bankSync=null;fnMode="limit";d.getElementById("syncNow").click();await wait(400);
  ok(!store.inbox.some(r=>r.kind==="sync")&&txt(d.getElementById("toast")||d.body).includes("limite"),"bank function: the bank's daily limit is explained, not sent to the Mac");
  window.__ECH_FAKE_SB=null;
  await clean();

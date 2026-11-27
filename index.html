@@ -938,6 +938,7 @@ async function inboxCheck(force){
   if(rows.some(r=>r.kind==="liquide"))S.settings.noteFix=2;
   if(!rows.length){if(nFix||nCash){commit();toast("Note liquide relue : "+(nFix?plural(nFix,"ligne corrigée","lignes corrigées"):"")+(nFix&&nCash?", ":"")+(nCash?plural(nCash,"ligne ajoutée","lignes ajoutées"):""))}return}
   for(const row of rows){const pl=row.payload||{};ids.push(row.id);
+    if(row.kind==="operations"&&row.created_at&&!(S.settings.macSyncAt>row.created_at))S.settings.macSyncAt=row.created_at; /* the Mac's own fetch takes its part of the day too */
     if(row.kind==="operations"&&pl.csv){const tx=parseSyncCsv(String(pl.csv))||[];const p=planMerge({tx});if(p.tx.length){S.tx.push(...p.tx);nOps+=p.tx.length}}
     if(row.kind==="liquide"&&pl.text!=null){const P=noteDiff(String(pl.text));if(P.add.length){addNoteItems(P.add);nCash+=P.add.length}if(P.fixed)nFix+=P.fixed;S.settings.noteSeen=row.created_at}}
   if(nOps||nCash||nFix)commit();else persist();
@@ -972,7 +973,15 @@ async function bankCall(action){if(!C.sb||!C.sb.functions)return {code:"absent"}
   if(r&&r.data&&!r.error)return {data:r.data};
   let b=null;try{const c=r&&r.error&&r.error.context;b=c&&typeof c.json==="function"?await c.json():null}catch(e){}
   return {code:(b&&b.error)||"absent",body:b}}
-async function requestSync(auto){if(!C.sb||!C.user||S.readOnly||syncing)return;syncing=true;const btn=$("syncNow");if(btn&&!auto){btn.disabled=true;btn.textContent="Synchro en cours…"}
+/* the bank allows about 4 automatic accesses a day: at most one per part of the day (night, morning, afternoon, evening),
+   so they are not all used up in the morning */
+const SLOT_N=["cette nuit","ce matin","cet après-midi","ce soir"];
+const slotOf=d=>iso(d)+"|"+Math.floor(d.getHours()/6);
+const lastSyncAt=()=>{const a=[(S.settings.bankSync||{}).at,S.settings.macSyncAt].filter(Boolean).map(x=>Date.parse(x)).filter(x=>!isNaN(x));return a.length?new Date(Math.max(...a)):null};
+function slotTaken(){const l=lastSyncAt();return l&&slotOf(l)===slotOf(new Date())?l:null}
+async function requestSync(auto){if(!C.sb||!C.user||S.readOnly||syncing)return;
+  const taken=slotTaken();if(taken){if(!auto){const h=(Math.floor(new Date().getHours()/6)+1)*6;
+    toast(`Déjà une synchro ${SLOT_N[Math.floor(taken.getHours()/6)]} (à ${pad(taken.getHours())} h ${pad(taken.getMinutes())}). Prochaine possible à partir de ${h===24?"minuit":h+" h"}.`)}return}syncing=true;const btn=$("syncNow");if(btn&&!auto){btn.disabled=true;btn.textContent="Synchro en cours…"}
   try{const r=await bankCall("sync");
     if(r.data&&Array.isArray(r.data.transactions)){const d=r.data,p=planMerge({tx:ebTx(d.transactions)});if(p.tx.length)S.tx.push(...p.tx);
       S.settings.bankSync={at:new Date().toISOString(),n:p.tx.length,errors:(d.errors||[]).map(e=>e.bank+" "+(e.account||"")),links:d.links||[]};commit();
@@ -986,11 +995,11 @@ async function requestSync(auto){if(!C.sb||!C.user||S.readOnly||syncing)return;s
 async function macSync(){
   try{const q=await C.sb.from("budget_inbox").select("id").eq("kind","sync").is("done_at",null);if(q.error)throw q.error;
     if(!(q.data||[]).length){const r=await C.sb.from("budget_inbox").insert({user_id:C.user.id,kind:"sync",payload:{requested_at:new Date().toISOString()}});if(r.error)throw r.error}
-    toast("Demandé à ton Mac : tes comptes arrivent d'ici 10 minutes");clearInterval(syncPoll);let n=0;
+    S.settings.macSyncAt=new Date().toISOString();persist();toast("Demandé à ton Mac : tes comptes arrivent d'ici 10 minutes");clearInterval(syncPoll);let n=0;
     syncPoll=setInterval(()=>{if(++n>20){clearInterval(syncPoll);return}cloudPull();loadSyncStatus()},60000)}
   catch(e){toast("Impossible pour l'instant : ni la fonction bancaire ni ton Mac ne sont encore installés.")}}
-/* on opening, at most every 12 hours (2 a day), once the function has worked: leaves room for the button within the bank's 4 a day */
-function autoSync(){const b=S.settings.bankSync;if(!b||!b.at||Date.now()-Date.parse(b.at)<12*3600e3)return;requestSync(true)}
+/* on opening, once per part of the day, once the function has worked */
+function autoSync(){const b=S.settings.bankSync;if(!b||!b.at||slotTaken())return;requestSync(true)}
 const hm=d=>new Date(d).toLocaleString("fr-FR",{weekday:"short",hour:"2-digit",minute:"2-digit"});
 function bankWarn(){const b=S.settings.bankSync;if(!b)return "";const w=[];
   for(const l of b.links||[]){if(l.status==="expired")w.push(`L'accès ${l.bank} a expiré : il faut le renouveler.`);

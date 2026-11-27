@@ -4,8 +4,8 @@
 Toutes les 10 minutes (LaunchAgent), sans rien faire si rien n'a changé :
   - dépose le fichier d'opérations bancaires s'il a changé (synchro Enable Banking du matin) ;
   - dépose le texte de ta note « liquide » si elle a changé (relue une fois par jour) ;
-  - traite le bouton « Synchroniser maintenant » (récupération bancaire, 3 fois par jour au plus,
-    la banque limite les accès automatiques) ;
+  - traite le bouton « Synchroniser maintenant » quand la fonction « bank » de Supabase n'est pas là
+    (une synchro au plus par tranche de la journée : nuit, matin, après-midi, soir ; la banque limite à 4 par jour) ;
   - traite les demandes « Envoyer vers l'Excel » de l'appli : copie de sauvegarde du tracker,
     puis nouvel onglet du mois rempli (opérations en H3, budgets en colonne C).
 
@@ -207,16 +207,39 @@ def remplir_excel(cfg, demande):
     return True, f"Onglet « {titre} » rempli ({len(ops)} opérations). Copie de sécurité faite avant."
 
 
-SYNCHROS_PAR_JOUR = 3  # en plus de celle de 8 h 30 : la banque limite à 4 accès automatiques par jour
+TRANCHES = ["cette nuit", "ce matin", "cet après-midi", "ce soir"]  # 0-6 h, 6-12 h, 12-18 h, 18-24 h
+
+
+def tranche(d):
+    return d.date().isoformat(), d.hour // 6
+
+
+def derniere_synchro(etat):
+    """Toutes les synchros comptent : celle de 8 h 30 (journal.txt de budget_sync.py) comme celles du bouton."""
+    dates = [dt.datetime.fromisoformat(x) for x in etat.get("synchros_faites", [])]
+    try:
+        with open(JOURNAL) as f:
+            for ligne in f:
+                if "operation(s) ajoutee(s)" in ligne:
+                    try:
+                        dates.append(dt.datetime.strptime(ligne[:16], "%Y-%m-%d %H:%M"))
+                    except ValueError:
+                        pass
+    except OSError:
+        pass
+    return max(dates) if dates else None
 
 
 def synchroniser(cfg, etat):
-    jour = dt.date.today().isoformat()
-    faites = etat.get("synchros", {}).get(jour, 0)
-    if faites >= SYNCHROS_PAR_JOUR:
-        return True, "Déjà 4 synchros aujourd'hui, la limite de la banque : la prochaine se fera demain à 8 h 30."
+    """La banque limite à 4 accès automatiques par jour : une synchro au plus par tranche de la journée."""
+    maintenant = dt.datetime.now()
+    der = derniere_synchro(etat)
+    if der and tranche(der) == tranche(maintenant):
+        h = (maintenant.hour // 6 + 1) * 6
+        return True, (f"Déjà une synchro {TRANCHES[der.hour // 6]} (à {der:%H} h {der:%M}) : "
+                      f"la prochaine est possible à partir de {'minuit' if h == 24 else str(h) + ' h'}.")
     r = subprocess.run([sys.executable, os.path.join(DOSSIER, "budget_sync.py"), "recuperer", "5"], capture_output=True, text=True, timeout=600)
-    etat["synchros"] = {jour: faites + 1}
+    etat["synchros_faites"] = (etat.get("synchros_faites", []) + [maintenant.isoformat(timespec="minutes")])[-20:]
     if r.returncode != 0:
         return True, "La banque n'a pas répondu : " + (r.stderr or r.stdout).strip()[-200:]
     deposer(cfg, etat, note=False)
