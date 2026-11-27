@@ -974,7 +974,7 @@ async function requestSync(auto){if(!C.sb||!C.user||S.readOnly||syncing)return;s
     if(r.code==="limit"){toast("Déjà 4 synchros en 24 heures, la limite de la banque : réessaie plus tard.");return}
     if(r.code==="bank_error"){toast("La banque n'a pas répondu, réessaie dans un moment.");return}
     if(r.code==="not_signed_in"){toast("Reconnecte-toi à ton compte en ligne, puis réessaie.");return}
-    await macSync()}
+    C.bankErr={absent:"fonction « bank » introuvable",forbidden:"numéro d'utilisateur (ALLOWED_USER_ID) différent",not_configured:"secret EB_APP_ID ou EB_PRIVATE_KEY manquant"}[r.code]||r.code;await macSync()}
   finally{syncing=false;if(btn&&btn.isConnected){btn.disabled=false;btn.textContent="Synchroniser maintenant"}loadSyncStatus()}}
 async function macSync(){
   try{const q=await C.sb.from("budget_inbox").select("id").eq("kind","sync").is("done_at",null);if(q.error)throw q.error;
@@ -993,7 +993,7 @@ async function loadSyncStatus(){const z=$("syncStatus");if(!z||!C.sb||!C.user)re
   let mac=null;try{const r=await C.sb.from("budget_inbox").select("created_at,done_at,result").eq("kind","sync").order("id",{ascending:false}).limit(1);if(!r.error)mac=(r.data||[])[0]||null}catch(e){}
   if(!z.isConnected)return;
   if(b&&(!mac||Date.parse(b.at)>=Date.parse(mac.created_at))){z.textContent=`Dernière synchro ${hm(b.at)} : ${b.n?plural(b.n,"nouvelle opération","nouvelles opérations"):"rien de nouveau"}. ${bankWarn()}`.trim();return}
-  z.textContent=!mac?"":mac.done_at?(mac.result||"Fait")+" ("+hm(mac.done_at)+")":"Demande en cours, ton Mac s'en occupe."}
+  z.textContent=(!mac?"":mac.done_at?(mac.result||"Fait")+" ("+hm(mac.done_at)+")":"Demande en cours, ton Mac s'en occupe.")+(C.bankErr?" Synchro directe impossible : "+C.bankErr+".":"")}
 async function loadExports(){const z=$("expStatus");if(!z||!C.sb||!C.user)return;
   try{const r=await C.sb.from("budget_inbox").select("id,payload,created_at,done_at,result").eq("kind","export").order("id",{ascending:false}).limit(3);if(r.error)throw r.error;
     z.innerHTML=(r.data||[]).map(x=>`<div class="s">${esc((x.payload||{}).label||"")} : ${x.done_at?esc(x.result||"fait")+" ("+esc(new Date(x.done_at).toLocaleString("fr-FR",{dateStyle:"short",timeStyle:"short"}))+")":"en attente de ton Mac"}</div>`).join("")}catch(e){}}
