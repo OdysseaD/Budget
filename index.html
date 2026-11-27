@@ -604,7 +604,11 @@ function addNoteItems(list){ensureCash();for(const it of list)S.tx.push({id:"cas
 /* lines read wrongly by an earlier version (a day heading taken for an amount, "50cent." for 50 €) are put right */
 function noteRepair(){let n=0;S.tx=S.tx.filter(t=>{if(t.acc!==CASH||t.src!=="note"||!t.raw)return true;const r=parseNote(t.raw);
     if(!r.length){n++;return false}if(Math.abs(t.amount)!==r[0].amount){t.amount=-r[0].amount;t.label=r[0].label;n++}return true});return n}
-function noteDiff(text){const fixed=noteRepair();const items=parseNote(text);const ex=cashTx();
+function noteDiff(text){let fixed=noteRepair();const items=parseNote(text);
+  /* a line once saved without its date (day heading not understood) gets the date of the note, when it appears only once */
+  const cnt={},one={};for(const i of items){cnt[i.raw]=(cnt[i.raw]||0)+1;one[i.raw]=i}const exn={};for(const t of cashTx())if(t.src==="note"&&t.raw)exn[t.raw]=(exn[t.raw]||0)+1;
+  for(const t of cashTx())if(t.src==="note"&&t.raw&&cnt[t.raw]===1&&exn[t.raw]===1&&one[t.raw].date&&t.date!==one[t.raw].date){t.date=one[t.raw].date;fixed++}
+  const ex=cashTx();
   const byRaw={},byDA={};for(const t of ex){if(t.raw)byRaw[t.raw]=(byRaw[t.raw]||0)+1;const k=t.date+"|"+Math.abs(t.amount).toFixed(2);byDA[k]=(byDA[k]||0)+1}
   const add=[],dup=[];for(const it of items){const k=(it.date||"")+"|"+it.amount.toFixed(2);
     if(byRaw[it.raw]){byRaw[it.raw]--;if(it.date&&byDA[k])byDA[k]--;dup.push(it)}else if(it.date&&byDA[k]){byDA[k]--;dup.push(it)}else add.push(it)}
