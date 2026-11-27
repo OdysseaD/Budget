@@ -1,4 +1,4 @@
--- Échéancier : base de données en ligne (Supabase)
+-- Budget : base de données en ligne (Supabase)
 -- À exécuter UNE fois : Supabase > ton projet > SQL Editor > New query > coller > Run.
 -- Ré-exécutable sans risque (rien n'est effacé).
 
@@ -57,23 +57,3 @@ end $$;
 drop trigger if exists echeancier_history_trg on public.echeancier;
 create trigger echeancier_history_trg before update on public.echeancier
   for each row execute function public.echeancier_keep_history();
-
--- ===== Connexion bancaire (Enable Banking) =====
--- Une ligne par banque reliée : identifiant de session et identifiants de comptes, rien d'autre.
--- Aucune règle d'accès : seule la fonction "bank" (clé de service, côté Supabase) lit et écrit cette table.
-create table if not exists public.bank_links (
-  id          bigserial primary key,
-  user_id     uuid not null references auth.users(id) on delete cascade,
-  state       text not null,
-  aspsp       text not null,
-  status      text not null default 'pending',   -- pending | ok | expired | replaced
-  session_id  text,
-  accounts    jsonb,
-  valid_until timestamptz,
-  created_at  timestamptz not null default now()
-);
-alter table public.bank_links enable row level security;
-revoke all on public.bank_links from anon, authenticated;
--- le projet n'expose pas les nouvelles tables : la fonction (rôle service_role) doit recevoir ses droits explicitement
-grant select, insert, update on public.bank_links to service_role;
-grant usage, select on sequence public.bank_links_id_seq to service_role;
