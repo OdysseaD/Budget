@@ -164,7 +164,9 @@ function fakeSB(store){
   const L=w.__budget.taxOf(20000);ok(L.brut===704&&L.decote===578.44&&L.tax===126,"tax: décote for a low tax ("+JSON.stringify(L)+")");
   const R=w.__budget.taxCheck({month:10,cumNet:"50 000,00",cumPas:"7000",extra:""});
   ok(R.annual===60000&&R.withheld===8400&&R.gap===904&&Math.abs(R.rate-0.155)<0.001,"tax: projected over the year, 904 € missing");
-  d.querySelector('[data-tab="budget"]').click();await wait(200);
+  const R2=w.__budget.taxCheck({month:6,cumNet:"24000",cumPas:"",rate:"14",monthNet:"4100",extra:""});
+  ok(R2.annual===48600&&Math.abs(R2.rateNow-0.14)<1e-9,"tax: rate instead of withheld total, rest of the year at this month's pay");
+ d.querySelector('[data-tab="budget"]').click();await wait(200);
   d.getElementById("txMonth").value="10";d.getElementById("txNet").value="50000";d.getElementById("txPas").value="9500";
   d.getElementById("taxForm").dispatchEvent(new Event("submit",{cancelable:true}));await wait(200);
   ok(txt(d.getElementById("taxResult")).includes("Tu paies trop")&&JSON.parse(localStorage.getItem(KEY)).settings.tax.cumNet==="50000","tax: form saves the figures and says too much is withheld");

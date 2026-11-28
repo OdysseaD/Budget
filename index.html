@@ -648,8 +648,10 @@ function taxOf(annual){/* annual taxable net pay (net imposable) -> tax for one 
   const decote=brut<TAX.decote.limit?Math.max(0,TAX.decote.base-TAX.decote.rate*brut):0;
   const tax=Math.max(0,brut-decote);return {ded:r2(ded),rni:r2(rni),brut:r2(brut),decote:r2(Math.min(decote,brut)),tax:Math.round(tax)}}
 function taxCheck(t){/* t: {month (1-12), cumNet, cumPas, extra} from the latest payslip */
-  const n=+t.month,cn=num(t.cumNet),cp=num(t.cumPas),ex=num(t.extra);if(!(n>=1&&n<=12)||!(cn>0))return null;
-  const annual=r2(cn*12/n+ex),T=taxOf(annual),rateNow=cp/cn,withheld=r2(cp*12/n+ex*rateNow);
+  const n=+t.month,cn=num(t.cumNet),ex=num(t.extra),mo=num(t.monthNet),rt=num(t.rate)/100;if(!(n>=1&&n<=12)||!(cn>0))return null;
+  /* the withheld total, or else the rate printed on the payslip; the rest of the year at this month's pay when given */
+  const cp=num(t.cumPas)||cn*rt;if(!(cp>=0))return null;
+  const annual=r2((mo>0?cn+mo*(12-n):cn*12/n)+ex),T=taxOf(annual),rateNow=cp/cn,withheld=r2(cp*12/n+ex*rateNow);
   return {annual,...T,rate:annual?T.tax/annual:0,rateNow,withheld:Math.round(withheld),gap:Math.round(T.tax-withheld)}}
 const pct=x=>(Math.round(x*1000)/10).toLocaleString("fr-FR")+" %";
 function taxHtml(){const t=S.settings.tax||{},R=taxCheck(t),yr=t.year||TODAY.slice(0,4);
@@ -660,6 +662,8 @@ function taxHtml(){const t=S.settings.tax||{},R=taxCheck(t),yr=t.year||TODAY.sli
     <label class="hint" style="margin:0">Fiche de paie de <select id="txMonth">${MO.map((m,i)=>`<option value="${i+1}"${+t.month===i+1?" selected":""}>${m}</option>`).join("")}</select> ${esc(String(yr))}</label>
     <label class="hint" style="margin:0">Net imposable cumulé <input id="txNet" inputmode="decimal" placeholder="ex. 42 500,00" value="${esc(t.cumNet||"")}"></label>
     <label class="hint" style="margin:0">Impôt prélevé cumulé (PAS) <input id="txPas" inputmode="decimal" placeholder="ex. 5 300,00" value="${esc(t.cumPas||"")}"></label>
+    <label class="hint" style="margin:0">Pas de cumul d'impôt sur ta fiche ? Ton taux actuel, en % <input id="txRate" inputmode="decimal" placeholder="ex. 14,2" value="${esc(t.rate||"")}"></label>
+    <label class="hint" style="margin:0">Net imposable du mois (facultatif, pour prévoir la fin de l'année) <input id="txMonthNet" inputmode="decimal" placeholder="ex. 4 100,00" value="${esc(t.monthNet||"")}"></label>
     <label class="hint" style="margin:0">Primes ou 13e mois encore à venir cette année (facultatif) <input id="txExtra" inputmode="decimal" placeholder="0" value="${esc(t.extra||"")}"></label>
     <div><button class="primary" type="submit">Calculer</button></div></form>
   ${R?`<div class="list" id="taxResult">
@@ -668,8 +672,8 @@ function taxHtml(){const t=S.settings.tax||{},R=taxCheck(t),yr=t.year||TODAY.sli
     <div class="row"><div class="l"><div class="t">${Math.abs(R.gap)<50?"C'est le bon taux":R.gap>0?"Tu ne paies pas assez":"Tu paies trop"}</div><div class="s">${Math.abs(R.gap)<50?"L'écart est de moins de 50 € sur l'année : rien à faire.":R.gap>0?`Il manquera environ ${money(R.gap)}, prélevés en fin d'année prochaine (septembre à décembre). Tu peux augmenter ton taux sur impots.gouv.fr > Gérer mon prélèvement à la source.`:`On te rendra environ ${money(-R.gap)} l'été prochain. Tu peux baisser ton taux sur impots.gouv.fr > Gérer mon prélèvement à la source.`}</div></div><span class="n">${R.gap>0?"+":""}${money(R.gap)}</span></div>
   </div><p class="hint" style="margin:0">Barème des revenus ${TAX.year}, le plus récent connu, avec l'abattement de 10 % et la décote. C'est une estimation : ta déclaration au printemps donne le chiffre exact.</p>`:""}</section>`}
 function bindTax(){const f=$("taxForm");if(!f)return;f.onsubmit=e=>{e.preventDefault();
-  S.settings.tax={year:TODAY.slice(0,4),month:+$("txMonth").value,cumNet:$("txNet").value.trim(),cumPas:$("txPas").value.trim(),extra:$("txExtra").value.trim()};
-  if(!taxCheck(S.settings.tax)){toast("Il manque le net imposable cumulé");return}commit();setTimeout(()=>{const r=$("taxResult");if(r)r.scrollIntoView({block:"nearest"})},50)}}
+  S.settings.tax={year:TODAY.slice(0,4),month:+$("txMonth").value,cumNet:$("txNet").value.trim(),cumPas:$("txPas").value.trim(),rate:$("txRate").value.trim(),monthNet:$("txMonthNet").value.trim(),extra:$("txExtra").value.trim()};
+  if(!taxCheck(S.settings.tax)){toast("Il manque le net imposable cumulé");return}if(!num(S.settings.tax.cumPas)&&!num(S.settings.tax.rate)){toast("Ajoute l'impôt prélevé cumulé, ou ton taux actuel");return}commit();setTimeout(()=>{const r=$("taxResult");if(r)r.scrollIntoView({block:"nearest"})},50)}}
 function exportHtml(ym){return `<section class="panel sec" style="gap:10px" id="exportPanel"><h2>Copier vers ton Excel</h2>
   <p class="hint" style="margin:0">L'appli est la référence. Pour archiver ${esc(monthLbl(ym).toLowerCase())} dans ton tracker : duplique ton dernier onglet mensuel, puis colle les opérations en <b>H3</b> (Date, Description, Category, Amount, Source, Finance par) et les budgets dans la colonne C. Les totaux de l'onglet se recalculent tout seuls.</p>
   ${cloudOn()&&C.user?`<div class="toolbar"><button class="primary" id="expMac">Envoyer vers l'Excel</button></div><p class="hint" style="margin:0">Ton Mac crée l'onglet du mois dans ton tracker (une sauvegarde est faite avant), dans l'heure.</p><div id="expStatus"></div><details><summary>Ou copier à la main</summary>`:""}
