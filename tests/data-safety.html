@@ -173,6 +173,10 @@ function fakeSB(store){
  d.querySelector('[data-tab="budget"]').click();await wait(200);
   d.getElementById("txMonth").value="10";d.getElementById("txNet").value="50000";d.getElementById("txPas").value="9500";
   d.getElementById("taxForm").dispatchEvent(new Event("submit",{cancelable:true}));await wait(200);
+  d.getElementById("txPas").value="5000";d.getElementById("taxForm").dispatchEvent(new Event("submit",{cancelable:true}));await wait(200);
+  d.getElementById("taxPlan").click();await wait(200);
+  {const pj=JSON.parse(localStorage.getItem(KEY)).projects.find(p=>p.taxYear);ok(pj&&+pj.amount>0&&/-09-15$/.test(pj.date),"tax: missing tax planned as a project, set aside monthly");w.__budget.S.projects.splice(w.__budget.S.projects.findIndex(p=>p.taxYear),1)}
+  d.getElementById("txPas").value="9500";d.getElementById("taxForm").dispatchEvent(new Event("submit",{cancelable:true}));await wait(200);
   ok(txt(d.getElementById("taxResult")).includes("Tu paies trop")&&JSON.parse(localStorage.getItem(KEY)).settings.tax.cumNet==="50000","tax: form saves the figures and says too much is withheld");
   d.querySelector('[data-tab="today"]').click();await wait(100)}
  // 9c. projects: monthly set-aside shown in the month's budget
