@@ -256,6 +256,18 @@ function fakeSB(store){
  d.querySelector('[data-tab="today"]').click();await wait(200);
  d.getElementById("syncNow").click();await wait(300);d.getElementById("syncNow").click();await wait(300);
  ok(store.inbox.filter(r=>r.kind==="sync"&&!r.done_at).length===1,"'sync now' asks the Mac once, even if pressed twice");
+ // h1) Apple Pay in real time: counted at once, replaced by the bank's own line when it arrives
+ await clean();localStorage.setItem(KEY,JSON.stringify(V1));localStorage.setItem("budget.cloud",JSON.stringify({uid:"u1",rev:3,dirty:false}));
+ store={row:{rev:3,data:V1},user:U,inbox:[{id:7,kind:"paiement",payload:{amount:"12,40 €",merchant:"Boulangerie Test",card:"Revolut",at:"2026-11-19T09:00:00Z"},created_at:"2026-11-19T09:00:00Z",done_at:null},
+   {id:8,kind:"paiement",payload:{amount:"30,00 €",merchant:"Librairie",card:"Visa SG",at:"2026-11-19T10:00:00Z"},created_at:"2026-11-19T10:00:00Z",done_at:null}]};
+ window.__ECH_FAKE_SB=fakeSB(store);[w,d]=await open();await wait(600);
+ saved=JSON.parse(localStorage.getItem(KEY));
+ ok(saved.tx.some(t=>t.id==="pay:7"&&t.acc==="#bbb222"&&t.amount===-12.4&&t.pending)&&saved.tx.some(t=>t.id==="pay:8"&&t.acc==="#ccc333"&&t.amount===-30),"Apple Pay: payment counted at once on the right card");
+ ok(store.inbox.every(r=>r.done_at),"Apple Pay: payments marked as read");
+ w.__budget.planMerge;{const p=w.__budget.planMerge({tx:[{id:"b9",acc:"#bbb222",bank:"x",date:"2026-11-20",vdate:"",amount:-12.4,currency:"EUR",label:"BOULANGERIE TEST PARIS",cp:""}]});w.__budget.S.tx.push(...p.tx);
+   w.__budget.payReconcile();}
+ {const t=w.__budget.S.tx;ok(!t.some(x=>x.id==="pay:7")&&t.some(x=>x.id==="b9")&&t.some(x=>x.id==="pay:8"),"Apple Pay: replaced by the bank line (same amount, a day later), the other one kept")}
+ window.__ECH_FAKE_SB=null;
  // h2) a note misread by an older version (no date -> today, day heading and withdrawal counted) is put right from the last note received
  await clean();{const V=JSON.parse(JSON.stringify(V1));V.accounts.liquide={name:"Liquide",type:"cash",bank:"cash"};
    const bad=(raw,amount,label)=>({id:"cash:"+raw,acc:"liquide",bank:"cash",date:"2026-11-20",vdate:"",amount:-amount,currency:"EUR",label,cp:"",raw,src:"note"});

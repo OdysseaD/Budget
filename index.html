@@ -282,7 +282,7 @@ function persist(skipFile,noCloud){
   if(!skipFile)autoSave();
   if(!noCloud&&!applyingRemote)cloudDirty();
 }
-function commit(){persist();render()}
+function commit(){payReconcile();persist();render()}
 window.addEventListener("storage",e=>{
   if(e.key!==STORE_KEY||!e.newValue)return;
   try{const d=JSON.parse(e.newValue);if((d.version||1)>DATA_VERSION)S.readOnly="newer";else applyData(migrate(d))}catch(err){return}
@@ -975,8 +975,8 @@ function renderCloudState(){const el=$("cloudState");const t={syncing:"Envoi…"
 let inboxAt=0;
 async function inboxCheck(force){
   if(!C.sb||!C.user||S.readOnly||C.state!=="ok"||C.busy)return;if(!force&&Date.now()-inboxAt<60000)return;inboxAt=Date.now();
-  let rows;try{const r=await C.sb.from("budget_inbox").select("id,kind,payload,created_at").is("done_at",null).in("kind",["operations","liquide"]).order("id");if(r.error)throw r.error;rows=r.data||[]}catch(e){C.inbox="absent";return}
-  C.inbox="ok";let nOps=0,nCash=0,nFix=noteRepair();const ids=[];
+  let rows;try{const r=await C.sb.from("budget_inbox").select("id,kind,payload,created_at").is("done_at",null).in("kind",["operations","liquide","paiement"]).order("id");if(r.error)throw r.error;rows=r.data||[]}catch(e){C.inbox="absent";return}
+  C.inbox="ok";let nOps=0,nCash=0,nPay=0,nFix=noteRepair();const ids=[];
   /* once: re-read the last note already received with the new reader, so lines an older version misread (dates, headings,
      withdrawals) are put right and the ones it missed are added */
   if(S.settings.noteFix!==2&&!rows.some(r=>r.kind==="liquide")){try{const r=await C.sb.from("budget_inbox").select("payload,created_at").eq("kind","liquide").order("id",{ascending:false}).limit(1);
@@ -986,11 +986,27 @@ async function inboxCheck(force){
   for(const row of rows){const pl=row.payload||{};ids.push(row.id);
     if(row.kind==="operations"&&row.created_at&&!(S.settings.macSyncAt>row.created_at))S.settings.macSyncAt=row.created_at; /* the Mac's own fetch takes its part of the day too */
     if(row.kind==="operations"&&pl.csv){const tx=parseSyncCsv(String(pl.csv))||[];const p=planMerge({tx});if(p.tx.length){S.tx.push(...p.tx);nOps+=p.tx.length}}
+    if(row.kind==="paiement"){const t=payTx(row);if(t&&!S.tx.some(x=>x.id===t.id)){S.tx.push(t);nPay++}}
     if(row.kind==="liquide"&&pl.text!=null){const P=noteDiff(String(pl.text));if(P.add.length){addNoteItems(P.add);nCash+=P.add.length}if(P.fixed)nFix+=P.fixed;S.settings.noteSeen=row.created_at}}
-  if(nOps||nCash||nFix)commit();else persist();
+  if(nOps||nCash||nFix||nPay)commit();else persist();
   try{await C.sb.from("budget_inbox").update({done_at:new Date().toISOString(),result:"lu par l'appli"}).in("id",ids)}catch(e){}
-  const parts=[];if(nOps)parts.push(plural(nOps,"opération bancaire","opérations bancaires"));if(nCash)parts.push(plural(nCash,"dépense en liquide","dépenses en liquide"));
-  if(parts.length)toast("Reçu de ton Mac : "+parts.join(" et "))}
+  const parts=[];if(nPay)parts.push(plural(nPay,"paiement Apple Pay","paiements Apple Pay"));if(nOps)parts.push(plural(nOps,"opération bancaire","opérations bancaires"));if(nCash)parts.push(plural(nCash,"dépense en liquide","dépenses en liquide"));
+  if(parts.length)toast("Reçu : "+parts.join(" et "))}
+/* Apple Pay, in real time: the iPhone Shortcut ("Transaction" automation) drops amount, merchant and card.
+   The expense counts at once; when the bank's own line arrives (same amount, same card, a few days later) it replaces it. */
+function payAcc(card){const c=norm(card),A=Object.entries(S.accounts).filter(([k,a])=>!a.ignore);
+  const f=(bank,type)=>(A.find(([k,a])=>a.bank===bank&&a.type===type)||[])[0];
+  return (/REVOLUT/.test(c)&&f("revolut","main"))||(/\bSG\b|SOCIETE|GENERALE/.test(c)&&(f("sg","card")||f("sg","main")))||f("revolut","main")||"applepay"}
+function payTx(row){const p=row.payload||{},raw=String(p.amount||"");const a=num(raw.replace(/[^\d,.\-]/g,""));if(!(a>0))return null;
+  const at=new Date(p.at||row.created_at||Date.now()),usd=/\$|USD/i.test(raw);
+  return {id:"pay:"+row.id,acc:payAcc(p.card),bank:"applepay",date:iso(at),vdate:"",amount:-r2(usd?a*(+S.settings.usdRate||0.86):a),currency:"EUR",
+    label:String(p.merchant||"Apple Pay").trim(),cp:"",src:"applepay",pending:true}}
+function payReconcile(){const P=S.tx.filter(t=>t.src==="applepay"&&t.pending);if(!P.length)return 0;
+  const used=new Set(),drop=new Set();const bank=S.tx.filter(t=>t.src!=="applepay"&&t.acc!==CASH&&t.amount<0);
+  for(const p of P){const lo=iso(new Date(parse(p.date).getTime()-2*864e5)),hi=iso(new Date(parse(p.date).getTime()+8*864e5)),pa=accOf(p);
+    const m=bank.find(b=>!used.has(b.id)&&Math.abs(b.amount-p.amount)<0.005&&(b.date||b.vdate)>=lo&&(b.date||b.vdate)<=hi&&(!pa||!accOf(b)||accOf(b).bank===pa.bank));
+    if(m){used.add(m.id);drop.add(p.id);if(p.cat&&!m.cat)m.cat=p.cat}}
+  if(drop.size)S.tx=S.tx.filter(t=>!drop.has(t.id));return drop.size}
 async function sha256hex(t){const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(t));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("")}
 async function linkMac(){
   const bytes=new Uint8Array(24);crypto.getRandomValues(bytes);const token=[...bytes].map(x=>x.toString(16).padStart(2,"0")).join("");
@@ -1116,7 +1132,7 @@ const dayCheck=()=>{if(iso(new Date())!==TODAY&&!document.querySelector("dialog[
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)dayCheck()});
 load();render();readHashNote();window.addEventListener("hashchange",readHashNote);initAutoFile();cloudInit();
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(()=>{});
-window.__budget={taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
+window.__budget={payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
 })();
 </script>
 </body>
