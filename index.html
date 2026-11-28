@@ -1035,24 +1035,25 @@ async function bankCall(action){if(!C.sb||!C.sb.functions)return {code:"absent"}
   if(r&&r.data&&!r.error)return {data:r.data};
   let b=null;try{const c=r&&r.error&&r.error.context;b=c&&typeof c.json==="function"?await c.json():null}catch(e){}
   return {code:(b&&b.error)||"absent",body:b}}
-/* the bank allows about 4 automatic accesses a day: at most one per part of the day (night, morning, afternoon, evening),
-   so they are not all used up in the morning */
+/* the bank allows about 4 background accesses a day: the Mac's scheduled fetches use them. When you press the button, the
+   function tells the bank you are there (PSU headers), so it is not counted; automatic fetches on opening stay at one per part of the day */
 const SLOT_N=["cette nuit","ce matin","cet après-midi","ce soir"];
 const slotOf=d=>iso(d)+"|"+Math.floor(d.getHours()/6);
 const lastSyncAt=()=>{const a=[(S.settings.bankSync||{}).at,S.settings.macSyncAt].filter(Boolean).map(x=>Date.parse(x)).filter(x=>!isNaN(x));return a.length?new Date(Math.max(...a)):null};
 function slotTaken(){const l=lastSyncAt();return l&&slotOf(l)===slotOf(new Date())?l:null}
 async function requestSync(auto){if(!C.sb||!C.user||S.readOnly||syncing)return;
-  const taken=slotTaken();if(taken){if(!auto){const h=(Math.floor(new Date().getHours()/6)+1)*6;
+  const taken=auto?slotTaken():null;if(taken){if(!auto){const h=(Math.floor(new Date().getHours()/6)+1)*6;
     toast(`Déjà une synchro ${SLOT_N[Math.floor(taken.getHours()/6)]} (à ${pad(taken.getHours())} h ${pad(taken.getMinutes())}). Prochaine possible à partir de ${h===24?"minuit":h+" h"}.`)}return}syncing=true;const btn=$("syncNow");if(btn&&!auto){btn.disabled=true;btn.textContent="Synchro en cours…"}
   try{const r=await bankCall("sync");
     if(r.data&&Array.isArray(r.data.transactions)){const d=r.data,p=planMerge({tx:ebTx(d.transactions)});if(p.tx.length)S.tx.push(...p.tx);
       S.settings.bankSync={at:new Date().toISOString(),n:p.tx.length,errors:(d.errors||[]).map(e=>e.bank+" "+(e.account||"")),links:d.links||[]};commit();
       if(!auto||p.tx.length)toast(p.tx.length?"Comptes à jour : "+plural(p.tx.length,"nouvelle opération","nouvelles opérations"):"Comptes à jour : rien de nouveau");return}
     if(auto)return;
-    if(r.code==="limit"){toast("Déjà 4 synchros en 24 heures, la limite de la banque : réessaie plus tard.");return}
+    if(r.code==="limit"){toast("Limite de sécurité atteinte (24 synchros par jour) : réessaie plus tard.");return}
     if(r.code==="bank_error"){toast("La banque n'a pas répondu, réessaie dans un moment.");return}
     if(r.code==="not_signed_in"){toast("Reconnecte-toi à ton compte en ligne, puis réessaie.");return}
-    C.bankErr={absent:"fonction « bank » introuvable",forbidden:"numéro d'utilisateur (ALLOWED_USER_ID) différent",not_configured:"secret EB_APP_ID ou EB_PRIVATE_KEY manquant"}[r.code]||r.code;await macSync()}
+    C.bankErr={absent:"fonction « bank » introuvable",forbidden:"numéro d'utilisateur (ALLOWED_USER_ID) différent",not_configured:"secret EB_APP_ID ou EB_PRIVATE_KEY manquant"}[r.code]||r.code;const mt=slotTaken();if(mt){const h=(Math.floor(new Date().getHours()/6)+1)*6;toast(`Déjà une synchro ${SLOT_N[Math.floor(mt.getHours()/6)]} par ton Mac. Prochaine possible à partir de ${h===24?"minuit":h+" h"}.`);return}
+    await macSync()}
   finally{syncing=false;if(btn&&btn.isConnected){btn.disabled=false;btn.textContent="Synchroniser maintenant"}loadSyncStatus()}}
 async function macSync(){
   try{const q=await C.sb.from("budget_inbox").select("id").eq("kind","sync").is("done_at",null);if(q.error)throw q.error;

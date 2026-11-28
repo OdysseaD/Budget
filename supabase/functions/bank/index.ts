@@ -11,7 +11,7 @@ const APP_ID = Deno.env.get("EB_APP_ID") ?? "";
 const KEY_PEM = (Deno.env.get("EB_PRIVATE_KEY") ?? "").replace(/\\n/g, "\n");
 const ALLOWED = (Deno.env.get("ALLOWED_USER_ID") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
 const ORIGIN = "https://odyssead.github.io";
-const PER_DAY = 4; // banks allow about 4 automatic accesses a day per account
+const PER_DAY = 24; // fetches started by the owner (PSU present): a safety cap, not the bank background limit
 const cors = {
   "Access-Control-Allow-Origin": ORIGIN,
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -28,8 +28,11 @@ async function ebJwt() {
   return await new SignJWT({}).setProtectedHeader({ alg: "RS256", typ: "JWT", kid: APP_ID })
     .setIssuer("enablebanking.com").setAudience("api.enablebanking.com").setIssuedAt(now).setExpirationTime(now + 3600).sign(await keyP);
 }
+/* PSU headers: the owner is using the app right now, so the bank limit on background fetches (about 4 a day) does not apply.
+   Sent only for fetches the owner starts from the app, never for scheduled ones (Enable Banking FAQ). */
+let psu: Record<string, string> = {};
 async function eb(path: string, init: RequestInit = {}) {
-  const r = await fetch(EB + path, { ...init, headers: { Authorization: "Bearer " + (await ebJwt()), "Content-Type": "application/json" } });
+  const r = await fetch(EB + path, { ...init, headers: { Authorization: "Bearer " + (await ebJwt()), "Content-Type": "application/json", ...psu } });
   const t = await r.text();
   let d: any; try { d = JSON.parse(t); } catch { d = { raw: t.slice(0, 300) }; }
   if (!r.ok) throw new EbError(r.status, d);
@@ -63,6 +66,10 @@ Deno.serve(async (req) => {
     if (body.action === "status") return json({ links: await linksOf() });
 
     if (body.action === "sync") {
+      const ip = (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim();
+      psu = {};
+      if (ip) psu["Psu-Ip-Address"] = ip;
+      psu["Psu-User-Agent"] = (req.headers.get("user-agent") ?? "Budget app").slice(0, 300);
       const { count } = must(await admin.from("bank_syncs").select("id", { count: "exact", head: true }).eq("user_id", user.id).gte("at", new Date(Date.now() - 864e5).toISOString()));
       if ((count ?? 0) >= PER_DAY) return json({ error: "limit", links: await linksOf() }, 429);
       must(await admin.from("bank_syncs").insert({ user_id: user.id }));
