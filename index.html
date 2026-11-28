@@ -530,8 +530,9 @@ function renderBudget(){
   </section>
   ${adj.length?`<section class="panel" id="adjust"><h2>Propositions d'ajustement</h2><div class="list">${adj.map(a=>`<div class="row"><div class="l"><div class="t">${esc(a.r.name)} ${pillOf(a.r.statut)}</div><div class="s">${esc(a.txt)}</div></div><span class="n">${a.need>0?"+"+money(a.need):""}</span></div>`).join("")}</div></section>`:""}
   ${pocketsHtml(ym)}
-  ${exportHtml(ym)}`;
-  bindExport(ym);
+  ${exportHtml(ym)}
+  ${taxHtml()}`;
+  bindExport(ym);bindTax();
   $("bMonth").onchange=e=>{S.month=e.target.value;render()};
   el.querySelectorAll("[data-bud]").forEach(x=>x.onchange=()=>{const b=S.budgets[ym]||(S.budgets[ym]={});b[x.dataset.bud]=num(x.value);commit();toast("Budget de "+monthLbl(ym).toLowerCase()+" mis à jour")});
 }
@@ -638,6 +639,37 @@ function exportRows(ym){const M=S.settings.exportMap||{},cm=M.cats||{},vm=M.via|
 function budgetRows(ym){const M=S.settings.exportMap||{},cm=M.cats||{};return S.categories.map(c=>[cm[c.name]||c.name,String(budgetOf(ym,c.name)).replace(".",",")])}
 const tsv=rows=>rows.map(r=>r.map(x=>String(x).replace(/[\t\r\n]+/g," ")).join("\t")).join("\n");
 async function copyText(t,what){try{await navigator.clipboard.writeText(t);toast(what+" copiées : colle dans Excel")}catch(e){download("budget-"+Date.now()+".tsv",t,"text/tab-separated-values");toast("Copie impossible ici : fichier téléchargé")}}
+/* ================= income tax: is the withholding rate right? (no AI, nothing leaves the app) ================= */
+/* French scale for one part, latest known: income 2025 (finance law 2026). Update TAX when a new scale is voted. */
+const TAX={year:2025,brackets:[[11600,0],[29579,.11],[84577,.30],[181917,.41],[Infinity,.45]],ded:{rate:.10,min:509,max:14299},decote:{limit:1982,base:897,rate:.4525}};
+function taxOf(annual){/* annual taxable net pay (net imposable) -> tax for one part */
+  const ded=Math.min(TAX.ded.max,Math.max(TAX.ded.min,annual*TAX.ded.rate)),rni=Math.max(0,annual-ded);
+  let brut=0,low=0;for(const [up,r] of TAX.brackets){if(rni>low)brut+=(Math.min(rni,up)-low)*r;low=up}
+  const decote=brut<TAX.decote.limit?Math.max(0,TAX.decote.base-TAX.decote.rate*brut):0;
+  const tax=Math.max(0,brut-decote);return {ded:r2(ded),rni:r2(rni),brut:r2(brut),decote:r2(Math.min(decote,brut)),tax:Math.round(tax)}}
+function taxCheck(t){/* t: {month (1-12), cumNet, cumPas, extra} from the latest payslip */
+  const n=+t.month,cn=num(t.cumNet),cp=num(t.cumPas),ex=num(t.extra);if(!(n>=1&&n<=12)||!(cn>0))return null;
+  const annual=r2(cn*12/n+ex),T=taxOf(annual),rateNow=cp/cn,withheld=r2(cp*12/n+ex*rateNow);
+  return {annual,...T,rate:annual?T.tax/annual:0,rateNow,withheld:Math.round(withheld),gap:Math.round(T.tax-withheld)}}
+const pct=x=>(Math.round(x*1000)/10).toLocaleString("fr-FR")+" %";
+function taxHtml(){const t=S.settings.tax||{},R=taxCheck(t),yr=t.year||TODAY.slice(0,4);
+  const MO=["janvier","février","mars","avril","mai","juin","juillet","août","septembre","octobre","novembre","décembre"];
+  return `<section class="panel sec" style="gap:10px" id="taxPanel"><h2>Ton taux de prélèvement à la source</h2>
+  <p class="hint" style="margin:0">Recopie 2 chiffres de ta dernière fiche de paie, en bas, dans les cumuls de l'année. Ils restent dans l'appli. Calcul pour une personne seule (1 part), sans autres revenus ni réductions d'impôt.</p>
+  <form id="taxForm" class="sec" style="gap:8px">
+    <label class="hint" style="margin:0">Fiche de paie de <select id="txMonth">${MO.map((m,i)=>`<option value="${i+1}"${+t.month===i+1?" selected":""}>${m}</option>`).join("")}</select> ${esc(String(yr))}</label>
+    <label class="hint" style="margin:0">Net imposable cumulé <input id="txNet" inputmode="decimal" placeholder="ex. 42 500,00" value="${esc(t.cumNet||"")}"></label>
+    <label class="hint" style="margin:0">Impôt prélevé cumulé (PAS) <input id="txPas" inputmode="decimal" placeholder="ex. 5 300,00" value="${esc(t.cumPas||"")}"></label>
+    <label class="hint" style="margin:0">Primes ou 13e mois encore à venir cette année (facultatif) <input id="txExtra" inputmode="decimal" placeholder="0" value="${esc(t.extra||"")}"></label>
+    <div><button class="primary" type="submit">Calculer</button></div></form>
+  ${R?`<div class="list" id="taxResult">
+    <div class="row"><div class="l"><div class="t">Ton bon taux</div><div class="s">Impôt estimé de ${esc(String(yr))} : ${money(R.tax)} pour ${money(R.annual)} de net imposable sur l'année</div></div><span class="n"><b>${pct(R.rate)}</b></span></div>
+    <div class="row"><div class="l"><div class="t">Ton taux actuel</div><div class="s">${money(R.withheld)} prélevés sur l'année à ce rythme</div></div><span class="n">${pct(R.rateNow)}</span></div>
+    <div class="row"><div class="l"><div class="t">${Math.abs(R.gap)<50?"C'est le bon taux":R.gap>0?"Tu ne paies pas assez":"Tu paies trop"}</div><div class="s">${Math.abs(R.gap)<50?"L'écart est de moins de 50 € sur l'année : rien à faire.":R.gap>0?`Il manquera environ ${money(R.gap)}, prélevés en fin d'année prochaine (septembre à décembre). Tu peux augmenter ton taux sur impots.gouv.fr > Gérer mon prélèvement à la source.`:`On te rendra environ ${money(-R.gap)} l'été prochain. Tu peux baisser ton taux sur impots.gouv.fr > Gérer mon prélèvement à la source.`}</div></div><span class="n">${R.gap>0?"+":""}${money(R.gap)}</span></div>
+  </div><p class="hint" style="margin:0">Barème des revenus ${TAX.year}, le plus récent connu, avec l'abattement de 10 % et la décote. C'est une estimation : ta déclaration au printemps donne le chiffre exact.</p>`:""}</section>`}
+function bindTax(){const f=$("taxForm");if(!f)return;f.onsubmit=e=>{e.preventDefault();
+  S.settings.tax={year:TODAY.slice(0,4),month:+$("txMonth").value,cumNet:$("txNet").value.trim(),cumPas:$("txPas").value.trim(),extra:$("txExtra").value.trim()};
+  if(!taxCheck(S.settings.tax)){toast("Il manque le net imposable cumulé");return}commit();setTimeout(()=>{const r=$("taxResult");if(r)r.scrollIntoView({block:"nearest"})},50)}}
 function exportHtml(ym){return `<section class="panel sec" style="gap:10px" id="exportPanel"><h2>Copier vers ton Excel</h2>
   <p class="hint" style="margin:0">L'appli est la référence. Pour archiver ${esc(monthLbl(ym).toLowerCase())} dans ton tracker : duplique ton dernier onglet mensuel, puis colle les opérations en <b>H3</b> (Date, Description, Category, Amount, Source, Finance par) et les budgets dans la colonne C. Les totaux de l'onglet se recalculent tout seuls.</p>
   ${cloudOn()&&C.user?`<div class="toolbar"><button class="primary" id="expMac">Envoyer vers l'Excel</button></div><p class="hint" style="margin:0">Ton Mac crée l'onglet du mois dans ton tracker (une sauvegarde est faite avant), dans l'heure.</p><div id="expStatus"></div><details><summary>Ou copier à la main</summary>`:""}
@@ -1070,7 +1102,7 @@ const dayCheck=()=>{if(iso(new Date())!==TODAY&&!document.querySelector("dialog[
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)dayCheck()});
 load();render();readHashNote();window.addEventListener("hashchange",readHashNote);initAutoFile();cloudInit();
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(()=>{});
-window.__budget={monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
+window.__budget={taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
 })();
 </script>
 </body>
