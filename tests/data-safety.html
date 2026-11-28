@@ -164,6 +164,8 @@ function fakeSB(store){
   const L=w.__budget.taxOf(20000);ok(L.brut===704&&L.decote===578.44&&L.tax===126,"tax: décote for a low tax ("+JSON.stringify(L)+")");
   const R=w.__budget.taxCheck({month:10,cumNet:"50 000,00",cumPas:"7000",extra:""});
   ok(R.annual===60000&&R.withheld===8400&&R.gap===904&&Math.abs(R.rate-0.155)<0.001,"tax: projected over the year, 904 € missing");
+  const R4=w.__budget.taxCheck({month:10,cumNet:"40000",cumPas:"5600",rate:"16",monthNet:"4000",extra:""});
+  ok(R4.withheld===6880&&Math.abs(R4.rateNow-0.16)<1e-9&&!R4.odd,"tax: withheld so far plus the coming months at the current rate");
   const R2=w.__budget.taxCheck({month:6,cumNet:"24000",cumPas:"",rate:"14",monthNet:"4100",extra:""});
   ok(R2.annual===48600&&Math.abs(R2.rateNow-0.14)<1e-9,"tax: rate instead of withheld total, rest of the year at this month's pay");
  const R3=w.__budget.taxCheck({month:6,cumNet:"24000",cumPas:"16500",rate:"14",monthNet:"",extra:""});

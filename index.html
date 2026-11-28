@@ -651,8 +651,10 @@ function taxCheck(t){/* t: {month (1-12), cumNet, cumPas, extra} from the latest
   const n=+t.month,cn=num(t.cumNet),ex=num(t.extra),mo=num(t.monthNet),rt=num(t.rate)/100;if(!(n>=1&&n<=12)||!(cn>0))return null;
   /* the withheld total, or else the rate printed on the payslip; the rest of the year at this month's pay when given */
   /* a withheld total that does not match the rate typed (or above 45 % of pay) is a typo: the rate wins */
-  let cp=num(t.cumPas),odd=false;if(cp&&(cp>cn*.45||(rt>0&&Math.abs(cp/cn-rt)>.02))){odd=true;cp=0}cp=cp||cn*rt;if(!(cp>=0))return null;
-  const annual=r2((mo>0?cn+mo*(12-n):cn*12/n)+ex),T=taxOf(annual),rateNow=cp/cn,withheld=r2(cp*12/n+ex*rateNow);
+  let cp=num(t.cumPas),odd=false;if(cp&&(cp>cn*.45||(rt>0&&(cp/cn>rt*1.6||cp/cn<rt*.4)))){odd=true;cp=0}cp=cp||cn*rt;if(!(cp>=0))return null;
+  const annual=r2((mo>0?cn+mo*(12-n):cn*12/n)+ex),T=taxOf(annual),rateNow=rt>0?rt:cp/cn;
+  /* already withheld, plus the coming months at today's rate (the rate may have changed during the year) */
+  const withheld=r2(cp+(mo>0?mo*(12-n):cn/n*(12-n))*rateNow+ex*rateNow);
   return {annual,...T,rate:annual?T.tax/annual:0,rateNow,withheld:Math.round(withheld),gap:Math.round(T.tax-withheld),odd}}
 const pct=x=>(Math.round(x*1000)/10).toLocaleString("fr-FR")+" %";
 function taxHtml(){const t=S.settings.tax||{},R=taxCheck(t),yr=t.year||TODAY.slice(0,4);
