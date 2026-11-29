@@ -78,6 +78,15 @@ function fakeSB(store){
  ok(B.allOps().find(o=>o.id==="t4").cat==="Interne"&&B.allOps().find(o=>o.id==="t5").cat==="Interne","moves between own accounts are not spending");
  ok(B.allOps().find(o=>o.id==="t7").cat==="Poche commune","shared pocket spending kept apart");
  ok(B.allOps().find(o=>o.id==="t8").cat==="Salaire","salary recognised");
+ // budget colours: green / yellow / light red / red
+ const L=B.levelOf;
+ ok(L(100,180,200,15,30,true)===0,"green when the month ends under 95 % of the plan");
+ ok(L(100,200,200,15,30,true)===1,"yellow when it ends around the plan");
+ ok(L(120,230,200,15,30,true)===2,"light red when it ends 5 to 20 % over");
+ ok(L(150,300,200,15,30,true)===3,"red when it ends more than 20 % over");
+ ok(L(215,215,200,30,30,false)===2&&L(240,240,200,30,30,false)===3,"already over: light red up to 10 %, red beyond");
+ ok(L(36,36,30,20,30,false)===1,"a gap under 10 euros stays yellow");
+ ok(L(60,900,300,2,30,true)===0&&L(250,900,300,5,30,true)===2,"early in the month one big purchase does not turn everything red");
  ok(!B.allOps().some(o=>o.id==="t11"),"ignored account left out");
  ok(row("Charges copro").reel===450&&row("Charges copro").pocket===450,"bill covered by a pocket is marked as paid by the pocket");
  ok(T.vie.reel===92,"everyday spending = groceries + unknown (92, got "+T.vie.reel+")");

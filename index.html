@@ -18,6 +18,7 @@
   --bg:#f3f5f2;--surface:#fff;--sunk:#eaeee9;--ink:#16202a;--muted:#5a6672;--line:#dde3dd;
   --accent:#0f5e4e;--accent-soft:#dcebe5;--on-accent:#fff;
   --ok:#1f7a4d;--warn:#a86a12;--warn-soft:#f8ecd6;--bad:#b23a2e;--bad-soft:#f7e0dc;--income:#2563a8;
+  --l0:#2f9a5f;--l0-ink:#1f7a4d;--l0-soft:#dcf0e3;--l1:#e0b52a;--l1-ink:#8a6a00;--l1-soft:#fbf1cf;--l2:#e98a7c;--l2-ink:#c0564a;--l2-soft:#fbe6e2;--l3:#c0392b;--l3-ink:#b23a2e;--l3-soft:#f5d5d0;
   --display:"Bricolage Grotesque",ui-sans-serif,system-ui,sans-serif;
   --body:"Public Sans",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
   color-scheme:light;
@@ -25,11 +26,11 @@
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
   --bg:#11161a;--surface:#182026;--sunk:#202a31;--ink:#e8eee9;--muted:#9aa8a2;--line:#2a353c;
   --accent:#5cc3a6;--accent-soft:#17322b;--on-accent:#08201a;
-  --ok:#62c78e;--warn:#e3a54a;--warn-soft:#382b15;--bad:#ef7f72;--bad-soft:#3b211e;--income:#7fb2ea;color-scheme:dark}}
+  --ok:#62c78e;--warn:#e3a54a;--warn-soft:#382b15;--bad:#ef7f72;--bad-soft:#3b211e;--income:#7fb2ea;--l0:#4fbf80;--l0-ink:#62c78e;--l0-soft:#173426;--l1:#e8c447;--l1-ink:#ecc94f;--l1-soft:#3a3214;--l2:#f0a093;--l2-ink:#f3a89c;--l2-soft:#3d2622;--l3:#e5574a;--l3-ink:#ef7f72;--l3-soft:#45201c;color-scheme:dark}}
 :root[data-theme="dark"]{
   --bg:#11161a;--surface:#182026;--sunk:#202a31;--ink:#e8eee9;--muted:#9aa8a2;--line:#2a353c;
   --accent:#5cc3a6;--accent-soft:#17322b;--on-accent:#08201a;
-  --ok:#62c78e;--warn:#e3a54a;--warn-soft:#382b15;--bad:#ef7f72;--bad-soft:#3b211e;--income:#7fb2ea;color-scheme:dark}
+  --ok:#62c78e;--warn:#e3a54a;--warn-soft:#382b15;--bad:#ef7f72;--bad-soft:#3b211e;--income:#7fb2ea;--l0:#4fbf80;--l0-ink:#62c78e;--l0-soft:#173426;--l1:#e8c447;--l1-ink:#ecc94f;--l1-soft:#3a3214;--l2:#f0a093;--l2-ink:#f3a89c;--l2-soft:#3d2622;--l3:#e5574a;--l3-ink:#ef7f72;--l3-soft:#45201c;color-scheme:dark}
 *{box-sizing:border-box}
 html,body{margin:0}
 body{background:var(--bg);color:var(--ink);font-family:var(--body);font-size:15px;line-height:1.5}
@@ -73,6 +74,11 @@ tr.grp td{background:var(--sunk);font-weight:700;font-size:.85rem}
 .bar{height:6px;border-radius:3px;background:var(--sunk);overflow:hidden;margin-top:4px}
 .bar span{display:block;height:100%;background:var(--accent)}
 .bar.over span{background:var(--bad)}.bar.risk span{background:var(--warn)}
+.bar.l0 span{background:var(--l0)}.bar.l1 span{background:var(--l1)}.bar.l2 span{background:var(--l2)}.bar.l3 span{background:var(--l3)}
+.pill.l1{background:var(--l1-soft);color:var(--l1-ink)}.pill.l2{background:var(--l2-soft);color:var(--l2-ink)}.pill.l3{background:var(--l3-soft);color:var(--l3-ink)}
+.n.l1,.lv1{color:var(--l1-ink)}.n.l2,.lv2{color:var(--l2-ink)}.n.l3,.lv3{color:var(--l3-ink)}.lv0{color:var(--l0-ink)}
+.hero.l0{background:var(--l0-ink);color:#fff}.hero.l1{background:var(--l1);color:#2a2000}.hero.l2{background:var(--l2-ink);color:#fff}.hero.l3{background:var(--l3);color:#fff}
+.card.l1{box-shadow:inset 4px 0 0 var(--l1)}.card.l2{box-shadow:inset 4px 0 0 var(--l2)}.card.l3{box-shadow:inset 4px 0 0 var(--l3)}.card.l0{box-shadow:inset 4px 0 0 var(--l0)}
 .pill{display:inline-block;font-size:.72rem;font-weight:600;border-radius:99px;padding:1px 8px;background:var(--sunk);color:var(--muted)}
 .pill.bad{background:var(--bad-soft);color:var(--bad)}.pill.warn{background:var(--warn-soft);color:var(--warn)}.pill.ok{background:var(--accent-soft);color:var(--accent)}
 .list{display:flex;flex-direction:column}
@@ -385,6 +391,21 @@ const lastSync=()=>S.tx.reduce((m,t)=>(t.fetched||t.vdate||t.date||"")>m?(t.fetc
 /* ================= model: budget of a month ================= */
 function budgetOf(ym,name){const b=S.budgets[ym];if(b&&b[name]!=null)return num(b[name]);const c=S.categories.find(c=>c.name===name);return c?num(c.budget):0}
 const PACE=new Set(["pace"]);
+/* how far off the plan you are, in 4 steps (green, yellow, light red, red). It looks at where the month will end at the
+   current pace; before the 8th the pace means little, so it looks at the share already spent (green under 40 %,
+   yellow 40 to 70 %, light red 70 to 100 %, red beyond).
+   green: ends at 95 % of the plan or less · yellow: 95 to 105 % · light red: 105 to 120 %, or already over by 10 % at most
+   red: beyond 120 %, or already more than 10 % over. A gap under 10 € never goes past yellow (a coffee is not a red). */
+const LEVEL_TXT=["dans les clous","juste","un peu au-dessus","au-dessus"];
+function levelOf(reel,proj,budget,day,days,pace){
+  if(budget<=0){const e=Math.max(reel,proj);return e<=2?0:e<10?1:e<50?2:3}
+  if(pace&&day<8&&day<days){const y=reel/budget;return y<.4?0:y<.7?1:y<=1?2:3}
+  const est=Math.max(reel,proj);
+  const x=est/budget,gap=est-budget,over=reel-budget;
+  let l=x<=.95?0:x<=1.05?1:x<=1.2?2:3;
+  if(over>0)l=Math.max(l,over<=budget*.1?2:3);
+  if(gap<10&&over<10)l=Math.min(l,1);
+  return l}
 function monthTrack(ym){
   const ops=allOps().filter(o=>o.d.slice(0,7)===ym&&isSpend(o));
   const isCur=ym===TODAY.slice(0,7),days=daysIn(ym),day=isCur?Math.max(1,+TODAY.slice(8,10)):days;
@@ -394,9 +415,13 @@ function monthTrack(ym){
   const rows=names.map(name=>{const c=S.categories.find(c=>c.name===name)||{group:"vie",pace:false};const budget=budgetOf(ym,name),reel=r2(spent[name]||0);
     const proj=c.pace&&isCur?r2(reel/day*days):reel;
     let statut="ok";if(reel>budget+Math.max(2,budget*.05))statut="over";else if(proj>budget*1.1&&proj-budget>10)statut="risk";
-    return {name,group:c.group||"vie",budget,reel,proj,reste:r2(budget-reel),pocket:r2(byPocket[name]||0),statut,pace:!!c.pace}});
+    const niv=levelOf(reel,proj,budget,day,days,c.pace&&isCur);
+    return {name,group:c.group||"vie",budget,reel,proj,reste:r2(budget-reel),pocket:r2(byPocket[name]||0),statut,niv,pace:!!c.pace}});
   const sum=(g,k)=>r2(rows.filter(r=>r.group===g).reduce((s,r)=>s+r[k],0));
-  return {ym,rows,day,days,isCur,vie:{budget:sum("vie","budget"),reel:sum("vie","reel"),proj:sum("vie","proj")},fixes:{budget:sum("fixes","budget"),reel:sum("fixes","reel")}};
+  const vie={budget:sum("vie","budget"),reel:sum("vie","reel"),proj:sum("vie","proj")};
+  /* the whole month: same scale, the early-month guess spread over the categories that follow a pace */
+  vie.niv=levelOf(vie.reel,vie.proj,vie.budget,day,days,isCur);
+  return {ym,rows,day,days,isCur,vie,fixes:{budget:sum("fixes","budget"),reel:sum("fixes","reel")}};
 }
 /* moving some overspend to categories that still have room (no AI: plain arithmetic) */
 function adjustments(T){
@@ -465,8 +490,9 @@ function renderBanners(){
 }
 const bar=(v,max,cls)=>`<div class="bar ${cls||""}"><span style="width:${max>0?Math.min(100,Math.max(0,v/max*100)):v>0?100:0}%"></span></div>`;
 const pillOf=s=>s==="over"?`<span class="pill bad">dépassé</span>`:s==="risk"?`<span class="pill warn">au rythme actuel, ça dépasse</span>`:"";
+const pillLv=r=>r.niv>0?`<span class="pill l${r.niv}">${r.statut==="over"&&r.niv>=2?"dépassé":r.statut==="risk"&&r.niv>=2?"au rythme actuel, ça dépasse":LEVEL_TXT[r.niv]}</span>`:"";
 function overs(){const T=monthTrack(curMonth());
-  return T.rows.filter(r=>r.statut!=="ok"&&!(r.pocket>0&&Math.abs(r.pocket-r.reel)<.01)&&Math.max(r.reel,r.proj)-r.budget>=10).map(r=>({name:r.name,risk:r.statut==="risk",reel:r.reel,proj:r.proj,budget:r.budget,gap:Math.round((r.statut==="risk"?r.proj:r.reel)-r.budget)})).sort((a,b)=>b.gap-a.gap)}
+  return T.rows.filter(r=>r.statut!=="ok"&&!(r.pocket>0&&Math.abs(r.pocket-r.reel)<.01)&&Math.max(r.reel,r.proj)-r.budget>=10).map(r=>({name:r.name,niv:r.niv,risk:r.statut==="risk",reel:r.reel,proj:r.proj,budget:r.budget,gap:Math.round((r.statut==="risk"?r.proj:r.reel)-r.budget)})).sort((a,b)=>b.gap-a.gap)}
 function checks(){
   const out=[],ym=curMonth(),ops=allOps().filter(o=>o.check&&o.d.slice(0,7)===ym);
   const T=monthTrack(ym);
@@ -483,8 +509,8 @@ function renderToday(){
   const ym=curMonth(),T=monthTrack(ym),left=r2(T.vie.budget-T.vie.reel),rest=Math.max(1,T.days-T.day+(T.isCur?1:0)),tr=treasuryNow(),si=salaryInfo(),ck=checks();
   const projGap=r2(T.vie.proj-T.vie.budget);
   el.innerHTML=`
-  <div class="hero" id="heroLeft">
-    <span class="eyebrow">Vie courante · reste jusqu'au ${esc(dLong(ym+"-"+daysIn(ym)))}</span>
+  <div class="hero l${T.vie.niv}" id="heroLeft">
+    <span class="eyebrow">Vie courante · ${LEVEL_TXT[T.vie.niv]} · reste jusqu'au ${esc(dLong(ym+"-"+daysIn(ym)))}</span>
     <span class="big ${left<0?"neg":""}">${money(left)}</span>
     <p>${money(T.vie.reel)} dépensés sur ${money(T.vie.budget)} prévus${T.isCur&&left>0?`, soit <b>${money(left/rest)} par jour</b> sur ${rest} jour${rest>1?"s":""}`:""}.</p>
     <p>${T.isCur?(projGap>10?`Au rythme actuel, tu finirais le mois à ${money(T.vie.proj)} : ${money(projGap)} de plus que prévu.`:`Au rythme actuel, tu restes dans ton budget.`):""}</p>
@@ -495,7 +521,7 @@ function renderToday(){
     <div class="card" id="cFixes"><span class="eyebrow">Charges fixes du mois</span><span class="v">${money(T.fixes.reel)}</span><span class="hint">sur ${money(T.fixes.budget)} prévus</span></div>
   </div>
   ${savCard()}
-  ${(()=>{const O=overs();return O.length?`<section class="panel" id="overs"><div class="top"><h2>Au-dessus du budget</h2><button class="ghost" data-go="budget">Voir le budget</button></div><div class="list">${O.map(o=>`<div class="row"><div class="l"><div class="t">${esc(o.name)}</div><div class="s">${o.risk?`Au rythme actuel : ${money(o.proj)} pour ${money(o.budget)} prévus`:`${money(o.reel)} dépensés pour ${money(o.budget)} prévus`}</div></div><span class="n bad">+${money(o.gap)}</span></div>`).join("")}</div></section>`:""})()}
+  ${(()=>{const O=overs();return O.length?`<section class="panel" id="overs"><div class="top"><h2>Au-dessus du budget</h2><button class="ghost" data-go="budget">Voir le budget</button></div><div class="list">${O.map(o=>`<div class="row"><div class="l"><div class="t">${esc(o.name)}</div><div class="s">${o.risk?`Au rythme actuel : ${money(o.proj)} pour ${money(o.budget)} prévus`:`${money(o.reel)} dépensés pour ${money(o.budget)} prévus`}</div></div><span class="n l${Math.max(1,o.niv)}">+${money(o.gap)}</span></div>`).join("")}</div></section>`:""})()}
   <section class="panel" id="toCheck"><h2>À faire</h2>${ck.length?`<div class="list">${ck.map((c,i)=>`<div class="row click" data-ck="${i}"><div class="l"><div>${esc(c.t)}</div></div><span class="muted">›</span></div>`).join("")}</div>`:`<p class="hint">Rien à faire.</p>`}</section>
   <section class="panel sec" style="gap:10px" id="cashPanel"><div class="top"><h2>Liquide</h2><button class="primary" id="cashAdd">+ Dépense en liquide</button></div>
     <p class="hint" style="margin:0">${money(cashMonth(ym))} payés en liquide ce mois-ci. Ajoute une dépense ici, ou colle le texte de ta note : les lignes déjà présentes ne sont jamais ajoutées deux fois.</p>
@@ -516,14 +542,14 @@ function renderBudget(){
   const el=$("tab-budget");if(!hasData()){el.innerHTML="";return}
   const ms=[...new Set([...monthsWithOps(),TODAY.slice(0,7)])].sort().reverse();const ym=S.month&&ms.includes(S.month)?S.month:curMonth();
   const T=monthTrack(ym),adj=T.isCur?adjustments(T):[];
-  const rowsOf=g=>T.rows.filter(r=>r.group===g).map(r=>`<div class="brow" data-cat="${esc(r.name)}"><div class="bl"><div class="t">${esc(r.name)} ${pillOf(r.statut)}</div>
+  const rowsOf=g=>T.rows.filter(r=>r.group===g).map(r=>`<div class="brow" data-cat="${esc(r.name)}"><div class="bl"><div class="t">${esc(r.name)} ${pillLv(r)}</div>
     <div class="s">${money(r.reel,true)} dépensés · ${r.reste<0?`<b class="bad">${money(-r.reste)} de trop</b>`:`reste ${money(r.reste)}`}${r.pocket>0?` · ${Math.abs(r.pocket-r.reel)<.01?"payé par une poche":"dont "+money(r.pocket)+" par une poche"}`:""}</div>
-    ${bar(r.reel,r.budget,r.statut==="over"?"over":r.statut==="risk"?"risk":"")}</div>
+    ${bar(r.reel,r.budget,"l"+r.niv)}</div>
     <label class="bi"><span>prévu</span><input class="bud" data-bud="${esc(r.name)}" type="number" step="1" inputmode="decimal" value="${r.budget}" aria-label="Prévu pour ${esc(r.name)}"></label></div>`).join("");
   el.innerHTML=`
   <section class="panel sec" style="gap:10px">
     <div class="top"><h2>Ton budget de ${esc(monthLbl(ym).toLowerCase())}</h2>${monthPicker("bMonth",ym,ms)}</div>
-    <div class="cards"><div class="card"><span class="eyebrow">Vie courante</span><span class="v">${money(T.vie.reel)}</span><span class="hint">sur ${money(T.vie.budget)}${T.isCur?` · au rythme actuel ${money(T.vie.proj)}`:""}</span></div>
+    <div class="cards"><div class="card l${T.vie.niv}"><span class="eyebrow">Vie courante · <span class="lv${T.vie.niv}">${LEVEL_TXT[T.vie.niv]}</span></span><span class="v">${money(T.vie.reel)}</span><span class="hint">sur ${money(T.vie.budget)}${T.isCur?` · au rythme actuel ${money(T.vie.proj)}`:""}</span></div>
       <div class="card"><span class="eyebrow">Charges fixes</span><span class="v">${money(T.fixes.reel)}</span><span class="hint">sur ${money(T.fixes.budget)}</span></div></div>
     <p class="hint" style="margin:0">Touche un montant « prévu » pour le changer pour ce mois. Les catégories au rythme (courses, restos…) sont projetées jusqu'à la fin du mois.</p>
     <div id="budTable"><h3 class="gh">Vie courante</h3>${rowsOf("vie")}<h3 class="gh">Charges fixes</h3>${rowsOf("fixes")}</div>
@@ -1133,7 +1159,7 @@ const dayCheck=()=>{if(iso(new Date())!==TODAY&&!document.querySelector("dialog[
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)dayCheck()});
 load();render();readHashNote();window.addEventListener("hashchange",readHashNote);initAutoFile();cloudInit();
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(()=>{});
-window.__budget={payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
+window.__budget={levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
 })();
 </script>
 </body>
