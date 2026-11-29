@@ -351,11 +351,13 @@ let ruleCache=null;
 function compiledRules(){if(ruleCache)return ruleCache;ruleCache=[];for(const r of S.rules){try{ruleCache.push({re:new RegExp(r.re,"i"),r})}catch(e){}}return ruleCache}
 const selfRe=()=>{const n=(S.settings.selfNames||[]).filter(Boolean).map(x=>norm(x).replace(/[.*+?^${}()|[\]\\]/g,"\\$&"));return n.length?new RegExp(n.join("|")):null};
 /* category of one operation: your correction > what you taught for this merchant > rules > internal moves > unknown */
+/* a merchant name made only of digits or a single letter (an iPhone Shortcut that sent "0") is not a name to learn */
+const goodMerch=m=>!!m&&/[A-Z]{2}/.test(m);
 function classify(t){
   const a=accOf(t)||{},L=norm(t.label+" "+(t.cp||"")),m=merchant(t);
   let cat=null,note="",check=false,src="";
   if(t.cat){cat=t.cat;src="toi"}
-  else if(S.learned[m]){cat=S.learned[m];src="appris"}
+  else if(goodMerch(m)&&S.learned[m]){cat=S.learned[m];src="appris"}
   else if(a.type==="shared"){cat="Poche commune";note="Dépense partagée, payée par la poche commune"}
   else{
     if(S.settings.salaryMatch&&t.amount>500&&new RegExp(S.settings.salaryMatch,"i").test(L)){cat="Salaire";note="Salaire (finance le mois suivant)"}
@@ -613,7 +615,7 @@ function openCash(){ensureCash();$("cAmount").value="";$("cLabel").value="";$("c
 $("cashDlg").addEventListener("close",()=>{if($("cashDlg").returnValue!=="save")return;const a=Math.abs(num($("cAmount").value));if(!a)return;ensureCash();
   const label=$("cLabel").value.trim()||"Liquide",cat=$("cCat").value,g=guessCat(label);
   const t={id:"cash:"+newId(),acc:CASH,bank:"cash",date:$("cDate").value||TODAY,vdate:"",amount:-r2(a),currency:"EUR",label,cp:"",src:"app"};
-  if(cat&&cat!==g)t.cat=cat;if(cat&&cat!==g&&cat!=="Autres")S.learned[merchant(t)]=cat;t.checked=true;
+  if(cat&&cat!==g)t.cat=cat;if(cat&&cat!==g&&cat!=="Autres"&&goodMerch(merchant(t)))S.learned[merchant(t)]=cat;t.checked=true;
   S.tx.push(t);commit();toast("Ajouté : "+money(a,true)+" en liquide")});
 /* reading the cash note: one expense per line, "date amount what" in any order. Rules, no AI. */
 const FR_M=["janv","fevr","mars","avr","mai","juin","juil","aout","sept","oct","nov","dec"];
@@ -771,7 +773,7 @@ function openOp(id){const o=allOps().find(x=>x.id===id);if(!o)return;S.editOp=id
   $("opPocketAmt").value=pc?String(pc.amount).replace(".",","):"";const ext=o.via!=="Salaire";$("opPocket").disabled=$("opPocketAmt").disabled=ext;$("opDlg").showModal()}
 $("opDlg").addEventListener("close",()=>{if($("opDlg").returnValue!=="save"||!S.editOp)return;const t=S.tx.find(t=>t.id===S.editOp);if(!t)return;
   const cat=$("opCat").value,o=allOps().find(x=>x.id===S.editOp);
-  if($("opAlways").checked&&o&&o.merchant){S.learned[o.merchant]=cat;delete t.cat}else t.cat=cat;
+  if($("opAlways").checked&&o&&goodMerch(o.merchant)){S.learned[o.merchant]=cat;delete t.cat}else t.cat=cat;
   t.note=$("opNote").value.trim()||undefined;t.checked=true;
   if(!$("opPocket").disabled){const pa=$("opPocket").value,old=t.pocketCover;
     if(old&&old.from&&(!pa||pa!==old.acc)){const w=S.tx.find(x=>x.id===old.from);if(w&&w.coverFor)w.coverFor=w.coverFor.filter(x=>x!==t.id)}
