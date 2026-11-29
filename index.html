@@ -574,7 +574,7 @@ function renderBudget(){
   const ms=[...new Set([...monthsWithOps(),TODAY.slice(0,7)])].sort().reverse();const ym=S.month&&ms.includes(S.month)?S.month:curMonth();
   const T=monthTrack(ym),adj=T.isCur?adjustments(T):[];
   const rowsOf=g=>T.rows.filter(r=>r.group===g).map(r=>`<div class="brow" data-cat="${esc(r.name)}"><div class="bl"><div class="t">${esc(r.name)} ${pillLv(r)}</div>
-    <div class="s">${money(r.total,true)} dépensés · ${r.reste<0?`<b class="bad">${money(-r.reste)} de trop</b>`:`reste ${money(r.reste)}`}${r.pocket>0?` · ${Math.abs(r.pocket-r.total)<.01?"payé par une poche":"dont "+money(r.pocket)+" par une poche"}`:""}${r.covered>0?` · <span class="lv0">${money(r.covered)} au-delà du prévu, couverts par la poche</span>`:""}</div>
+    <div class="s">${money(r.total,true)} dépensés · ${r.reste<0?`<b class="bad">${money(-r.reste)} de trop</b>`:`reste ${money(r.reste)}`}${r.pocket>0?` · ${Math.abs(r.pocket-r.total)<.01?"payé par une poche":"dont "+money(r.pocket)+" par une poche"}${r.covered>0?` (${money(r2(r.pocket-r.covered))} dans le prévu, ${money(r.covered)} en plus, hors budget)`:""}`:""}</div>
     ${bar(r.reel,r.budget,"l"+r.niv)}</div>
     <label class="bi"><span>prévu</span><input class="bud" data-bud="${esc(r.name)}" type="number" step="1" inputmode="decimal" value="${r.budget}" aria-label="Prévu pour ${esc(r.name)}"></label></div>`).join("");
   el.innerHTML=`
