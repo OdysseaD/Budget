@@ -1071,7 +1071,7 @@ function payReconcile(){const P=S.tx.filter(t=>t.src==="applepay"&&t.pending);if
   const used=new Set(),drop=new Set();const bank=S.tx.filter(t=>t.src!=="applepay"&&t.acc!==CASH&&t.amount<0&&accOf(t)&&!BASE_HORS.includes(classify(t).cat));
   for(const p of P){const lo=iso(new Date(parse(p.date).getTime()-2*864e5)),hi=iso(new Date(parse(p.date).getTime()+8*864e5)),pa=accOf(p);
     const m=bank.find(b=>!used.has(b.id)&&Math.abs(b.amount-p.amount)<0.005&&(b.date||b.vdate)>=lo&&(b.date||b.vdate)<=hi&&(!pa||!accOf(b)||accOf(b).bank===pa.bank));
-    if(m){used.add(m.id);drop.add(p.id);if(p.cat&&!m.cat)m.cat=p.cat;
+    if(m){used.add(m.id);drop.add(p.id);const pc=classify(p);if(!m.cat&&(pc.src==="toi"||pc.src==="appris")&&pc.cat!==classify(m).cat)m.cat=pc.cat;
       if(p.note&&!m.note)m.note=p.note;if(p.checked)m.checked=true;
       if(p.pocketCover&&!m.pocketCover){m.pocketCover=p.pocketCover;const w=S.tx.find(t=>t.id===p.pocketCover.from);if(w&&w.coverFor)w.coverFor=w.coverFor.map(x=>x===p.id?m.id:x)}}}
   if(drop.size)S.tx=S.tx.filter(t=>!drop.has(t.id));return drop.size}
