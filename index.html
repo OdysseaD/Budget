@@ -412,22 +412,26 @@ function monthTrack(ym){
   const spent={},byPocket={};for(const o of ops){spent[o.cat]=(spent[o.cat]||0)-o.amount;if(o.via!=="Salaire")byPocket[o.cat]=(byPocket[o.cat]||0)-o.amount}
   const names=[...S.categories.filter(c=>c.group==="fixes"||c.group==="vie").map(c=>c.name)];
   for(const k of Object.keys(spent))if(!names.includes(k)&&catGroup(k)!=="poches"&&catGroup(k)!=="epargne")names.push(k);
-  const rows=names.map(name=>{const c=S.categories.find(c=>c.name===name)||{group:"vie",pace:false};const budget=budgetOf(ym,name),reel=r2(spent[name]||0);
-    const proj=c.pace&&isCur?r2(reel/day*days):reel;
+  /* a pocket is money set aside in earlier months for this kind of expense (Casa for the house, Shopping…).
+     What it pays first fills the category's plan; whatever it pays beyond the plan is covered by the pocket and does not
+     count as overspending of this month's salary. The full amount stays visible ("total"). */
+  const rows=names.map(name=>{const c=S.categories.find(c=>c.name===name)||{group:"vie",pace:false};const budget=budgetOf(ym,name),total=r2(spent[name]||0),pk=r2(byPocket[name]||0);
+    const covered=r2(Math.min(Math.max(0,total-budget),pk)),reel=r2(total-covered);
+    const proj=c.pace&&isCur?r2(Math.max(reel,(total-pk)/day*days+Math.min(pk,budget))):reel;
     let statut="ok";if(reel>budget+Math.max(2,budget*.05))statut="over";else if(proj>budget*1.1&&proj-budget>10)statut="risk";
     const niv=levelOf(reel,proj,budget,day,days,c.pace&&isCur);
-    return {name,group:c.group||"vie",budget,reel,proj,reste:r2(budget-reel),pocket:r2(byPocket[name]||0),statut,niv,pace:!!c.pace}});
+    return {name,group:c.group||"vie",budget,reel,total,covered,proj,reste:r2(budget-reel),pocket:pk,statut,niv,pace:!!c.pace}});
   const sum=(g,k)=>r2(rows.filter(r=>r.group===g).reduce((s,r)=>s+r[k],0));
-  const vie={budget:sum("vie","budget"),reel:sum("vie","reel"),proj:sum("vie","proj")};
+  const vie={budget:sum("vie","budget"),reel:sum("vie","reel"),proj:sum("vie","proj"),covered:sum("vie","covered")};
   /* the whole month: same scale, the early-month guess spread over the categories that follow a pace */
   vie.niv=levelOf(vie.reel,vie.proj,vie.budget,day,days,isCur);
-  return {ym,rows,day,days,isCur,vie,fixes:{budget:sum("fixes","budget"),reel:sum("fixes","reel")}};
+  return {ym,rows,day,days,isCur,vie,fixes:{budget:sum("fixes","budget"),reel:sum("fixes","reel"),covered:sum("fixes","covered")}};
 }
 /* moving some overspend to categories that still have room (no AI: plain arithmetic) */
 function adjustments(T){
   const room=T.rows.filter(r=>r.group==="vie"&&r.statut==="ok"&&r.budget-r.proj>5).map(r=>({name:r.name,left:Math.round(r.budget-r.proj)})).sort((a,b)=>b.left-a.left);
   return T.rows.filter(r=>r.statut!=="ok"&&Math.max(r.reel,r.proj)-r.budget>=10).map(r=>{const need=Math.round(Math.max(r.reel,r.proj)-r.budget);
-    if(r.pocket>0&&Math.abs(r.pocket-r.reel)<.01)return {r,need,txt:"Payé par une poche : rien à prendre sur ton salaire. Vérifie juste que la poche suit."};
+    if(r.pocket>0&&Math.abs(r.pocket-r.total)<.01)return {r,need,txt:"Payé par une poche : rien à prendre sur ton salaire. Vérifie juste que la poche suit."};
     let left=need;const took=[];for(const m of room){if(left<=0||m.left<=0)continue;const x=Math.min(left,m.left);took.push(x+" € de "+m.name);m.left-=x;left-=x}
     let txt=took.length?"Prendre "+took.join(" et ")+", où il reste de la marge.":"Aucune autre catégorie n'a assez de marge.";
     if(left>0)txt+=" Il manque encore "+left+" €.";
@@ -492,7 +496,7 @@ const bar=(v,max,cls)=>`<div class="bar ${cls||""}"><span style="width:${max>0?M
 const pillOf=s=>s==="over"?`<span class="pill bad">dépassé</span>`:s==="risk"?`<span class="pill warn">au rythme actuel, ça dépasse</span>`:"";
 const pillLv=r=>r.niv>0?`<span class="pill l${r.niv}">${r.statut==="over"&&r.niv>=2?"dépassé":r.statut==="risk"&&r.niv>=2?"au rythme actuel, ça dépasse":LEVEL_TXT[r.niv]}</span>`:"";
 function overs(){const T=monthTrack(curMonth());
-  return T.rows.filter(r=>r.statut!=="ok"&&!(r.pocket>0&&Math.abs(r.pocket-r.reel)<.01)&&Math.max(r.reel,r.proj)-r.budget>=10).map(r=>({name:r.name,niv:r.niv,risk:r.statut==="risk",reel:r.reel,proj:r.proj,budget:r.budget,gap:Math.round((r.statut==="risk"?r.proj:r.reel)-r.budget)})).sort((a,b)=>b.gap-a.gap)}
+  return T.rows.filter(r=>r.statut!=="ok"&&!(r.pocket>0&&Math.abs(r.pocket-r.total)<.01)&&Math.max(r.reel,r.proj)-r.budget>=10).map(r=>({name:r.name,niv:r.niv,risk:r.statut==="risk",reel:r.reel,proj:r.proj,budget:r.budget,gap:Math.round((r.statut==="risk"?r.proj:r.reel)-r.budget)})).sort((a,b)=>b.gap-a.gap)}
 function checks(){
   const out=[],ym=curMonth(),ops=allOps().filter(o=>o.check&&o.d.slice(0,7)===ym);
   const T=monthTrack(ym);
@@ -512,7 +516,7 @@ function renderToday(){
   <div class="hero l${T.vie.niv}" id="heroLeft">
     <span class="eyebrow">Vie courante · ${LEVEL_TXT[T.vie.niv]} · reste jusqu'au ${esc(dLong(ym+"-"+daysIn(ym)))}</span>
     <span class="big ${left<0?"neg":""}">${money(left)}</span>
-    <p>${money(T.vie.reel)} dépensés sur ${money(T.vie.budget)} prévus${T.isCur&&left>0?`, soit <b>${money(left/rest)} par jour</b> sur ${rest} jour${rest>1?"s":""}`:""}.</p>
+    <p>${money(T.vie.reel)} dépensés sur ${money(T.vie.budget)} prévus${T.isCur&&left>0?`, soit <b>${money(left/rest)} par jour</b> sur ${rest} jour${rest>1?"s":""}`:""}.${T.vie.covered>0?` En plus, ${money(T.vie.covered)} payés par tes poches (de l'argent mis de côté exprès, donc hors budget du mois).`:""}</p>
     <p>${T.isCur?(projGap>10?`Au rythme actuel, tu finirais le mois à ${money(T.vie.proj)} : ${money(projGap)} de plus que prévu.`:`Au rythme actuel, tu restes dans ton budget.`):""}</p>
   </div>
   <div class="cards">
@@ -543,7 +547,7 @@ function renderBudget(){
   const ms=[...new Set([...monthsWithOps(),TODAY.slice(0,7)])].sort().reverse();const ym=S.month&&ms.includes(S.month)?S.month:curMonth();
   const T=monthTrack(ym),adj=T.isCur?adjustments(T):[];
   const rowsOf=g=>T.rows.filter(r=>r.group===g).map(r=>`<div class="brow" data-cat="${esc(r.name)}"><div class="bl"><div class="t">${esc(r.name)} ${pillLv(r)}</div>
-    <div class="s">${money(r.reel,true)} dépensés · ${r.reste<0?`<b class="bad">${money(-r.reste)} de trop</b>`:`reste ${money(r.reste)}`}${r.pocket>0?` · ${Math.abs(r.pocket-r.reel)<.01?"payé par une poche":"dont "+money(r.pocket)+" par une poche"}`:""}</div>
+    <div class="s">${money(r.total,true)} dépensés · ${r.reste<0?`<b class="bad">${money(-r.reste)} de trop</b>`:`reste ${money(r.reste)}`}${r.pocket>0?` · ${Math.abs(r.pocket-r.total)<.01?"payé par une poche":"dont "+money(r.pocket)+" par une poche"}`:""}${r.covered>0?` · <span class="lv0">${money(r.covered)} au-delà du prévu, couverts par la poche</span>`:""}</div>
     ${bar(r.reel,r.budget,"l"+r.niv)}</div>
     <label class="bi"><span>prévu</span><input class="bud" data-bud="${esc(r.name)}" type="number" step="1" inputmode="decimal" value="${r.budget}" aria-label="Prévu pour ${esc(r.name)}"></label></div>`).join("");
   el.innerHTML=`
@@ -727,7 +731,7 @@ function renderOps(){
     <div class="top"><h2>Opérations</h2>${monthPicker("oMonth",ym,ms)}</div>
     <div class="toolbar" role="group" aria-label="Filtre">${[["all","Dépenses et rentrées"],["check","À vérifier"],["every","Tout, virements internes compris"]].map(([k,l])=>`<button class="${f===k?"primary":"ghost"}" data-f="${k}">${l}</button>`).join("")}</div>
     <p class="hint" style="margin:0">${ops.length} opération${ops.length>1?"s":""} · ${money(total)} de dépenses. Touche une opération pour changer sa catégorie.</p>
-    <div class="list" id="opsList">${ops.slice(0,600).map(o=>`<div class="row click" data-op="${esc(o.id)}"><div class="l"><div class="t">${esc(cleanLabel(o))}</div><div class="s">${esc(dShort(o.d))} · ${esc(o.cat)}${o.via!=="Salaire"?" · "+esc(o.via):""}${o.check?` · <span class="warnc">à vérifier</span>`:""}${o.note?`<br>${esc(o.note)}`:""}</div></div><span class="n ${o.amount>0?"ok":""}">${o.amount>0?"+":""}${money(o.amount,true)}</span></div>`).join("")||`<p class="hint">Rien ici.</p>`}</div>
+    <div class="list" id="opsList">${ops.slice(0,600).map(o=>`<div class="row click" data-op="${esc(o.id)}"><div class="l"><div class="t">${esc(cleanLabel(o))}</div><div class="s">${esc(dShort(o.d))} · ${esc(o.cat)}${o.via!=="Salaire"?" · "+esc(o.via):""}${o.pending?` · <span class="warnc">Apple Pay, en attente de la banque</span>`:""}${o.check?` · <span class="warnc">à vérifier</span>`:""}${o.note?`<br>${esc(o.note)}`:""}</div></div><span class="n ${o.amount>0?"ok":""}">${o.amount>0?"+":""}${money(o.amount,true)}</span></div>`).join("")||`<p class="hint">Rien ici.</p>`}</div>
   </section>`;
   $("oMonth").onchange=e=>{S.month=e.target.value;render()};
   el.querySelectorAll("[data-f]").forEach(x=>x.onclick=()=>{S.opsFilter=x.dataset.f;render()});
@@ -784,7 +788,7 @@ function monthSeries(){
   const hm=new Set(S.history.map(h=>h.mois)),cur=TODAY.slice(0,7),byCat={},grp={};
   for(const h of S.history){if(h.groupe!=="vie"&&h.groupe!=="fixes")continue;(byCat[h.categorie]||(byCat[h.categorie]={}))[h.mois]=num(h.reel);grp[h.categorie]=h.groupe}
   const om=monthsWithOps().filter(m=>!hm.has(m)&&m<=cur);
-  for(const m of om){for(const r of monthTrack(m).rows){if(!r.reel&&!(m===cur&&r.proj))continue;(byCat[r.name]||(byCat[r.name]={}))[m]=m===cur&&r.pace?r.proj:r.reel;grp[r.name]=r.group;if(m===cur&&r.pace)(byCat[r.name]._proj=true)}}
+  for(const m of om){for(const r of monthTrack(m).rows){if(!r.total&&!(m===cur&&r.proj))continue;(byCat[r.name]||(byCat[r.name]={}))[m]=m===cur&&r.pace?r.proj:r.total;grp[r.name]=r.group;if(m===cur&&r.pace)(byCat[r.name]._proj=true)}}
   const months=[...new Set([...hm,...om])].sort();const full=months.filter(m=>m<cur);
   return {months,full,cur,byCat,grp}}
 const avgOf=(o,ms)=>ms.length?r2(ms.reduce((s,m)=>s+(o[m]||0),0)/ms.length):0;
@@ -1022,13 +1026,16 @@ async function inboxCheck(force){
    The expense counts at once; when the bank's own line arrives (same amount, same card, a few days later) it replaces it. */
 function payAcc(card){const c=norm(card),A=Object.entries(S.accounts).filter(([k,a])=>!a.ignore);
   const f=(bank,type)=>(A.find(([k,a])=>a.bank===bank&&a.type===type)||[])[0];
-  return (/REVOLUT/.test(c)&&f("revolut","main"))||(/\bSG\b|SOCIETE|GENERALE/.test(c)&&(f("sg","card")||f("sg","main")))||f("revolut","main")||"applepay"}
+  /* a card tied to a pocket carries its name in Wallet (e.g. "Casa"): the payment goes to that pocket */
+  const pk=A.find(([k,a])=>(a.type==="pocket"||a.type==="shared")&&norm(a.name).replace(/^POCHE /,"").split(" ").filter(w=>w.length>3).some(w=>new RegExp("\\b"+w+"\\b").test(c)));
+  if(pk)return pk[0];
+  return (/REVOLUT/.test(c)&&f("revolut","main"))||(/\bSG\b|SOCIETE|GENERALE|\bCB\b/.test(c)&&(f("sg","card")||f("sg","main")))||f("revolut","main")||"applepay"}
 function payTx(row){const p=row.payload||{},raw=String(p.amount||"");const a=num(raw.replace(/[^\d,.\-]/g,""));if(!(a>0))return null;
   const at=new Date(p.at||row.created_at||Date.now()),usd=/\$|USD/i.test(raw);
   return {id:"pay:"+row.id,acc:payAcc(p.card),bank:"applepay",date:iso(at),vdate:"",amount:-r2(usd?a*(+S.settings.usdRate||0.86):a),currency:"EUR",
     label:String(p.merchant||"Apple Pay").trim(),cp:"",src:"applepay",pending:true}}
 function payReconcile(){const P=S.tx.filter(t=>t.src==="applepay"&&t.pending);if(!P.length)return 0;
-  const used=new Set(),drop=new Set();const bank=S.tx.filter(t=>t.src!=="applepay"&&t.acc!==CASH&&t.amount<0);
+  const used=new Set(),drop=new Set();const bank=S.tx.filter(t=>t.src!=="applepay"&&t.acc!==CASH&&t.amount<0&&accOf(t)&&!BASE_HORS.includes(classify(t).cat));
   for(const p of P){const lo=iso(new Date(parse(p.date).getTime()-2*864e5)),hi=iso(new Date(parse(p.date).getTime()+8*864e5)),pa=accOf(p);
     const m=bank.find(b=>!used.has(b.id)&&Math.abs(b.amount-p.amount)<0.005&&(b.date||b.vdate)>=lo&&(b.date||b.vdate)<=hi&&(!pa||!accOf(b)||accOf(b).bank===pa.bank));
     if(m){used.add(m.id);drop.add(p.id);if(p.cat&&!m.cat)m.cat=p.cat}}
