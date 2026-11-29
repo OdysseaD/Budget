@@ -1070,6 +1070,7 @@ function payReconcile(){const P=S.tx.filter(t=>t.src==="applepay"&&t.pending);if
   for(const p of P){const lo=iso(new Date(parse(p.date).getTime()-2*864e5)),hi=iso(new Date(parse(p.date).getTime()+8*864e5)),pa=accOf(p);
     const m=bank.find(b=>!used.has(b.id)&&Math.abs(b.amount-p.amount)<0.005&&(b.date||b.vdate)>=lo&&(b.date||b.vdate)<=hi&&(!pa||!accOf(b)||accOf(b).bank===pa.bank));
     if(m){used.add(m.id);drop.add(p.id);if(p.cat&&!m.cat)m.cat=p.cat;
+      if(p.note&&!m.note)m.note=p.note;if(p.checked)m.checked=true;
       if(p.pocketCover&&!m.pocketCover){m.pocketCover=p.pocketCover;const w=S.tx.find(t=>t.id===p.pocketCover.from);if(w&&w.coverFor)w.coverFor=w.coverFor.map(x=>x===p.id?m.id:x)}}}
   if(drop.size)S.tx=S.tx.filter(t=>!drop.has(t.id));return drop.size}
 async function sha256hex(t){const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(t));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("")}
@@ -1198,6 +1199,13 @@ const dayCheck=()=>{if(iso(new Date())!==TODAY&&!document.querySelector("dialog[
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)dayCheck()});
 load();render();readHashNote();window.addEventListener("hashchange",readHashNote);initAutoFile();cloudInit();
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(()=>{});
+/* an app left open for hours keeps running its old code, and old code can undo what a newer version knows how to keep
+   (e.g. a pocket marked on an Apple Pay line). So every 10 minutes and when you come back to it, the app checks whether a
+   newer version is online and, if so, reloads itself (only when no window is open, so nothing you are typing is lost). */
+(()=>{if(location.protocol!=="https:")return;let mine=null;const get=()=>fetch("./index.html?check="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.text():null).catch(()=>null);
+  get().then(t=>{mine=t});
+  const check=async()=>{if(!mine||document.querySelector("dialog[open]"))return;const t=await get();if(t&&t!==mine){mine=null;location.reload()}};
+  setInterval(check,600000);document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")check()})})();
 window.__budget={invalidate,pocketOuts,coverCands,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
 })();
 </script>
