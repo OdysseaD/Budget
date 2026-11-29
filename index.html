@@ -174,6 +174,8 @@ details summary{cursor:pointer;font-weight:600}
   <div class="hint" id="opInfo" style="margin:0"></div>
   <div class="field"><label for="opCat">Catégorie</label><select id="opCat"></select></div>
   <label class="toolbar" style="font-size:.9rem"><input type="checkbox" id="opAlways"> Toujours pour ce commerçant (<span id="opMerch"></span>)</label>
+  <div class="two"><div class="field"><label for="opPocket">Payé par une poche</label><select id="opPocket"></select></div>
+    <div class="field"><label for="opPocketAmt">Montant couvert (€)</label><input id="opPocketAmt" type="text" inputmode="decimal" autocomplete="off" placeholder="tout"></div></div>
   <div class="field"><label for="opNote">Note</label><input id="opNote" placeholder="facultatif"></div>
   <div class="toolbar"><button class="primary" id="opSave" value="save">Enregistrer</button><button class="ghost" value="cancel">Annuler</button></div>
 </form></dialog>
@@ -388,6 +390,26 @@ const monthsWithOps=()=>[...new Set(allOps().map(o=>o.d.slice(0,7)))].sort().rev
 const curMonth=()=>{const ms=monthsWithOps();return ms.includes(TODAY.slice(0,7))?TODAY.slice(0,7):(ms[0]||TODAY.slice(0,7))};
 const lastSync=()=>S.tx.reduce((m,t)=>(t.fetched||t.vdate||t.date||"")>m?(t.fetched||t.vdate||t.date):m,"");
 
+/* ================= pocket withdrawals =================
+   You move money out of a pocket (Casa…) to the main account, then pay from there: the bank cannot tell what the pocket paid.
+   Each such move waits on Aujourd'hui until you say which purchase(s) it paid; the app suggests the purchases of the next days.
+   Pockets that already pay a category on their own (Co-pro for the building charges) are left out.
+   Nothing is guessed: until you link it, the purchase counts on your salary as usual. */
+const POCKET_FROM="2026-11-01";
+const coverUsed=w=>r2((w.coverFor||[]).reduce((s,id)=>{const t=S.tx.find(x=>x.id===id);return s+(t&&t.pocketCover?num(t.pocketCover.amount):0)},0));
+function pocketOuts(){return S.tx.filter(t=>{const a=accOf(t),d=t.date||t.vdate||"";if(!a||a.ignore||a.type!=="pocket"||!(t.amount<0)||t.coverDone||S.categories.some(c=>c.paidBy&&c.paidBy===a.name)||d<POCKET_FROM||diffDays(d,TODAY)>62)return false;
+  return classify(t).cat==="Interne"&&coverUsed(t)< -t.amount-0.01}).sort((a,b)=>(a.date||a.vdate)<(b.date||b.vdate)?1:-1)}
+function coverCands(w){const d=w.date||w.vdate,lo=addDays(d,-1),hi=addDays(d,4);
+  return allOps().filter(o=>o.amount<0&&o.acc!==CASH&&isSpend(o)&&o.via==="Salaire"&&!o.pocketCover&&o.d>=lo&&o.d<=hi).sort((a,b)=>Math.abs(diffDays(d,a.d))-Math.abs(diffDays(d,b.d))||a.amount-b.amount).slice(0,4)}
+function linkCover(wid,sid){const w=S.tx.find(t=>t.id===wid),x=S.tx.find(t=>t.id===sid);if(!w||!x)return;
+  const left=r2(-w.amount-coverUsed(w));if(left<=0)return;
+  x.pocketCover={acc:w.acc,amount:r2(Math.min(left,-x.amount)),from:w.id};(w.coverFor||(w.coverFor=[])).push(x.id);
+  commit();toast(money(x.pocketCover.amount)+" couverts par "+((accOf(w)||{}).name||"la poche"))}
+function pocketPanel(){const W=pocketOuts();if(!W.length)return "";
+  return `<section class="panel" id="pocketOuts"><h2>Sorties de poches : pour quoi ?</h2><p class="hint">Tu as sorti de l'argent d'une poche vers ton compte. Touche l'achat qu'il a payé : cette part ne comptera pas sur ton budget du mois.</p><div class="list">${W.map(w=>{const left=r2(-w.amount-coverUsed(w)),C=coverCands(w);
+    return `<div class="row" style="flex-direction:column;align-items:stretch;gap:6px"><div><b>${money(left)}</b> sortis de ${esc((accOf(w)||{}).name||"ta poche")} le ${esc(dShort(w.date||w.vdate))}${left< -w.amount-0.01?` (reste de ${money(-w.amount)})`:""}</div>
+    <div class="toolbar">${C.map(o=>`<button data-lk="${esc(w.id)}|${esc(o.id)}">${esc(cleanLabel(o))} · ${money(-o.amount)} · ${esc(dShort(o.d))}</button>`).join("")}<button class="ghost" data-pn="${esc(w.id)}">Pas pour un achat</button></div></div>`}).join("")}</div></section>`}
+
 /* ================= model: budget of a month ================= */
 function budgetOf(ym,name){const b=S.budgets[ym];if(b&&b[name]!=null)return num(b[name]);const c=S.categories.find(c=>c.name===name);return c?num(c.budget):0}
 const PACE=new Set(["pace"]);
@@ -409,7 +431,7 @@ function levelOf(reel,proj,budget,day,days,pace){
 function monthTrack(ym){
   const ops=allOps().filter(o=>o.d.slice(0,7)===ym&&isSpend(o));
   const isCur=ym===TODAY.slice(0,7),days=daysIn(ym),day=isCur?Math.max(1,+TODAY.slice(8,10)):days;
-  const spent={},byPocket={};for(const o of ops){spent[o.cat]=(spent[o.cat]||0)-o.amount;if(o.via!=="Salaire")byPocket[o.cat]=(byPocket[o.cat]||0)-o.amount}
+  const spent={},byPocket={};for(const o of ops){spent[o.cat]=(spent[o.cat]||0)-o.amount;if(o.via!=="Salaire")byPocket[o.cat]=(byPocket[o.cat]||0)-o.amount;else if(o.pocketCover)byPocket[o.cat]=(byPocket[o.cat]||0)+Math.min(num(o.pocketCover.amount),-o.amount)}
   const names=[...S.categories.filter(c=>c.group==="fixes"||c.group==="vie").map(c=>c.name)];
   for(const k of Object.keys(spent))if(!names.includes(k)&&catGroup(k)!=="poches"&&catGroup(k)!=="epargne")names.push(k);
   /* a pocket is money set aside in earlier months for this kind of expense (Casa for the house, Shopping…).
@@ -526,6 +548,7 @@ function renderToday(){
   </div>
   ${savCard()}
   ${(()=>{const O=overs();return O.length?`<section class="panel" id="overs"><div class="top"><h2>Au-dessus du budget</h2><button class="ghost" data-go="budget">Voir le budget</button></div><div class="list">${O.map(o=>`<div class="row"><div class="l"><div class="t">${esc(o.name)}</div><div class="s">${o.risk?`Au rythme actuel : ${money(o.proj)} pour ${money(o.budget)} prévus`:`${money(o.reel)} dépensés pour ${money(o.budget)} prévus`}</div></div><span class="n l${Math.max(1,o.niv)}">+${money(o.gap)}</span></div>`).join("")}</div></section>`:""})()}
+  ${pocketPanel()}
   <section class="panel" id="toCheck"><h2>À faire</h2>${ck.length?`<div class="list">${ck.map((c,i)=>`<div class="row click" data-ck="${i}"><div class="l"><div>${esc(c.t)}</div></div><span class="muted">›</span></div>`).join("")}</div>`:`<p class="hint">Rien à faire.</p>`}</section>
   <section class="panel sec" style="gap:10px" id="cashPanel"><div class="top"><h2>Liquide</h2><button class="primary" id="cashAdd">+ Dépense en liquide</button></div>
     <p class="hint" style="margin:0">${money(cashMonth(ym))} payés en liquide ce mois-ci. Ajoute une dépense ici, ou colle le texte de ta note : les lignes déjà présentes ne sont jamais ajoutées deux fois.</p>
@@ -537,6 +560,8 @@ function renderToday(){
   const sc=$("cSav");if(sc)sc.onclick=()=>setTab("history");
   el.querySelectorAll("[data-go]").forEach(x=>{if(x.id!=="cSav")x.onclick=()=>setTab(x.dataset.go)});
   const sn=$("syncNow");if(sn){sn.onclick=()=>requestSync(false);loadSyncStatus()}
+  el.querySelectorAll("[data-lk]").forEach(x=>x.onclick=()=>{const [w,o]=x.dataset.lk.split("|");linkCover(w,o)});
+  el.querySelectorAll("[data-pn]").forEach(x=>x.onclick=()=>{const w=S.tx.find(t=>t.id===x.dataset.pn);if(w){w.coverDone=true;commit()}});
   $("cashAdd").onclick=openCash;$("noteRead").onclick=()=>planNote($("noteText").value);renderNotePlan();
 }
 function savCard(){const sv=[...S.savings].sort((a,b)=>a.date<b.date?-1:1);if(!sv.length)return "";const tot=x=>r2(num(x.assurance_vie)+num(x.livret_a)+num(x.ldd)+num(x.poches_epargne)),l=sv[sv.length-1],p=sv.length>1?sv[sv.length-2]:null;
@@ -731,7 +756,7 @@ function renderOps(){
     <div class="top"><h2>Opérations</h2>${monthPicker("oMonth",ym,ms)}</div>
     <div class="toolbar" role="group" aria-label="Filtre">${[["all","Dépenses et rentrées"],["check","À vérifier"],["every","Tout, virements internes compris"]].map(([k,l])=>`<button class="${f===k?"primary":"ghost"}" data-f="${k}">${l}</button>`).join("")}</div>
     <p class="hint" style="margin:0">${ops.length} opération${ops.length>1?"s":""} · ${money(total)} de dépenses. Touche une opération pour changer sa catégorie.</p>
-    <div class="list" id="opsList">${ops.slice(0,600).map(o=>`<div class="row click" data-op="${esc(o.id)}"><div class="l"><div class="t">${esc(cleanLabel(o))}</div><div class="s">${esc(dShort(o.d))} · ${esc(o.cat)}${o.via!=="Salaire"?" · "+esc(o.via):""}${o.pending?` · <span class="warnc">Apple Pay, en attente de la banque</span>`:""}${o.check?` · <span class="warnc">à vérifier</span>`:""}${o.note?`<br>${esc(o.note)}`:""}</div></div><span class="n ${o.amount>0?"ok":""}">${o.amount>0?"+":""}${money(o.amount,true)}</span></div>`).join("")||`<p class="hint">Rien ici.</p>`}</div>
+    <div class="list" id="opsList">${ops.slice(0,600).map(o=>`<div class="row click" data-op="${esc(o.id)}"><div class="l"><div class="t">${esc(cleanLabel(o))}</div><div class="s">${esc(dShort(o.d))} · ${esc(o.cat)}${o.via!=="Salaire"?" · "+esc(o.via):""}${o.pending?` · <span class="warnc">Apple Pay, en attente de la banque</span>`:""}${o.pocketCover?` · ${money(num(o.pocketCover.amount))} par ${esc((S.accounts[o.pocketCover.acc]||{}).name||"une poche")}`:""}${o.check?` · <span class="warnc">à vérifier</span>`:""}${o.note?`<br>${esc(o.note)}`:""}</div></div><span class="n ${o.amount>0?"ok":""}">${o.amount>0?"+":""}${money(o.amount,true)}</span></div>`).join("")||`<p class="hint">Rien ici.</p>`}</div>
   </section>`;
   $("oMonth").onchange=e=>{S.month=e.target.value;render()};
   el.querySelectorAll("[data-f]").forEach(x=>x.onclick=()=>{S.opsFilter=x.dataset.f;render()});
@@ -741,11 +766,17 @@ function catOptions(sel){const names=[...new Set([...S.categories.map(c=>c.name)
   return GROUPS.map(([g,l])=>{const list=names.filter(n=>catGroup(n)===g);return list.length?`<optgroup label="${esc(l)}">${list.map(n=>`<option${n===sel?" selected":""}>${esc(n)}</option>`).join("")}</optgroup>`:""}).join("")}
 function openOp(id){const o=allOps().find(x=>x.id===id);if(!o)return;S.editOp=id;
   $("opTitle").textContent=cleanLabel(o);$("opInfo").textContent=dLong(o.d)+" · "+money(o.amount,true)+" · "+((accOf(o)||{}).name||"")+(o.note?" · "+o.note:"");
-  $("opCat").innerHTML=catOptions(o.cat);$("opMerch").textContent=o.merchant||"?";$("opAlways").checked=!o.check;$("opNote").value=(S.tx.find(t=>t.id===id)||{}).note||"";$("opDlg").showModal()}
+  $("opCat").innerHTML=catOptions(o.cat);$("opMerch").textContent=o.merchant||"?";$("opAlways").checked=!o.check;const tt=S.tx.find(t=>t.id===id)||{},pc=tt.pocketCover;$("opNote").value=tt.note||"";
+  $("opPocket").innerHTML=`<option value="">Non, mon salaire</option>`+Object.entries(S.accounts).filter(([k,a])=>a.type==="pocket"&&!a.ignore).map(([k,a])=>`<option value="${esc(k)}"${pc&&pc.acc===k?" selected":""}>${esc(a.name)}</option>`).join("");
+  $("opPocketAmt").value=pc?String(pc.amount).replace(".",","):"";const ext=o.via!=="Salaire";$("opPocket").disabled=$("opPocketAmt").disabled=ext;$("opDlg").showModal()}
 $("opDlg").addEventListener("close",()=>{if($("opDlg").returnValue!=="save"||!S.editOp)return;const t=S.tx.find(t=>t.id===S.editOp);if(!t)return;
   const cat=$("opCat").value,o=allOps().find(x=>x.id===S.editOp);
   if($("opAlways").checked&&o&&o.merchant){S.learned[o.merchant]=cat;delete t.cat}else t.cat=cat;
-  t.note=$("opNote").value.trim()||undefined;t.checked=true;S.editOp=null;commit();toast($("opAlways").checked?"Retenu pour ce commerçant":"Enregistré")});
+  t.note=$("opNote").value.trim()||undefined;t.checked=true;
+  if(!$("opPocket").disabled){const pa=$("opPocket").value,old=t.pocketCover;
+    if(old&&old.from&&(!pa||pa!==old.acc)){const w=S.tx.find(x=>x.id===old.from);if(w&&w.coverFor)w.coverFor=w.coverFor.filter(x=>x!==t.id)}
+    if(pa){const v=num($("opPocketAmt").value);t.pocketCover={acc:pa,amount:r2(v>0?Math.min(v,-t.amount):-t.amount),...(old&&old.acc===pa&&old.from?{from:old.from}:{})}}else delete t.pocketCover}
+  S.editOp=null;commit();toast($("opAlways").checked?"Retenu pour ce commerçant":"Enregistré")});
 function renderProjects(){
   const el=$("tab-projects");
   const P=S.projects.map(p=>({p,pl:projectPlan(p)})).sort((a,b)=>(a.pl.date||"9")<(b.pl.date||"9")?-1:1);
@@ -1038,7 +1069,8 @@ function payReconcile(){const P=S.tx.filter(t=>t.src==="applepay"&&t.pending);if
   const used=new Set(),drop=new Set();const bank=S.tx.filter(t=>t.src!=="applepay"&&t.acc!==CASH&&t.amount<0&&accOf(t)&&!BASE_HORS.includes(classify(t).cat));
   for(const p of P){const lo=iso(new Date(parse(p.date).getTime()-2*864e5)),hi=iso(new Date(parse(p.date).getTime()+8*864e5)),pa=accOf(p);
     const m=bank.find(b=>!used.has(b.id)&&Math.abs(b.amount-p.amount)<0.005&&(b.date||b.vdate)>=lo&&(b.date||b.vdate)<=hi&&(!pa||!accOf(b)||accOf(b).bank===pa.bank));
-    if(m){used.add(m.id);drop.add(p.id);if(p.cat&&!m.cat)m.cat=p.cat}}
+    if(m){used.add(m.id);drop.add(p.id);if(p.cat&&!m.cat)m.cat=p.cat;
+      if(p.pocketCover&&!m.pocketCover){m.pocketCover=p.pocketCover;const w=S.tx.find(t=>t.id===p.pocketCover.from);if(w&&w.coverFor)w.coverFor=w.coverFor.map(x=>x===p.id?m.id:x)}}}
   if(drop.size)S.tx=S.tx.filter(t=>!drop.has(t.id));return drop.size}
 async function sha256hex(t){const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(t));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("")}
 async function linkMac(){
@@ -1166,7 +1198,7 @@ const dayCheck=()=>{if(iso(new Date())!==TODAY&&!document.querySelector("dialog[
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)dayCheck()});
 load();render();readHashNote();window.addEventListener("hashchange",readHashNote);initAutoFile();cloudInit();
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(()=>{});
-window.__budget={levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
+window.__budget={invalidate,pocketOuts,coverCands,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
 })();
 </script>
 </body>

@@ -87,6 +87,16 @@ function fakeSB(store){
  ok(L(215,215,200,30,30,false)===2&&L(240,240,200,30,30,false)===3,"already over: light red up to 10 %, red beyond");
  ok(L(36,36,30,20,30,false)===1,"a gap under 10 euros stays yellow");
  ok(L(60,900,300,2,30,true)===0&&L(250,900,300,5,30,true)===2,"early in the month one big purchase does not turn everything red");
+ const r2t=x=>Math.round(x*100)/100;
+ // pocket withdrawals: 50 taken out of a pocket, then a 67 purchase from the main account
+ {const n0=B.S.tx.length;B.S.tx.push({id:"pw1",acc:"#ddd444",bank:"x",date:"2026-11-20",vdate:"",amount:-50,currency:"EUR",label:"To EUR",cp:""},{id:"pp1",acc:"#bbb222",bank:"x",date:"2026-11-20",vdate:"",amount:-67,currency:"EUR",label:"BRICO TRUC",cp:"",cat:"Courses"});
+  B.invalidate();
+  ok(B.pocketOuts().some(t=>t.id==="pw1"),"money moved out of a pocket waits to be linked");
+  ok(B.coverCands(B.S.tx.find(t=>t.id==="pw1")).some(o=>o.id==="pp1"),"the purchases of the next days are suggested");
+  const before=B.monthTrack("2026-11").rows.find(r=>r.name==="Courses");B.linkCover("pw1","pp1");const after=B.monthTrack("2026-11").rows.find(r=>r.name==="Courses");
+  ok(B.S.tx.find(t=>t.id==="pp1").pocketCover.amount===50&&after.pocket===r2t(before.pocket+50)&&after.total===before.total,"linked: 50 of the 67 are paid by the pocket, the purchase still shows in full");
+  ok(!B.pocketOuts().some(t=>t.id==="pw1"),"once linked it no longer waits");
+  B.S.tx.splice(n0,2);B.invalidate()}
  ok(!B.allOps().some(o=>o.id==="t11"),"ignored account left out");
  ok(row("Charges copro").reel===450&&row("Charges copro").pocket===450,"bill covered by a pocket is marked as paid by the pocket");
  ok(T.vie.reel===92,"everyday spending = groceries + unknown (92, got "+T.vie.reel+")");
