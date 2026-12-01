@@ -669,11 +669,19 @@ function prepRows(ym){const past=[1,2,3].map(n=>addMonths(ym,-n)),T0=past.map(m=
     return {name:c.name,plan,avg,trend,n:v.length,prop:c.name==="Autres"?0:round5(avg+trend/2)}})}
 const ENVIE=/RESTAU|CULTURE|SHOPPING|VOYAGE|SPORT|SOINS|CADEAU|TRAVEL/i;
 /* ways to close a gap, easiest first: back to the average, wants trimmed by 15 %, a project moved by a month, savings last */
-function prepArbs(R,vals,base,gap,save,done){const out=[];done=done||[];
-  for(const r of R){const v=vals[r.name]||0,a=round5(r.avg);if(v>a+4)out.push({k:"avg",cat:r.name,gain:r2(v-a),to:a,t:`Ramener ${r.name} à sa moyenne (${money(a)})`})}
-  for(const r of R){const v=vals[r.name]||0;if(ENVIE.test(r.name)&&v>=40&&!done.includes(r.name)){const to=round5(v*0.85-4);if(v-to>=5)out.push({k:"cut",cat:r.name,gain:r2(v-to),to,t:`Réduire ${r.name} de 15 % (${money(to)})`})}}
+/* ways to close a gap, easiest first, each one sized to the gap (never more than needed, never below the average):
+   trim what is above its average, spread a small cut over several "wants", trim one want by up to 15 %, move a project,
+   and only last, lower the savings of this month */
+function prepArbs(R,vals,base,gap,save,done){const out=[],need=Math.max(5,round5(gap));done=done||[];
+  for(const r of R){const v=vals[r.name]||0,a=round5(r.avg),room=r2(v-a);if(room>=5){const take=Math.min(room,need),to=r2(v-take);
+    out.push({k:"set",ch:[{cat:r.name,to}],gain:take,t:take>=room?`Ramener ${r.name} à sa moyenne (${money(a)})`:`Baisser ${r.name} de ${money(take)} (${money(to)}, encore au-dessus de sa moyenne)`})}}
+  const W=R.filter(r=>ENVIE.test(r.name)&&(vals[r.name]||0)>=40&&!done.includes(r.name)).sort((a,b)=>(vals[b.name]||0)-(vals[a.name]||0)).slice(0,3);
+  if(W.length>1&&need>=10){const tot=W.reduce((s,r)=>s+(vals[r.name]||0),0);let left=need;const ch=[];
+    W.forEach((r,i)=>{const v=vals[r.name]||0,cap=round5(v*0.15);let take=i===W.length-1?left:Math.min(cap,Math.max(5,round5(need*v/tot)));take=Math.min(take,cap,left);if(take>0){ch.push({cat:r.name,to:r2(v-take),take});left-=take}});
+    const got=ch.reduce((s,c)=>s+c.take,0);if(ch.length>1&&got>0)out.push({k:"set",cut:true,ch,gain:got,t:"Répartir : "+ch.map(c=>`−${money(c.take)} ${c.cat}`).join(", ")})}
+  for(const r of W){const v=vals[r.name]||0,room=r2(v-round5(v*0.85));const take=Math.min(room,need);if(take>=5)out.push({k:"set",cut:true,ch:[{cat:r.name,to:r2(v-take)}],gain:take,t:`Baisser ${r.name} de ${money(take)} (${money(v-take)})`})}
   for(const p of base.projects)if(!p.shifted&&p.amount>0)out.push({k:"shift",id:p.id,gain:p.amount,t:`Décaler « ${p.name} » d'un mois`});
-  if(gap>0&&save>0){const g=Math.min(save,round5(gap));out.push({k:"save",gain:g,t:`En dernier recours : baisser l'assurance vie de ${money(g)} ce mois-ci`})}
+  if(save>0){const g=Math.min(save,need);out.push({k:"save",gain:g,t:`En dernier recours : baisser l'assurance vie de ${money(g)} ce mois-ci`})}
   return out}
 function renderPrep(el,ym){const st=((S.settings.prep||{})[ym]||{}),A=st.answers||{},has=!!S.budgets[ym]&&st.done;
   const R=prepRows(ym),ev=A.event||{},big=A.big||{},avB=budgetOf(ym,"Assurance vie"),inc=prepIncome(ym),goal=num(S.settings.saveGoal!=null?S.settings.saveGoal:avB);
@@ -711,7 +719,7 @@ function renderPrep(el,ym){const st=((S.settings.prep||{})[ym]||{}),A=st.answers
     $("prepSum").innerHTML=`<div class="card ${X.m>=0?"l0":"l3"}"><span class="eyebrow">Vie courante prévue</span><span class="v">${money(X.vie)}</span><span class="hint">${X.m>=0?`Ça tient : il te reste ${money(X.m)} de marge. Tu peux les garder en coussin, ou les ajouter à une poche.`:`Il manque ${money(-X.m)}. Choisis des arbitrages ci-dessous, du plus facile au plus douloureux, jusqu'à revenir à zéro.`}</span></div>
       ${arbs.length?`<div class="list">${arbs.map((a,i)=>`<div class="row"><span class="l">${esc(a.t)}</span><button data-arb="${i}">+${money(a.gain)}</button></div>`).join("")}</div>`:""}`;
     $("prepSum").querySelectorAll("[data-arb]").forEach(b=>b.onclick=()=>{const a=arbs[+b.dataset.arb];
-      if(a.k==="avg"||a.k==="cut"){const x=el.querySelector(`[data-pr="${CSS.escape(a.cat)}"]`);if(x)x.value=a.to;if(a.k==="cut")W.cut.push(a.cat)}
+      if(a.k==="set")for(const c of a.ch){const x=el.querySelector(`[data-pr="${CSS.escape(c.cat)}"]`);if(x)x.value=c.to;if(a.cut)W.cut.push(c.cat)}
       else if(a.k==="shift")W.shift.push(a.id);else if(a.k==="save")$("pqSave").value=fmtIn(r2(X.save-a.gain));upd()});
     $("prepTaken").querySelectorAll("[data-unshift]").forEach(b=>b.onclick=e=>{e.preventDefault();W.shift=W.shift.filter(x=>x!==b.dataset.unshift);upd()})};
   el.querySelectorAll("input,select").forEach(x=>x.oninput=upd);upd();
