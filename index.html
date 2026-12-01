@@ -632,54 +632,88 @@ const prepDone=ym=>!!((S.settings.prep||{})[ym]||{}).done;
 function prepTarget(){const d=+TODAY.slice(8,10),si=salaryInfo(),cur=TODAY.slice(0,7),nx=addMonths(cur,1);
   if(d>=20&&si.got&&!prepDone(nx))return nx;if(d<=10&&!prepDone(cur))return cur;return null}
 const round5=x=>Math.max(0,Math.ceil(x/5-0.01)*5);
-/* what the salary pays before everyday life: fixed costs (those a pocket pays are left out: the pocket top-up is counted),
-   pocket top-ups and savings, projects to set aside for */
-function prepBase(ym,save){const si=salaryInfo(),salary=r2(si.avg||0);
-  const fixes=r2(S.categories.filter(c=>c.group==="fixes"&&!c.paidBy).reduce((s,c)=>s+budgetOf(ym,c.name),0));
-  const set=S.categories.filter(c=>c.group==="poches"||c.group==="epargne");
-  const pockets=r2(set.reduce((s,c)=>s+(c.name==="Assurance vie"&&save!=null?num(save):budgetOf(ym,c.name)),0));
-  const projects=r2(projectsForMonth(ym).reduce((s,x)=>s+x.pl.monthly,0));
-  return {salary,fixes,pockets,projects,left:r2(salary-fixes-pockets-projects)}}
-/* months whose spending is mostly unsorted ("Autres", e.g. old imports) would drag the averages down: they are left out */
+/* what comes in: the salary actually received last (it pays the coming month), plus other income of the last month */
+function prepIncome(ym){const si=salaryInfo(),last=si.last?r2(si.last.amount):r2(si.avg||0),pm=addMonths(ym,-1);
+  const other=r2(allOps().filter(o=>o.d.slice(0,7)===pm&&o.amount>0&&o.cat==="Autres revenus").reduce((s,o)=>s+o.amount,0));
+  return {salary:last,salaryDate:si.last?si.last.d:null,other}}
+/* what is already taken before everyday life: fixed costs (a cost paid by a pocket is left out, its top-up is counted),
+   pocket top-ups and savings, projects to set aside for (those moved by a month are left out) */
+function prepBase(ym,o){o=o||{};const shift=o.shift||[];
+  const fixes=S.categories.filter(c=>c.group==="fixes"&&!c.paidBy).map(c=>({name:c.name,amount:budgetOf(ym,c.name)}));
+  const sets=S.categories.filter(c=>c.group==="poches"||c.group==="epargne").map(c=>({name:c.name,amount:c.name==="Assurance vie"&&o.save!=null?num(o.save):budgetOf(ym,c.name)}));
+  const projects=projectsForMonth(ym).map(x=>({id:x.p.id,name:(x.p.kind==="cadeau"?"Cadeau : ":"Projet : ")+x.p.label+(x.p.person?" pour "+x.p.person:""),amount:x.pl.monthly,date:x.pl.date,shifted:shift.includes(x.p.id)}));
+  const sum=a=>r2(a.reduce((s,x)=>s+num(x.amount),0));
+  const taken=r2(sum(fixes)+sum(sets)+sum(projects.filter(p=>!p.shifted)));
+  return {fixes,sets,projects,fixesT:sum(fixes),setsT:sum(sets),projT:sum(projects.filter(p=>!p.shifted)),taken}}
+/* proposals: the average of the last months on the salary (pocket-paid part left out), pulled halfway towards the last
+   month when spending is going up or down. Months mostly unsorted ("Autres", old imports) are left out. */
 function prepRows(ym){const past=[1,2,3].map(n=>addMonths(ym,-n)),T0=past.map(m=>monthTrack(m)),prev=T0[0];
   const ok=T0.filter(t=>{const a=(t.rows.find(r=>r.name==="Autres")||{}).total||0;return t.vie.reel>0&&a<=0.25*(t.vie.reel+(t.vie.covered||0))}),T=ok.length?ok:T0;
   return S.categories.filter(c=>c.group==="vie").map(c=>{const v=T.map(t=>{const r=t.rows.find(r=>r.name===c.name);return r?Math.max(0,r.total-r.pocket):0});
-    const avg=r2(v.reduce((s,x)=>s+x,0)/v.length),last=(prev.rows.find(r=>r.name===c.name)||{}).budget||0;
-    return {name:c.name,last,avg,prop:c.name==="Autres"?0:round5(avg)}})}
-function bindPrep(el){el.querySelectorAll("[data-prep]").forEach(x=>x.onclick=()=>{S.prep=x.dataset.prep;if(S.tab!=="budget")setTab("budget");else render();window.scrollTo(0,0)})}
-function renderPrep(el,ym){const A=((S.settings.prep||{})[ym]||{}).answers||{},has=!!S.budgets[ym]&&prepDone(ym);
-  const R=prepRows(ym),ev=A.event||{},big=A.big||{},avB=budgetOf(ym,"Assurance vie");
+    const avg=r2(v.reduce((s,x)=>s+x,0)/v.length),lastV=v[0]||0,trend=v.length>1?r2(lastV-avg):0,plan=(prev.rows.find(r=>r.name===c.name)||{}).budget||0;
+    return {name:c.name,plan,avg,trend,n:v.length,prop:c.name==="Autres"?0:round5(avg+trend/2)}})}
+const ENVIE=/RESTAU|CULTURE|SHOPPING|VOYAGE|SPORT|SOINS|CADEAU|TRAVEL/i;
+/* ways to close a gap, easiest first: back to the average, wants trimmed by 15 %, a project moved by a month, savings last */
+function prepArbs(R,vals,base,gap,save,done){const out=[];done=done||[];
+  for(const r of R){const v=vals[r.name]||0,a=round5(r.avg);if(v>a+4)out.push({k:"avg",cat:r.name,gain:r2(v-a),to:a,t:`Ramener ${r.name} à sa moyenne (${money(a)})`})}
+  for(const r of R){const v=vals[r.name]||0;if(ENVIE.test(r.name)&&v>=40&&!done.includes(r.name)){const to=round5(v*0.85-4);if(v-to>=5)out.push({k:"cut",cat:r.name,gain:r2(v-to),to,t:`Réduire ${r.name} de 15 % (${money(to)})`})}}
+  for(const p of base.projects)if(!p.shifted&&p.amount>0)out.push({k:"shift",id:p.id,gain:p.amount,t:`Décaler « ${p.name} » d'un mois`});
+  if(gap>0&&save>0){const g=Math.min(save,round5(gap));out.push({k:"save",gain:g,t:`En dernier recours : baisser l'assurance vie de ${money(g)} ce mois-ci`})}
+  return out}
+function renderPrep(el,ym){const st=((S.settings.prep||{})[ym]||{}),A=st.answers||{},has=!!S.budgets[ym]&&st.done;
+  const R=prepRows(ym),ev=A.event||{},big=A.big||{},avB=budgetOf(ym,"Assurance vie"),inc=prepIncome(ym),goal=num(S.settings.saveGoal!=null?S.settings.saveGoal:avB);
+  const W=S.prepWork&&S.prepWork.ym===ym?S.prepWork:(S.prepWork={ym,shift:[...(A.shift||[])],cut:[]});
   const val=r=>has?r2(budgetOf(ym,r.name)-(ev.cat===r.name?num(ev.amount):0)):r.prop;
+  const mName=monthLbl(ym).split(" ")[0].toLowerCase();
+  const fmtIn=x=>x?String(x).replace(".",","):"";
   el.innerHTML=`<section class="panel sec" style="gap:12px" id="prep">
     <div class="top"><h2>Préparer ${esc(monthLbl(ym).toLowerCase())}</h2><button class="ghost" id="prepCancel">Fermer</button></div>
-    <div id="prepBase"></div>
-    <h3 class="gh">3 questions</h3>
-    <div class="field"><label>1. Un événement ce mois-ci (fêtes, voyage, sortie) ?</label><div class="two"><input id="pqEvL" placeholder="ex. Noël en famille" value="${esc(ev.label||"")}"><input id="pqEvA" type="text" inputmode="decimal" placeholder="montant €" value="${ev.amount?String(ev.amount).replace(".",","):""}"></div>
-      <select id="pqEvC">${R.map(r=>`<option${(ev.cat||"Restaurants")===r.name?" selected":""}>${esc(r.name)}</option>`).join("")}</select><span class="hint" style="margin:0">Le montant s'ajoute à la catégorie choisie, pour ce mois seulement.</span></div>
-    <div class="field"><label>2. Un gros achat prévu ?</label><div class="two"><input id="pqBigL" placeholder="ex. vélo" value="${esc(big.label||"")}"><input id="pqBigA" type="text" inputmode="decimal" placeholder="montant €" value="${big.amount?String(big.amount).replace(".",","):""}"></div><input id="pqBigD" type="date" value="${esc(big.date||"")}"><span class="hint" style="margin:0">Il devient un projet : l'appli calcule ce qu'il faut mettre de côté chaque mois.</span></div>
-    <div class="field"><label for="pqSave">3. Assurance vie ce mois-ci (€)</label><input id="pqSave" type="text" inputmode="decimal" value="${String(A.save!=null?A.save:avB).replace(".",",")}"><span class="hint" style="margin:0">Ton épargne habituelle : ${money(num(S.settings.saveGoal||avB))}. Ne la baisse que si c'est voulu.</span></div>
-    <h3 class="gh">Vie courante</h3>
-    <p class="hint" style="margin:0">Proposé : ta moyenne des derniers mois (jusqu'à 3, sans les mois mal classés) sur ton salaire (sans ce que tes poches ont payé), arrondie à 5 €. Change ce que tu veux.</p>
-    <div class="list">${R.map(r=>`<div class="brow"><div class="bl"><div class="t">${esc(r.name)}</div><div class="s">prévu le mois dernier ${money(r.last)} · moyenne ${money(r.avg)}</div></div><label class="bi"><span>prévu</span><input class="bud" data-pr="${esc(r.name)}" type="number" step="5" inputmode="decimal" value="${val(r)}"></label></div>`).join("")}</div>
-    <div id="prepSum"></div>
-    <div class="toolbar"><button class="primary" id="prepSave">Valider le budget de ${esc(monthLbl(ym).split(" ")[0].toLowerCase())}</button></div>
+    <h3 class="gh">1. Ce qui rentre</h3>
+    <div class="two"><div class="field"><label for="piSal">Salaire${inc.salaryDate?` (reçu le ${esc(dShort(inc.salaryDate))})`:""}</label><input id="piSal" type="text" inputmode="decimal" value="${fmtIn(A.salary!=null?A.salary:inc.salary)}"></div>
+      <div class="field"><label for="piOther">Autres rentrées</label><input id="piOther" type="text" inputmode="decimal" placeholder="0" value="${fmtIn(A.other!=null?A.other:inc.other)}"></div></div>
+    <h3 class="gh">2. Ce qui est déjà pris</h3><div id="prepTaken"></div>
+    <div class="field"><label for="pqSave">Assurance vie ce mois-ci (€)</label><input id="pqSave" type="text" inputmode="decimal" value="${fmtIn(A.save!=null?A.save:avB)}"><span class="hint" style="margin:0">Ton objectif habituel : ${money(goal)}. L'appli ne le baisse qu'en dernier recours, et seulement si tu le choisis.</span></div>
+    <h3 class="gh">3. Ce mois-ci en particulier</h3>
+    <div class="field"><label>Un événement (fêtes, voyage, sortie) ?</label><div class="two"><input id="pqEvL" placeholder="ex. Noël en famille" value="${esc(ev.label||"")}"><input id="pqEvA" type="text" inputmode="decimal" placeholder="montant €" value="${fmtIn(ev.amount)}"></div>
+      <select id="pqEvC">${R.map(r=>`<option${(ev.cat||"Cadeaux")===r.name?" selected":""}>${esc(r.name)}</option>`).join("")}</select><span class="hint" style="margin:0">Le montant s'ajoute à la catégorie choisie, pour ce mois seulement. Pour des cadeaux précis, ajoute-les plutôt dans Projets.</span></div>
+    <div class="field"><label>Un gros achat prévu ?</label><div class="two"><input id="pqBigL" placeholder="ex. vélo" value="${esc(big.label||"")}"><input id="pqBigA" type="text" inputmode="decimal" placeholder="montant €" value="${fmtIn(big.amount)}"></div><input id="pqBigD" type="date" value="${esc(big.date||"")}"><span class="hint" style="margin:0">Il devient un projet : l'appli répartit ce qu'il faut mettre de côté jusqu'à sa date.</span></div>
+    <h3 class="gh">4. Vie courante</h3>
+    <p class="hint" style="margin:0">Proposé : ta moyenne des derniers mois sur ton salaire (sans ce que tes poches ont payé, sans les mois mal classés), corrigée de moitié vers le mois dernier si ça monte ou baisse. Arrondi à 5 €.</p>
+    <div class="list">${R.map(r=>`<div class="brow"><div class="bl"><div class="t">${esc(r.name)}</div><div class="s">moyenne ${money(r.avg)}${r.n>1&&Math.abs(r.trend)>=10?` · ${r.trend>0?"en hausse ↗":"en baisse ↘"}`:""} · prévu le mois dernier ${money(r.plan)}</div></div><label class="bi"><span>prévu</span><input class="bud" data-pr="${esc(r.name)}" type="number" step="5" inputmode="decimal" value="${val(r)}"></label></div>`).join("")}</div>
+    <h3 class="gh">5. Est-ce que ça tient ?</h3><div id="prepSum"></div>
+    <div class="toolbar"><button class="primary" id="prepSave">Valider le budget de ${esc(mName)}</button></div>
   </section>`;
-  const upd=()=>{const save=num($("pqSave").value),B=prepBase(ym,save),ea=num($("pqEvA").value),vie=r2([...el.querySelectorAll("[data-pr]")].reduce((s,x)=>s+num(x.value),0)+ea),m=r2(B.left-vie);
-    $("prepBase").innerHTML=`<div class="list"><div class="row"><div class="l">Salaire (moyenne des derniers)</div><span class="n">${money(B.salary)}</span></div><div class="row"><div class="l">Charges fixes</div><span class="n">−${money(B.fixes)}</span></div><div class="row"><div class="l">Poches et épargne</div><span class="n">−${money(B.pockets)}</span></div>${B.projects?`<div class="row"><div class="l">Projets et cadeaux à mettre de côté</div><span class="n">−${money(B.projects)}</span></div>`:""}<div class="row"><div class="l"><b>Reste pour vivre</b></div><b class="n">${money(B.left)}</b></div></div>`;
-    const hi=R.filter(r=>{const x=el.querySelector(`[data-pr="${CSS.escape(r.name)}"]`);return x&&num(x.value)>r.avg+10}).map(r=>r.name);
-    $("prepSum").innerHTML=`<div class="card ${m>=0?"l0":"l3"}"><span class="eyebrow">Vie courante prévue</span><span class="v">${money(vie)}</span><span class="hint">${m>=0?`Il te reste ${money(m)} de marge sur ton salaire.`:`Il manque ${money(-m)} : réduis la vie courante${hi.length?` (au-dessus de ta moyenne : ${hi.map(esc).join(", ")})`:""}, ou baisse l'épargne de ce mois.`}</span></div>`};
+  const vals=()=>{const v={};el.querySelectorAll("[data-pr]").forEach(x=>v[x.dataset.pr]=num(x.value));return v};
+  const state=()=>{const save=num($("pqSave").value),B=prepBase(ym,{save,shift:W.shift}),income=r2(num($("piSal").value)+num($("piOther").value)),ea=num($("pqEvA").value),V=vals();
+    const vie=r2(Object.values(V).reduce((s,x)=>s+x,0)+ea),left=r2(income-B.taken),m=r2(left-vie);return {save,B,income,ea,V,vie,left,m}};
+  const upd=()=>{const X=state(),B=X.B;
+    $("prepTaken").innerHTML=`<div class="list">
+      <details><summary class="row"><span class="l">Charges fixes</span><span class="n">−${money(B.fixesT)}</span></summary>${B.fixes.map(f=>`<div class="row"><span class="l s">${esc(f.name)}</span><span class="n s">${money(f.amount)}</span></div>`).join("")}</details>
+      <details><summary class="row"><span class="l">Poches et épargne</span><span class="n">−${money(B.setsT)}</span></summary>${B.sets.map(f=>`<div class="row"><span class="l s">${esc(f.name)}</span><span class="n s">${money(f.amount)}</span></div>`).join("")}</details>
+      ${B.projects.length?`<details open><summary class="row"><span class="l">Projets et cadeaux à mettre de côté</span><span class="n">−${money(B.projT)}</span></summary>${B.projects.map(p=>`<div class="row"><span class="l s">${esc(p.name)}${p.date?` (pour le ${esc(dShort(p.date))})`:""}${p.shifted?` · <i>décalé d'un mois</i> <button class="ghost" data-unshift="${esc(p.id)}">annuler</button>`:""}</span><span class="n s">${p.shifted?"0 €":money(p.amount)}</span></div>`).join("")}</details>`:""}
+      <div class="row"><span class="l"><b>Reste pour vivre</b> (rentrées ${money(X.income)})</span><b class="n">${money(X.left)}</b></div></div>`;
+    const arbs=X.m<0?prepArbs(R,X.V,B,-X.m,X.save,W.cut):[];
+    $("prepSum").innerHTML=`<div class="card ${X.m>=0?"l0":"l3"}"><span class="eyebrow">Vie courante prévue</span><span class="v">${money(X.vie)}</span><span class="hint">${X.m>=0?`Ça tient : il te reste ${money(X.m)} de marge. Tu peux les garder en coussin, ou les ajouter à une poche.`:`Il manque ${money(-X.m)}. Choisis des arbitrages ci-dessous, du plus facile au plus douloureux, jusqu'à revenir à zéro.`}</span></div>
+      ${arbs.length?`<div class="list">${arbs.map((a,i)=>`<div class="row"><span class="l">${esc(a.t)}</span><button data-arb="${i}">+${money(a.gain)}</button></div>`).join("")}</div>`:""}`;
+    $("prepSum").querySelectorAll("[data-arb]").forEach(b=>b.onclick=()=>{const a=arbs[+b.dataset.arb];
+      if(a.k==="avg"||a.k==="cut"){const x=el.querySelector(`[data-pr="${CSS.escape(a.cat)}"]`);if(x)x.value=a.to;if(a.k==="cut")W.cut.push(a.cat)}
+      else if(a.k==="shift")W.shift.push(a.id);else if(a.k==="save")$("pqSave").value=fmtIn(r2(X.save-a.gain));upd()});
+    $("prepTaken").querySelectorAll("[data-unshift]").forEach(b=>b.onclick=e=>{e.preventDefault();W.shift=W.shift.filter(x=>x!==b.dataset.unshift);upd()})};
   el.querySelectorAll("input,select").forEach(x=>x.oninput=upd);upd();
-  $("prepCancel").onclick=()=>{S.prep=null;render()};
-  $("prepSave").onclick=()=>{const b={},ea=num($("pqEvA").value),ec=$("pqEvC").value,save=num($("pqSave").value);
-    el.querySelectorAll("[data-pr]").forEach(x=>b[x.dataset.pr]=num(x.value));if(ea>0)b[ec]=r2((b[ec]||0)+ea);
-    for(const c of S.categories)if(c.group!=="vie"&&b[c.name]==null)b[c.name]=budgetOf(ym,c.name);b["Assurance vie"]=save;
+  $("prepCancel").onclick=()=>{S.prep=null;S.prepWork=null;render()};
+  $("prepSave").onclick=()=>{const X=state(),b={...X.V},ec=$("pqEvC").value;if(X.ea>0)b[ec]=r2((b[ec]||0)+X.ea);
+    for(const c of S.categories)if(c.group!=="vie"&&b[c.name]==null)b[c.name]=budgetOf(ym,c.name);b["Assurance vie"]=X.save;
     S.budgets[ym]={...(S.budgets[ym]||{}),...b};
+    for(const id of W.shift){const p=S.projects.find(p=>p.id===id);if(p&&p.date&&!(A.shift||[]).includes(id)){const d=parse(p.date);d.setMonth(d.getMonth()+1);p.date=iso(d)}}
     const bl=$("pqBigL").value.trim(),ba=num($("pqBigA").value),bd=$("pqBigD").value;
     if(bl&&ba>0&&!(A.big&&A.big.label===bl&&S.projects.some(p=>p.label===bl)))S.projects.push({id:"pr:"+newId(),kind:"achat",label:bl,amount:ba,date:bd||null,pocket:"",saved:0,note:"Ajouté en préparant "+monthLbl(ym).toLowerCase()});
     if(S.settings.saveGoal==null)S.settings.saveGoal=avB;
-    (S.settings.prep||(S.settings.prep={}))[ym]={done:true,at:new Date().toISOString(),answers:{event:ea>0?{label:$("pqEvL").value.trim(),amount:ea,cat:ec}:null,big:bl?{label:bl,amount:ba,date:bd}:null,save}};
-    S.prep=null;S.month=ym;commit();setTab("budget");toast("Budget de "+monthLbl(ym).toLowerCase()+" enregistré")};
+    (S.settings.prep||(S.settings.prep={}))[ym]={done:true,at:new Date().toISOString(),answers:{salary:num($("piSal").value),other:num($("piOther").value),event:X.ea>0?{label:$("pqEvL").value.trim(),amount:X.ea,cat:ec}:null,big:bl?{label:bl,amount:ba,date:bd}:null,save:X.save,shift:[...W.shift]},
+      summary:{vie:X.vie,saved:X.B.setsT,margin:X.m}};
+    S.prep=null;S.prepWork=null;S.month=ym;commit();setTab("budget");
+    toast(X.m>=0?`Ton plan de ${mName} tient : ${money(X.vie)} de vie courante, ${money(X.B.setsT)} mis de côté.`:`Plan de ${mName} enregistré, mais il manque encore ${money(-X.m)}.`)};
 }
+function bindPrep(el){el.querySelectorAll("[data-prep]").forEach(x=>x.onclick=()=>{S.prep=x.dataset.prep;if(S.tab!=="budget")setTab("budget");else render();window.scrollTo(0,0)})}
 /* ================= cash ================= */
 const CASH="liquide";
 function ensureCash(){if(!S.accounts[CASH])S.accounts[CASH]={name:"Liquide",type:"cash",bank:"cash"}}

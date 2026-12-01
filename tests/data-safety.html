@@ -87,7 +87,7 @@ function fakeSB(store){
  ok(L(215,215,200,30,30,false)===2&&L(240,240,200,30,30,false)===3,"already over: light red up to 10 %, red beyond");
  ok(L(36,36,30,20,30,false)===1,"a gap under 10 euros stays yellow");
  {const P=B.prepRows("2026-12");ok(P.length>0&&P.every(r=>r.prop%5===0&&r.prop>=0),"month preparation: proposals rounded to 5 euros");
-  const PB=B.prepBase("2026-12",0);ok(typeof PB.left==="number"&&PB.fixes>=0,"month preparation: what is left to live on is computed");
+  const PB=B.prepBase("2026-12",{save:0});ok(typeof PB.taken==="number"&&PB.fixesT>=0,"month preparation: what is left to live on is computed");
   ok(B.bilanOf("2026-11").T.vie.budget>0,"month review computed");}
  ok(L(60,900,300,2,30,true)===0&&L(250,900,300,5,30,true)===2,"early in the month one big purchase does not turn everything red");
  const r2t=x=>Math.round(x*100)/100;
