@@ -550,6 +550,7 @@ function renderToday(){
     <div class="card" id="cFixes"><span class="eyebrow">Charges fixes du mois</span><span class="v">${money(T.fixes.reel)}</span><span class="hint">sur ${money(T.fixes.budget)} prévus</span></div>
   </div>
   ${(()=>{const pt=prepTarget();return pt?`<section class="panel" id="prepCall"><div class="top"><h2>Prépare ton budget de ${esc(monthLbl(pt).split(" ")[0].toLowerCase())}</h2><button class="primary" data-prep="${pt}">Préparer</button></div><p class="hint" style="margin:0">Deux minutes : l'appli propose les montants d'après tes 3 derniers mois et vérifie que ton salaire couvre tout.</p></section>`:""})()}
+  ${savAskHtml()}
   ${+TODAY.slice(8,10)<=5?bilanHtml(addMonths(TODAY.slice(0,7),-1),true):""}
   ${savCard()}
   ${(()=>{const O=overs();return O.length?`<section class="panel" id="overs"><div class="top"><h2>Au-dessus du budget</h2><button class="ghost" data-go="budget">Voir le budget</button></div><div class="list">${O.map(o=>`<div class="row"><div class="l"><div class="t">${esc(o.name)}</div><div class="s">${o.risk?`Au rythme actuel : ${money(o.proj)} pour ${money(o.budget)} prévus`:`${money(o.reel)} dépensés pour ${money(o.budget)} prévus`}</div></div><span class="n l${Math.max(1,o.niv)}">+${money(o.gap)}</span></div>`).join("")}</div></section>`:""})()}
@@ -567,7 +568,7 @@ function renderToday(){
   const sn=$("syncNow");if(sn){sn.onclick=()=>requestSync(false);loadSyncStatus()}
   el.querySelectorAll("[data-lk]").forEach(x=>x.onclick=()=>{const [w,o]=x.dataset.lk.split("|");linkCover(w,o)});
   el.querySelectorAll("[data-pn]").forEach(x=>x.onclick=()=>{const w=S.tx.find(t=>t.id===x.dataset.pn);if(w){w.coverDone=true;commit()}});
-  bindPrep(el);
+  bindPrep(el);bindSavAsk();
   $("cashAdd").onclick=openCash;$("noteRead").onclick=()=>planNote($("noteText").value);renderNotePlan();
 }
 function savCard(){const sv=[...S.savings].sort((a,b)=>a.date<b.date?-1:1);if(!sv.length)return "";const tot=x=>r2(num(x.assurance_vie)+num(x.livret_a)+num(x.ldd)+num(x.poches_epargne)),l=sv[sv.length-1],p=sv.length>1?sv[sv.length-2]:null;
@@ -623,9 +624,23 @@ function bilanHtml(ym,withPrep){const B=bilanOf(ym),T=B.T,gap=r2(T.vie.reel-T.vi
     <div class="cards"><div class="card l${T.vie.niv}"><span class="eyebrow">Vie courante · <span class="lv${T.vie.niv}">${LEVEL_TXT[T.vie.niv]}</span></span><span class="v">${money(T.vie.reel)}</span><span class="hint">sur ${money(T.vie.budget)} prévus · ${gap>0?`${money(gap)} de plus`:`${money(-gap)} de moins`}</span></div>
       <div class="card"><span class="eyebrow">Mis de côté</span><span class="v">${money(B.saved)}</span><span class="hint">épargne et poches, depuis ton salaire</span></div>
       <div class="card"><span class="eyebrow">Payé par tes poches</span><span class="v">${money(B.pockets)}</span><span class="hint">de l'argent mis de côté avant</span></div></div>
+    ${(()=>{const tot=x=>r2(num(x.assurance_vie)+num(x.livret_a)+num(x.ldd)+num(x.poches_epargne)),end=ym+"-"+pad(daysIn(ym)),sv=[...S.savings].sort((a,b)=>a.date<b.date?-1:1);
+      const at=sv.filter(x=>x.date<=addDays(end,5)&&x.date>=addDays(end,-2)).pop(),before=at&&sv.filter(x=>x.date<addDays(end,-20)).pop();
+      return at?`<p class="hint" style="margin:0">Ton épargne fin ${esc(monthLbl(ym).split(" ")[0].toLowerCase())} : <b>${money(tot(at))}</b>${before?`, ${tot(at)-tot(before)>=0?"+":""}${money(tot(at)-tot(before))} depuis le ${esc(dShort(before.date))}`:""} (assurance vie ${money(num(at.assurance_vie))}).</p>`:(ym===addMonths(TODAY.slice(0,7),-1)&&savAsk()?`<p class="hint" style="margin:0">Indique la valeur de ton assurance vie juste au-dessus pour compléter ce bilan.</p>`:"")})()}
     ${B.over.length?`<div><b>Ce qui a dépassé</b><div class="list">${B.over.map(r=>`<div class="row"><div class="l">${esc(r.name)}</div><span class="n lv3">+${money(r.reel-r.budget)}</span></div>`).join("")}</div></div>`:""}
     ${B.under.length?`<div><b>Ce qui a laissé de la marge</b><div class="list">${B.under.map(r=>`<div class="row"><div class="l">${esc(r.name)}</div><span class="n lv0">${money(r.budget-r.reel)}</span></div>`).join("")}</div></div>`:""}
   </section>`}
+/* end-of-month snapshot of savings: the life insurance is not linked to a bank, so on the last day of the month and the first
+   5 days of the next, the app asks for its value once (one photo per month, no live tracking) */
+function savAsk(){const d=+TODAY.slice(8,10),cur=TODAY.slice(0,7),last=d===daysIn(cur);if(!(last||d<=5))return null;
+  const ym=last?cur:addMonths(cur,-1),end=ym+"-"+pad(daysIn(ym));
+  if(S.savings.some(x=>x.date>=addDays(end,-2)))return null;return end}
+function savAskHtml(){const end=savAsk();if(!end)return "";const l=[...S.savings].sort((a,b)=>a.date<b.date?-1:1).pop()||{};
+  return `<section class="panel sec" style="gap:8px" id="savAsk"><h2>Ton épargne au ${esc(dLong(end))}</h2><p class="hint" style="margin:0">Une photo par mois pour ton bilan. Recopie la valeur de ton assurance vie depuis ton espace en ligne ; le reste est prérempli, change-le seulement s'il a bougé.</p>
+    <div class="two"><div class="field"><label for="saAv">Assurance vie</label><input id="saAv" type="text" inputmode="decimal" placeholder="${l.assurance_vie?String(num(l.assurance_vie)).replace(".",","):""}"></div><div class="field"><label for="saLa">Livret A</label><input id="saLa" type="text" inputmode="decimal" value="${l.livret_a!=null?String(num(l.livret_a)).replace(".",","):""}"></div><div class="field"><label for="saLdd">LDD</label><input id="saLdd" type="text" inputmode="decimal" value="${l.ldd!=null?String(num(l.ldd)).replace(".",","):""}"></div><div class="field"><label for="saPo">Poches d'épargne</label><input id="saPo" type="text" inputmode="decimal" value="${l.poches_epargne!=null?String(num(l.poches_epargne)).replace(".",","):""}"></div></div>
+    <div class="toolbar"><button class="primary" id="saSave" data-end="${end}">Enregistrer</button></div></section>`}
+function bindSavAsk(){const b=$("saSave");if(!b)return;b.onclick=()=>{const av=num($("saAv").value);if(!(av>0)){toast("Indique la valeur de ton assurance vie");return}
+  S.savings.push({date:b.dataset.end,assurance_vie:av,livret_a:num($("saLa").value),ldd:num($("saLdd").value),poches_epargne:num($("saPo").value)});commit();toast("Relevé de fin de mois enregistré")}}
 const prepDone=ym=>!!((S.settings.prep||{})[ym]||{}).done;
 /* which month to prepare: the next one once the salary that pays for it has arrived (from the 20th), else this one
    during its first 10 days */
@@ -1322,7 +1337,7 @@ if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceW
   get().then(t=>{mine=t});
   const check=async()=>{if(!mine||document.querySelector("dialog[open]"))return;const t=await get();if(t&&t!==mine){mine=null;location.reload()}};
   setInterval(check,600000);document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")check()})})();
-window.__budget={bilanOf,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
+window.__budget={savAsk,bilanOf,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
 })();
 </script>
 </body>
