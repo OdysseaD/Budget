@@ -389,7 +389,8 @@ const catGroup=name=>{if(BASE_HORS.includes(name))return "hors";const c=S.catego
 /* spending = fixed costs + everyday life; money moved to pockets or savings is set aside, not spent */
 const isSpend=o=>{const g=catGroup(o.cat);return g!=="hors"&&g!=="poches"&&g!=="epargne"};
 const monthsWithOps=()=>[...new Set(allOps().map(o=>o.d.slice(0,7)))].sort().reverse();
-const curMonth=()=>{const ms=monthsWithOps();return ms.includes(TODAY.slice(0,7))?TODAY.slice(0,7):(ms[0]||TODAY.slice(0,7))};
+/* the month you are in, even on the 1st before any operation of the month has arrived */
+const curMonth=()=>TODAY.slice(0,7);
 const lastSync=()=>S.tx.reduce((m,t)=>(t.fetched||t.vdate||t.date||"")>m?(t.fetched||t.vdate||t.date):m,"");
 
 /* ================= pocket withdrawals =================
@@ -750,7 +751,7 @@ function bindExport(ym){const em=$("expMac");if(em){em.onclick=()=>requestExport
 
 function renderOps(){
   const el=$("tab-ops");if(!hasData()){el.innerHTML="";return}
-  const ms=monthsWithOps();const ym=S.month&&ms.includes(S.month)?S.month:curMonth(),f=S.opsFilter;
+  const ms=[...new Set([...monthsWithOps(),TODAY.slice(0,7)])].sort().reverse();const ym=S.month&&ms.includes(S.month)?S.month:curMonth(),f=S.opsFilter;
   let ops=allOps().filter(o=>o.d.slice(0,7)===ym);
   if(f==="check")ops=ops.filter(o=>o.check);else if(f==="all")ops=ops.filter(o=>o.cat!=="Interne"&&o.cat!=="Arrondis Risparmi");
   const total=ops.filter(isSpend).reduce((s,o)=>s-o.amount,0);
