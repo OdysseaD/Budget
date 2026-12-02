@@ -90,6 +90,10 @@ function fakeSB(store){
  {const P=B.prepRows("2026-12");ok(P.length>0&&P.every(r=>r.prop%5===0&&r.prop>=0),"month preparation: proposals rounded to 5 euros");
   const PB=B.prepBase("2026-12",{save:0});ok(typeof PB.taken==="number"&&PB.fixesT>=0,"month preparation: what is left to live on is computed");
   ok(B.bilanOf("2026-11").T.vie.budget>0,"month review computed");
+  {const keep=B.S.months.splice(0,B.S.months.length,{mois:"2026-09",salaire:1});const n0=B.S.tx.length;
+   B.S.tx.push({id:"lm1",acc:"#bbb222",bank:"x",date:"2026-09-28",vdate:"",amount:3000,currency:"EUR",label:"PAIE",cp:"",cat:"Salaire"},{id:"lm2",acc:"#bbb222",bank:"x",date:"2026-10-05",vdate:"",amount:-100,currency:"EUR",label:"MARCHE",cp:"",cat:"Courses"},{id:"lm3",acc:"#bbb222",bank:"x",date:"2026-10-06",vdate:"",amount:-1500,currency:"EUR",label:"AV",cp:"",cat:"Assurance vie"});B.invalidate();
+   const LM=B.liveMonths();B.S.tx.splice(n0);B.S.months.splice(0,B.S.months.length,...keep);B.invalidate();const O=LM.find(m=>m.mois==="2026-10")||{};
+   ok(O.salaire===3000&&O.vie_courante_sur_salaire===100&&O.assurance_vie===1500&&O.reste_sur_salaire===1400&&!LM.some(m=>m.mois>="2026-11")&&LM.every(m=>m.mois<"2026-11"&&Math.abs(m.reste_sur_salaire-(m.salaire+m.autres-m.vie_courante_sur_salaire-m.mis_dans_les_poches-m.assurance_vie))<.01),"finished months after the imported history are computed from the operations (got "+LM.map(m=>m.mois).join(",")+")");}
   const sk=Object.keys(B.S.accounts).find(k=>B.S.accounts[k].type==="shared"),sn=B.S.accounts[sk].name;
   B.S.categories.push({name:sn,group:"poches"});B.S.budgets["2026-12"]={...(B.S.budgets["2026-12"]||{}),[sn]:250};
   const t7=B.S.tx.find(t=>t.id==="t7");t7.cat="Courses";B.invalidate();

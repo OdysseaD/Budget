@@ -477,6 +477,21 @@ function treasuryNow(){
   const card=-s(t=>A(t).type==="card"&&(()=>{const m=String(t.label).match(/comptabilisé le (\d\d)\/(\d\d)\/(\d{4})/);return m&&(m[3]+"-"+m[2]+"-"+m[1])>=(ls||TODAY)})());
   return {ref,sg:r2(sg),revolut:r2(rev),poches:r2(poches),card:r2(card),total:r2(sg+rev+poches),asOf:ls};
 }
+/* months after the imported history, computed from the operations: the salary that paid the month (received from the
+   15th of the month before), what everyday life and fixed costs took on it (what pockets paid left out), pocket top-ups
+   (the shared pocket left out, see isSharedCat) and life insurance. Only finished months. */
+function liveMonths(){const have=new Set(S.months.map(m=>m.mois)),last=[...have].sort().pop()||"2026-10",out=[];
+  const ops=allOps(),cur=TODAY.slice(0,7);
+  for(let ym=addMonths(last,1);ym<cur;ym=addMonths(ym,1)){if(have.has(ym))continue;
+    const lo=addMonths(ym,-1)+"-15",hi=ym+"-15",onSal=o=>o.via==="Salaire"&&o.d.slice(0,7)===ym&&o.amount<0;
+    const sal=r2(ops.filter(o=>o.cat==="Salaire"&&o.amount>0&&o.d>=lo&&o.d<hi).reduce((s,o)=>s+o.amount,0));
+    const other=r2(ops.filter(o=>o.cat==="Autres revenus"&&o.amount>0&&o.d.slice(0,7)===ym).reduce((s,o)=>s+o.amount,0));
+    const T=monthTrack(ym),vie=r2(T.rows.filter(r=>r.group==="vie"||r.group==="fixes").reduce((s,r)=>s+Math.max(0,r.total-r.pocket),0));
+    const poches=r2(-ops.filter(o=>onSal(o)&&((catGroup(o.cat)==="poches"&&!isSharedCat(o.cat))||(catGroup(o.cat)==="epargne"&&o.cat!=="Assurance vie")||o.cat==="Arrondis Risparmi")).reduce((s,o)=>s+o.amount,0));
+    const av=r2(-ops.filter(o=>onSal(o)&&o.cat==="Assurance vie").reduce((s,o)=>s+o.amount,0));
+    if(!sal&&!vie)continue;
+    out.push({mois:ym,live:true,salaire:sal,autres:other,vie_courante_sur_salaire:vie,mis_dans_les_poches:poches,assurance_vie:av,reste_sur_salaire:r2(sal+other-vie-poches-av)})}
+  return out}
 function salaryInfo(){
   const sal=allOps().filter(o=>o.cat==="Salaire"&&o.amount>500).sort((a,b)=>a.d<b.d?1:-1);
   const last=sal[0]||null,pd=S.settings.payDay||(last?+last.d.slice(8,10):null);if(!pd)return {last};
@@ -1027,7 +1042,7 @@ function multiChart(rows,series,lbl){
     <div class="toolbar" style="font-size:.8rem;gap:12px">${series.map(s=>`<span><span style="display:inline-block;width:14px;height:3px;background:${s.c};vertical-align:middle;margin-right:4px"></span>${esc(s.l)}</span>`).join("")}</div></div>`}
 function renderHistory(){
   const el=$("tab-history");if(!hasData()){el.innerHTML="";return}
-  const view=S.histView||"spend";
+  const view=S.histView||"spend",PM=liveMonths();
   const seg=`<div class="toolbar" role="group" aria-label="Vue">${[["spend","Tes dépenses"],["save","Épargne et trésorerie"]].map(([k,l])=>`<button class="${view===k?"primary":"ghost"}" data-hv="${k}">${l}</button>`).join("")}</div>`;
   if(view==="spend"){const bm=monthsWithOps().filter(m=>m<TODAY.slice(0,7)),bs=S.bilanMonth&&bm.includes(S.bilanMonth)?S.bilanMonth:bm[0];
     el.innerHTML=seg+(bs?`<div class="toolbar"><span class="hint" style="margin:0;flex:1">Bilan du mois</span>${monthPicker("bilM",bs,bm)}</div>`+bilanHtml(bs,false):"")+trendsHtml();
@@ -1047,9 +1062,9 @@ function renderHistory(){
     ${multiChart(bal.map(b=>({...b,total:r2(num(b.sg)+num(b.revolut)+num(b.poches)),lbl:b.est?"auj.":b.lbl})),[{k:"total",l:"Total",c:"var(--ink)",w:3},{k:"sg",l:"SG",c:"var(--accent)"},{k:"poches",l:"Poches",c:"var(--warn)"},{k:"revolut",l:"Revolut",c:"var(--income)",dash:true}],"lbl")}
     <div class="list">${[...bal].reverse().map(b=>`<div class="row"><div class="l"><div class="t">${esc(b.lbl)}</div><div class="s">SG ${money(num(b.sg))} · Revolut ${money(num(b.revolut))} · poches ${money(num(b.poches))}</div></div><b class="n">${money(num(b.sg)+num(b.revolut)+num(b.poches))}</b></div>`).join("")}</div>
   </section>
-  ${S.months.length?`<section class="panel sec" style="gap:10px" id="pastMonths"><h2>Ce que ton salaire a absorbé, mois par mois</h2>
-    <div class="list">${[...S.months].sort((a,b)=>a.mois<b.mois?1:-1).map(m=>`<div class="row"><div class="l"><div class="t">${esc(monthLbl(m.mois))}</div><div class="s">Salaire ${money(num(m.salaire))} · vie courante ${money(num(m.vie_courante_sur_salaire))} · poches ${money(num(m.mis_dans_les_poches))} · assurance vie ${money(num(m.assurance_vie))}</div></div><span class="n ${num(m.reste_sur_salaire)<0?"bad":"ok"}"><b>${num(m.reste_sur_salaire)>0?"+":""}${money(num(m.reste_sur_salaire))}</b></span></div>`).join("")}</div>
-    <p class="hint" style="margin:0">À droite : ce qui reste du salaire. Négatif veut dire que le salaire n'a pas tout couvert et que le compte SG a baissé.</p></section>`:""}`;
+  ${S.months.length||PM.length?`<section class="panel sec" style="gap:10px" id="pastMonths"><h2>Ce que ton salaire a absorbé, mois par mois</h2>
+    <div class="list">${[...S.months,...PM].sort((a,b)=>a.mois<b.mois?1:-1).map(m=>`<div class="row"><div class="l"><div class="t">${esc(monthLbl(m.mois))}</div><div class="s">Salaire ${money(num(m.salaire))}${num(m.autres)>0?` + autres rentrées ${money(num(m.autres))}`:""} · vie courante ${money(num(m.vie_courante_sur_salaire))} · poches ${money(num(m.mis_dans_les_poches))} · assurance vie ${money(num(m.assurance_vie))}</div></div><span class="n ${num(m.reste_sur_salaire)<0?"bad":"ok"}"><b>${num(m.reste_sur_salaire)>0?"+":""}${money(num(m.reste_sur_salaire))}</b></span></div>`).join("")}</div>
+    <p class="hint" style="margin:0">À droite : ce qui reste du salaire. Négatif veut dire que le salaire n'a pas tout couvert et que le compte SG a baissé. Depuis novembre, calculé tout seul à partir de tes opérations à la fin de chaque mois (ce que tes poches ont payé et la poche commune ne comptent pas).</p></section>`:""}`;
   el.querySelectorAll("[data-hv]").forEach(b=>b.onclick=()=>{S.histView=b.dataset.hv;render()});
   $("addSav").onclick=()=>{$("savForm").hidden=!$("savForm").hidden};
   $("savForm").onsubmit=e=>{e.preventDefault();S.savings.push({date:$("svDate").value||TODAY,assurance_vie:num($("svAv").value),livret_a:num($("svLa").value),ldd:num($("svLdd").value),poches_epargne:num($("svPo").value)});commit();toast("Relevé ajouté")};
@@ -1375,7 +1390,7 @@ if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceW
   get().then(t=>{mine=t});
   const check=async()=>{if(!mine||document.querySelector("dialog[open]"))return;const t=await get();if(t&&t!==mine){mine=null;location.reload()}};
   setInterval(check,600000);document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")check()})})();
-window.__budget={savAsk,bilanOf,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
+window.__budget={savAsk,bilanOf,liveMonths,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
 })();
 </script>
 </body>
