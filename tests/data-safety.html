@@ -89,7 +89,17 @@ function fakeSB(store){
  ok(L(36,36,30,20,30,false)===1,"a gap under 10 euros stays yellow");
  {const P=B.prepRows("2026-12");ok(P.length>0&&P.every(r=>r.prop%5===0&&r.prop>=0),"month preparation: proposals rounded to 5 euros");
   const PB=B.prepBase("2026-12",{save:0});ok(typeof PB.taken==="number"&&PB.fixesT>=0,"month preparation: what is left to live on is computed");
-  ok(B.bilanOf("2026-11").T.vie.budget>0,"month review computed");}
+  ok(B.bilanOf("2026-11").T.vie.budget>0,"month review computed");
+  const sk=Object.keys(B.S.accounts).find(k=>B.S.accounts[k].type==="shared"),sn=B.S.accounts[sk].name;
+  B.S.categories.push({name:sn,group:"poches"});B.S.budgets["2026-12"]={...(B.S.budgets["2026-12"]||{}),[sn]:250};
+  const t7=B.S.tx.find(t=>t.id==="t7");t7.cat="Courses";B.invalidate();
+  ok(B.allOps().find(o=>o.id==="t7").cat==="Poche commune","shared pocket: what leaves it is never counted as your spending, even if sorted by hand");
+  delete t7.cat;B.invalidate();
+  const PB2=B.prepBase("2026-12",{save:0});
+  ok(B.isSharedCat(sn)&&!PB2.sets.some(x=>x.name===sn)&&PB2.shared.some(x=>x.name===sn&&x.amount===250),"shared pocket top-up is not counted as taken from the month");
+  const RV=B.prepRevolut("2026-12",PB2,{Courses:300},null);
+  ok(RV.total%5===0&&RV.lines.some(l=>l.name===sn&&l.amount===250)&&RV.total>=250,"transfer to Revolut includes the shared pocket top-up, rounded to 5 (got "+RV.total+")");
+  B.S.categories.pop();delete B.S.budgets["2026-12"][sn];B.invalidate();}
  ok(L(60,900,300,2,30,true)===0&&L(250,900,300,5,30,true)===2,"early in the month one big purchase does not turn everything red");
  const r2t=x=>Math.round(x*100)/100;
  // pocket withdrawals: 50 taken out of a pocket, then a 67 purchase from the main account

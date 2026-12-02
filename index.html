@@ -356,9 +356,10 @@ const goodMerch=m=>!!m&&/[A-Z]{2}/.test(m);
 function classify(t){
   const a=accOf(t)||{},L=norm(t.label+" "+(t.cp||"")),m=merchant(t);
   let cat=null,note="",check=false,src="";
-  if(t.cat){cat=t.cat;src="toi"}
+  /* the shared pocket: what leaves it there is your partner's (you always move money to your own account first), never your spending */
+  if(a.type==="shared"){cat="Poche commune";note="Poche commune : pas compté dans tes dépenses"}
+  else if(t.cat){cat=t.cat;src="toi"}
   else if(goodMerch(m)&&S.learned[m]){cat=S.learned[m];src="appris"}
-  else if(a.type==="shared"){cat="Poche commune";note="Dépense partagée, payée par la poche commune"}
   else{
     if(S.settings.salaryMatch&&t.amount>500&&new RegExp(S.settings.salaryMatch,"i").test(L)){cat="Salaire";note="Salaire (finance le mois suivant)"}
     if(!cat)for(const {re,r} of compiledRules())if(re.test(L)){cat=r.cat;note=r.note||"";check=!!r.check;src="règle";break}
@@ -618,7 +619,7 @@ function pocketsHtml(ym){
 function bilanOf(ym){const T=monthTrack(ym),rows=T.rows.filter(r=>r.group==="vie");
   const over=rows.filter(r=>r.reel-r.budget>=5).sort((a,b)=>(b.reel-b.budget)-(a.reel-a.budget)).slice(0,3);
   const under=rows.filter(r=>r.budget-r.reel>=5).sort((a,b)=>(b.budget-b.reel)-(a.budget-a.reel)).slice(0,3);
-  const saved=r2(allOps().filter(o=>o.d.slice(0,7)===ym&&o.amount<0&&o.via==="Salaire"&&(catGroup(o.cat)==="epargne"||catGroup(o.cat)==="poches"||o.cat==="Assurance vie")).reduce((s,o)=>s-o.amount,0));
+  const saved=r2(allOps().filter(o=>o.d.slice(0,7)===ym&&o.amount<0&&o.via==="Salaire"&&(catGroup(o.cat)==="epargne"||(catGroup(o.cat)==="poches"&&!isSharedCat(o.cat))||o.cat==="Assurance vie")).reduce((s,o)=>s-o.amount,0));
   const pockets=r2(T.rows.reduce((s,r)=>s+r.pocket,0));
   return {ym,T,over,under,saved,pockets}}
 function bilanHtml(ym,withPrep){const B=bilanOf(ym),T=B.T,gap=r2(T.vie.reel-T.vie.budget),nx=addMonths(ym,1),done=prepDone(nx);
@@ -655,13 +656,31 @@ function prepIncome(ym){const si=salaryInfo(),last=si.last?r2(si.last.amount):r2
   return {salary:last,salaryDate:si.last?si.last.d:null,other}}
 /* what is already taken before everyday life: fixed costs (a cost paid by a pocket is left out, its top-up is counted),
    pocket top-ups and savings, projects to set aside for (those moved by a month are left out) */
+/* the shared pocket (with your partner): its top-up is a move between your accounts, not money set aside, because what you
+   take out of it and spend counts as your own spending, in its usual category. Counting both would count it twice. */
+const isSharedCat=name=>/commune/i.test(name)||Object.values(S.accounts).some(a=>a.type==="shared"&&a.name&&norm(a.name).replace(/^POCHE /,"")===norm(name).replace(/^POCHE /,""));
+/* where each planned line is paid from: learned from the last 3 months (share paid from Revolut on the salary);
+   with no history, pockets and everyday life are on Revolut, fixed costs and savings on SG. Cash comes from SG. */
+function revShare(name,group,ym){const lo=addMonths(ym,-3),ops=allOps().filter(o=>o.cat===name&&o.amount<0&&o.via==="Salaire"&&o.d.slice(0,7)>=lo&&o.d.slice(0,7)<ym);
+  const tot=ops.reduce((s,o)=>s-o.amount,0);if(tot<1)return group==="poches"||group==="vie"?1:0;
+  return ops.filter(o=>(accOf(o)||{}).bank==="revolut").reduce((s,o)=>s-o.amount,0)/tot}
+function prepRevolut(ym,B,vals,extra){const lines=[];const add=(name,group,amount,lbl)=>{const sh=revShare(name,group,ym),x=r2(num(amount)*sh);if(x>=1)lines.push({name:lbl||name,amount:x,part:sh<.99})};
+  for(const f of B.fixes)add(f.name,"fixes",f.amount);
+  for(const f of B.sets.concat(B.shared||[])){const c=S.categories.find(c=>c.name===f.name)||{};add(f.name,c.group||"poches",f.amount)}
+  for(const p of B.projects)if(!p.shifted&&p.amount>0)lines.push({name:p.name,amount:r2(p.amount),proj:true});
+  let vie=0,vieSg=0;for(const [k,v] of Object.entries(vals)){const sh=revShare(k,"vie",ym);vie+=v*sh;vieSg+=v*(1-sh)}
+  if(extra&&extra.amount>0){const sh=revShare(extra.cat,"vie",ym);vie+=extra.amount*sh}
+  const total=r2(lines.reduce((s,l)=>s+l.amount,0)+vie);
+  const sent=r2(S.tx.filter(t=>{const a=accOf(t)||{};return a.type==="main"&&a.bank==="revolut"&&t.amount>0&&(t.date||t.vdate||"").slice(0,7)===ym&&/OBA TOPUP/i.test(norm(t.label))}).reduce((s,t)=>s+num(t.amount),0));
+  return {lines,vie:r2(vie),total:round5(total),sent,left:Math.max(0,round5(total-sent))}}
 function prepBase(ym,o){o=o||{};const shift=o.shift||[];
   const fixes=S.categories.filter(c=>c.group==="fixes"&&!c.paidBy).map(c=>({name:c.name,amount:budgetOf(ym,c.name)}));
-  const sets=S.categories.filter(c=>c.group==="poches"||c.group==="epargne").map(c=>({name:c.name,amount:c.name==="Assurance vie"&&o.save!=null?num(o.save):budgetOf(ym,c.name)}));
+  const sets=S.categories.filter(c=>(c.group==="poches"&&!isSharedCat(c.name))||c.group==="epargne").map(c=>({name:c.name,amount:c.name==="Assurance vie"&&o.save!=null?num(o.save):budgetOf(ym,c.name)}));
+  const shared=S.categories.filter(c=>c.group==="poches"&&isSharedCat(c.name)).map(c=>({name:c.name,amount:budgetOf(ym,c.name)}));
   const projects=projectsForMonth(ym).map(x=>({id:x.p.id,name:(x.p.kind==="cadeau"?"Cadeau : ":"Projet : ")+x.p.label+(x.p.person?" pour "+x.p.person:""),amount:x.pl.monthly,date:x.pl.date,shifted:shift.includes(x.p.id)}));
   const sum=a=>r2(a.reduce((s,x)=>s+num(x.amount),0));
   const taken=r2(sum(fixes)+sum(sets)+sum(projects.filter(p=>!p.shifted)));
-  return {fixes,sets,projects,fixesT:sum(fixes),setsT:sum(sets),projT:sum(projects.filter(p=>!p.shifted)),taken}}
+  return {fixes,sets,shared,projects,fixesT:sum(fixes),setsT:sum(sets),projT:sum(projects.filter(p=>!p.shifted)),taken}}
 /* proposals: the average of the last months on the salary (pocket-paid part left out), pulled halfway towards the last
    month when spending is going up or down. Months mostly unsorted ("Autres", old imports) are left out. */
 function prepRows(ym){const past=[1,2,3].map(n=>addMonths(ym,-n)),T0=past.map(m=>monthTrack(m)),prev=T0[0];
@@ -706,6 +725,7 @@ function renderPrep(el,ym){const st=((S.settings.prep||{})[ym]||{}),A=st.answers
     <p class="hint" style="margin:0">Proposé : ta moyenne des derniers mois sur ton salaire (sans ce que tes poches ont payé, sans les mois mal classés), corrigée de moitié vers le mois dernier si ça monte ou baisse. Arrondi à 5 €.</p>
     <div class="list">${R.map(r=>`<div class="brow"><div class="bl"><div class="t">${esc(r.name)}</div><div class="s">moyenne ${money(r.avg)}${r.n>1&&Math.abs(r.trend)>=10?` · ${r.trend>0?"en hausse ↗":"en baisse ↘"}`:""} · prévu le mois dernier ${money(r.plan)}</div></div><label class="bi"><span>prévu</span><input class="bud" data-pr="${esc(r.name)}" type="number" step="5" inputmode="decimal" value="${val(r)}"></label></div>`).join("")}</div>
     <h3 class="gh">5. Est-ce que ça tient ?</h3><div id="prepSum"></div>
+    <h3 class="gh">6. Combien virer de SG vers Revolut</h3><div id="prepRev"></div>
     <div class="toolbar"><button class="primary" id="prepSave">Valider le budget de ${esc(mName)}</button></div>
   </section>`;
   const vals=()=>{const v={};el.querySelectorAll("[data-pr]").forEach(x=>v[x.dataset.pr]=num(x.value));return v};
@@ -715,11 +735,19 @@ function renderPrep(el,ym){const st=((S.settings.prep||{})[ym]||{}),A=st.answers
     $("prepTaken").innerHTML=`<div class="list">
       <details><summary class="row"><span class="l">Charges fixes</span><span class="n">−${money(B.fixesT)}</span></summary>${B.fixes.map(f=>`<div class="row"><span class="l s">${esc(f.name)}</span><span class="n s">${money(f.amount)}</span></div>`).join("")}</details>
       <details><summary class="row"><span class="l">Poches et épargne</span><span class="n">−${money(B.setsT)}</span></summary>${B.sets.map(f=>`<div class="row"><span class="l s">${esc(f.name)}</span><span class="n s">${money(f.amount)}</span></div>`).join("")}</details>
+      ${B.shared.length?`<details><summary class="row"><span class="l">Poche commune</span><span class="n">0 €</span></summary><p class="hint" style="margin:4px 0">${B.shared.map(f=>`${esc(f.name)} : ${money(f.amount)}`).join(", ")}. Pas compté ici : ce que tu en retires et dépenses compte déjà dans tes catégories. Il est bien compris dans le virement vers Revolut.</p></details>`:""}
       ${B.projects.length?`<details open><summary class="row"><span class="l">Projets et cadeaux à mettre de côté</span><span class="n">−${money(B.projT)}</span></summary>${B.projects.map(p=>`<div class="row"><span class="l s">${esc(p.name)}${p.date?` (pour le ${esc(dShort(p.date))})`:""}${p.shifted?` · <i>décalé d'un mois</i> <button class="ghost" data-unshift="${esc(p.id)}">annuler</button>`:""}</span><span class="n s">${p.shifted?"0 €":money(p.amount)}</span></div>`).join("")}</details>`:""}
       <div class="row"><span class="l"><b>Reste pour vivre</b> (rentrées ${money(X.income)})</span><b class="n">${money(X.left)}</b></div></div>`;
     const arbs=X.m<0?prepArbs(R,X.V,B,-X.m,X.save,W.cut):[];
     $("prepSum").innerHTML=`<div class="card ${X.m>=0?"l0":"l3"}"><span class="eyebrow">Vie courante prévue</span><span class="v">${money(X.vie)}</span><span class="hint">${X.m>=0?`Ça tient : il te reste ${money(X.m)} de marge. Tu peux les garder en coussin, ou les ajouter à une poche.`:`Il manque ${money(-X.m)}. Choisis des arbitrages ci-dessous, du plus facile au plus douloureux, jusqu'à revenir à zéro.`}</span></div>
       ${arbs.length?`<div class="list">${arbs.map((a,i)=>`<div class="row"><span class="l">${esc(a.t)}</span><button data-arb="${i}">+${money(a.gain)}</button></div>`).join("")}</div>`:""}`;
+    const RV=prepRevolut(ym,B,X.V,{amount:X.ea,cat:$("pqEvC").value});
+    $("prepRev").innerHTML=`<div class="card"><span class="eyebrow">À virer sur Revolut pour ${esc(mName)}</span><span class="v">${money(RV.total)}</span>
+      ${RV.sent>0?`<span class="hint">Déjà viré ce mois-ci : ${money(RV.sent)}. ${RV.left>0?`Il reste ${money(RV.left)} à virer.`:"C'est bon, rien à ajouter."}</span>`:""}</div>
+      <details><summary class="row"><span class="l">Le détail</span></summary>
+      ${RV.lines.map(l=>`<div class="row"><span class="l s">${esc(l.name)}${l.part?" (la part payée par Revolut)":""}</span><span class="n s">${money(l.amount)}</span></div>`).join("")}
+      <div class="row"><span class="l s">Vie courante payée avec la carte Revolut</span><span class="n s">${money(RV.vie)}</span></div>
+      <p class="hint" style="margin:4px 0">Calculé d'après où tu as payé chaque catégorie ces 3 derniers mois. Le reste (charges prélevées sur SG, carte SG, liquide) reste sur SG. Arrondi à 5 €.</p></details>`;
     $("prepSum").querySelectorAll("[data-arb]").forEach(b=>b.onclick=()=>{const a=arbs[+b.dataset.arb];
       if(a.k==="set")for(const c of a.ch){const x=el.querySelector(`[data-pr="${CSS.escape(c.cat)}"]`);if(x)x.value=c.to;if(a.cut)W.cut.push(c.cat)}
       else if(a.k==="shift")W.shift.push(a.id);else if(a.k==="save")$("pqSave").value=fmtIn(r2(X.save-a.gain));upd()});
@@ -734,7 +762,7 @@ function renderPrep(el,ym){const st=((S.settings.prep||{})[ym]||{}),A=st.answers
     if(bl&&ba>0&&!(A.big&&A.big.label===bl&&S.projects.some(p=>p.label===bl)))S.projects.push({id:"pr:"+newId(),kind:"achat",label:bl,amount:ba,date:bd||null,pocket:"",saved:0,note:"Ajouté en préparant "+monthLbl(ym).toLowerCase()});
     if(S.settings.saveGoal==null)S.settings.saveGoal=avB;
     (S.settings.prep||(S.settings.prep={}))[ym]={done:true,at:new Date().toISOString(),answers:{salary:num($("piSal").value),other:num($("piOther").value),event:X.ea>0?{label:$("pqEvL").value.trim(),amount:X.ea,cat:ec}:null,big:bl?{label:bl,amount:ba,date:bd}:null,save:X.save,shift:[...W.shift]},
-      summary:{vie:X.vie,saved:X.B.setsT,margin:X.m}};
+      summary:{vie:X.vie,saved:X.B.setsT,margin:X.m,revolut:prepRevolut(ym,X.B,X.V,{amount:X.ea,cat:ec}).total}};
     S.prep=null;S.prepWork=null;S.month=ym;commit();setTab("budget");
     toast(X.m>=0?`Ton plan de ${mName} tient : ${money(X.vie)} de vie courante, ${money(X.B.setsT)} mis de côté.`:`Plan de ${mName} enregistré, mais il manque encore ${money(-X.m)}.`)};
 }
@@ -1347,7 +1375,7 @@ if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceW
   get().then(t=>{mine=t});
   const check=async()=>{if(!mine||document.querySelector("dialog[open]"))return;const t=await get();if(t&&t!==mine){mine=null;location.reload()}};
   setInterval(check,600000);document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")check()})})();
-window.__budget={savAsk,bilanOf,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
+window.__budget={savAsk,bilanOf,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
 })();
 </script>
 </body>
