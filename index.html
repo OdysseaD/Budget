@@ -419,16 +419,18 @@ const PACE=new Set(["pace"]);
 /* how far off the plan you are, in 4 steps (green, yellow, light red, red). It looks at where the month will end at the
    current pace; before the 8th the pace means little, so it looks at the share already spent (green under 40 %,
    yellow 40 to 70 %, light red 70 to 100 %, red beyond).
-   green: ends at 95 % of the plan or less · yellow: 95 to 105 % · light red: 105 to 120 %, or already over by 10 % at most
-   red: beyond 120 %, or already more than 10 % over. A gap under 10 € never goes past yellow (a coffee is not a red). */
-const LEVEL_TXT=["dans les clous","juste","un peu au-dessus","au-dessus"];
+   green: ends at the plan or under (2 € / 1 % tolerance: a fixed charge paid in full is right on target)
+   yellow: up to 5 % over, or already over by at most 10 € / 5 % · light red: 5 to 20 %, or already over by 10 % at most
+   red: beyond 20 %, or already more than 10 % over. A gap under 10 € never goes past yellow (a coffee is not a red). */
+const LEVEL_TXT=["dans les clous","à surveiller","au-dessus","bien au-dessus"];
 function levelOf(reel,proj,budget,day,days,pace){
   if(budget<=0){const e=Math.max(reel,proj);return e<=2?0:e<10?1:e<50?2:3}
   if(pace&&day<8&&day<days){const y=reel/budget;return y<.4?0:y<.7?1:y<=1?2:3}
-  const est=Math.max(reel,proj);
+  const est=Math.max(reel,proj),tol=Math.max(2,budget*.01);
+  if(est<=budget+tol)return 0; /* spent exactly what was planned (a fixed charge paid in full) is right on target */
   const x=est/budget,gap=est-budget,over=reel-budget;
-  let l=x<=.95?0:x<=1.05?1:x<=1.2?2:3;
-  if(over>0)l=Math.max(l,over<=budget*.1?2:3);
+  let l=x<=1.05?1:x<=1.2?2:3;
+  if(over>tol)l=Math.max(l,over<=Math.max(10,budget*.05)?1:over<=budget*.1?2:3);
   if(gap<10&&over<10)l=Math.min(l,1);
   return l}
 function monthTrack(ym){
@@ -580,7 +582,7 @@ function renderBudget(){
   const ms=[...new Set([...monthsWithOps(),TODAY.slice(0,7),...(prepDone(addMonths(TODAY.slice(0,7),1))?[addMonths(TODAY.slice(0,7),1)]:[])])].sort().reverse();const ym=S.month&&ms.includes(S.month)?S.month:curMonth();
   const T=monthTrack(ym),adj=T.isCur?adjustments(T):[];
   const rowsOf=g=>T.rows.filter(r=>r.group===g).map(r=>`<div class="brow" data-cat="${esc(r.name)}"><div class="bl"><div class="t">${esc(r.name)} ${pillLv(r)}</div>
-    <div class="s">${money(r.total,true)} dépensés · ${r.reste<0?`<b class="bad">${money(-r.reste)} de trop</b>`:`reste ${money(r.reste)}`}${r.pocket>0?` · ${Math.abs(r.pocket-r.total)<.01?"payé par une poche":"dont "+money(r.pocket)+" par une poche"}${r.covered>0?` (${money(r2(r.pocket-r.covered))} dans le prévu, ${money(r.covered)} en plus, hors budget)`:""}`:""}</div>
+    <div class="s">${money(r.total,true)} dépensés · ${r.reste< -Math.max(2,r.budget*.01)?`<b class="bad">${money(-r.reste)} de trop</b>`:r.reste<=Math.max(2,r.budget*.01)&&r.budget>0&&r.total>0?`pile le prévu`:`reste ${money(r.reste)}`}${r.pocket>0?` · ${Math.abs(r.pocket-r.total)<.01?"payé par une poche":"dont "+money(r.pocket)+" par une poche"}${r.covered>0?` (${money(r2(r.pocket-r.covered))} dans le prévu, ${money(r.covered)} en plus, hors budget)`:""}`:""}</div>
     ${bar(r.reel,r.budget,"l"+r.niv)}</div>
     <label class="bi"><span>prévu</span><input class="bud" data-bud="${esc(r.name)}" type="number" step="1" inputmode="decimal" value="${r.budget}" aria-label="Prévu pour ${esc(r.name)}"></label></div>`).join("");
   el.innerHTML=`

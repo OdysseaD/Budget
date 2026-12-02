@@ -81,7 +81,8 @@ function fakeSB(store){
  // budget colours: green / yellow / light red / red
  const L=B.levelOf;
  ok(L(100,180,200,15,30,true)===0,"green when the month ends under 95 % of the plan");
- ok(L(100,200,200,15,30,true)===1,"yellow when it ends around the plan");
+ ok(L(100,200,200,15,30,true)===0&&L(863,863,863,30,30,false)===0&&L(26,26,25,30,30,false)===0,"green when it ends right on the plan (a fixed charge paid in full, 1 euro off)");
+ ok(L(100,208,200,15,30,true)===1,"yellow when it ends a little over");
  ok(L(120,230,200,15,30,true)===2,"light red when it ends 5 to 20 % over");
  ok(L(150,300,200,15,30,true)===3,"red when it ends more than 20 % over");
  ok(L(215,215,200,30,30,false)===2&&L(240,240,200,30,30,false)===3,"already over: light red up to 10 %, red beyond");
