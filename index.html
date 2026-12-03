@@ -510,11 +510,13 @@ function monthFlow(ym){const ops=allOps(),lo=addMonths(ym,-1)+"-15",hi=ym+"-15",
 function flowOf(ym){const F=monthFlow(ym),B=bilanOf(ym),inc=r2(F.sal+F.other),used=B.pockets,spentSal=r2(Math.max(0,F.spent-used));
   const lt=F.longTerm,shortPk=r2(F.poches-F.shared-(lt-F.av)),pk=r2(shortPk-used),cur=r2(F.net-lt-pk);
   return {ym,inc,spent:F.spent,spentSal,used,net:F.net,lt,shortPk,pk,cur,av:B.avGain,total:B.total}}
+/* months the bank data fully covers: operations from the 15th of the month before (when the salary that pays it arrives) */
+function flowMonths(){const d=allOps().filter(o=>o.acc!==CASH).map(o=>o.d).sort()[0];if(!d)return [];return monthsWithOps().filter(m=>m<TODAY.slice(0,7)&&addMonths(m,-1)+"-15">=d)}
 function flowHtml(ym){const X=flowOf(ym),mx=Math.max(X.inc,X.spent,1),w=v=>Math.max(0,Math.min(100,v/mx*100)).toFixed(1)+"%",sg=v=>(v>=0?"+":"−")+money(Math.abs(v));
   const seg=(v,c,t)=>v>0?`<span title="${esc(t)}" style="display:block;height:100%;width:${w(v)};background:${c}"></span>`:"";
   const bar=(segs)=>`<div style="display:flex;height:14px;border-radius:7px;overflow:hidden;background:var(--sunk);margin:4px 0 2px">${segs}</div>`;
-  const hist=[1,2,3,4,5,6].map(n=>addMonths(TODAY.slice(0,7),-n)).filter(m=>monthsWithOps().includes(m)).map(m=>flowOf(m));
-  return `<section class="panel sec" style="gap:10px" id="flow"><div class="top"><h2>Où est passé ton argent</h2>${monthPicker("flowM",ym,monthsWithOps().filter(m=>m<TODAY.slice(0,7)))}</div>
+  const hist=flowMonths().slice(0,6).map(m=>flowOf(m));
+  return `<section class="panel sec" style="gap:10px" id="flow"><div class="top"><h2>Où est passé ton argent</h2>${monthPicker("flowM",ym,flowMonths())}</div>
     <div><div class="row" style="border:0;padding:0"><span class="l"><b>Ce qui est rentré</b> <span class="s">salaire et autres rentrées</span></span><b class="n">${money(X.inc)}</b></div>${bar(seg(X.inc,"var(--income)","rentré"))}</div>
     <div><div class="row" style="border:0;padding:0"><span class="l"><b>Ce que tu as dépensé</b> <span class="s">vie courante et charges</span></span><b class="n">${money(X.spent)}</b></div>${bar(seg(X.spentSal,"var(--warn)","avec ton salaire")+seg(X.used,"var(--l1)","avec tes poches"))}
       <div class="s" style="font-size:.8rem;color:var(--muted)"><span style="color:var(--warn)">■</span> ${money(X.spentSal)} avec ton salaire · <span style="color:var(--l1)">■</span> ${money(X.used)} avec tes poches</div></div>
@@ -526,7 +528,7 @@ function flowHtml(ym){const X=flowOf(ym),mx=Math.max(X.inc,X.spent,1),w=v=>Math.
       ${X.av!=null?`<div class="row"><div class="l"><div class="t">En plus : les marchés</div><div class="s">ce que l'assurance vie a gagné ou perdu toute seule, hors versements</div></div><span class="n">${sg(X.av)}</span></div>`:""}
     </div>
     ${X.av!=null?`<p class="hint" style="margin:0">Au total, tu t'es enrichi de <b>${sg(X.total)}</b> ce mois-ci (c'est l'épargne nette du bilan).</p>`:""}
-    ${hist.length>1?`<div><b>Mois par mois</b><div class="list">${hist.map(h=>`<div class="row"><div class="l"><div class="t">${esc(monthLbl(h.ym))}</div><div class="s">rentré ${money(h.inc)} · dépensé ${money(h.spent)}</div></div><span class="n ${h.net>=0?"lv0":"lv3"}"><b>${sg(h.net)}</b></span></div>`).join("")}</div></div>`:""}
+    ${hist.length>1?`<div><b>Mois par mois</b> <span class="s" style="font-size:.8rem;color:var(--muted)">(rentré − dépensé, depuis que la banque est reliée)</span><div class="list">${hist.map(h=>`<div class="row"><div class="l"><div class="t">${esc(monthLbl(h.ym))}</div><div class="s">rentré ${money(h.inc)} · dépensé ${money(h.spent)}</div></div><span class="n ${h.net>=0?"lv0":"lv3"}"><b>${sg(h.net)}</b></span></div>`).join("")}</div></div>`:""}
   </section>`}
 /* months after the imported history (only finished ones) */
 function liveMonths(){const have=new Set(S.months.map(m=>m.mois)),last=[...have].sort().pop()||"2026-10",out=[],cur=TODAY.slice(0,7);
@@ -1115,7 +1117,7 @@ function renderHistory(){
   const sav=[...S.savings].sort((a,b)=>a.date<b.date?-1:1).map(s=>({...s,lbl:dShort(s.date)+" "+s.date.slice(2,4),total:r2(num(s.assurance_vie)+num(s.livret_a)+num(s.ldd)+num(s.poches_epargne))}));
   const last=sav[sav.length-1];
   el.innerHTML=seg+`
-  ${(()=>{const fm=monthsWithOps().filter(m=>m<TODAY.slice(0,7)),f=S.flowMonth&&fm.includes(S.flowMonth)?S.flowMonth:fm[0];return f?flowHtml(f):""})()}
+  ${(()=>{const fm=flowMonths(),f=S.flowMonth&&fm.includes(S.flowMonth)?S.flowMonth:fm[0];return f?flowHtml(f):""})()}
   <section class="panel sec" style="gap:10px" id="savings"><div class="top"><h2>Ton épargne</h2><button id="addSav">+ Nouveau relevé</button></div>
     ${last?`<div class="cards"><div class="card"><span class="eyebrow">Total au ${esc(dLong(last.date))}</span><span class="v">${money(last.total)}</span><span class="hint">assurance vie ${money(num(last.assurance_vie))} · Livret A ${money(num(last.livret_a))} · LDD ${money(num(last.ldd))} · poches ${money(num(last.poches_epargne))}</span></div></div>`:""}
     ${lineChart(sav,["assurance_vie","livret_a","ldd","poches_epargne"],"lbl")}
