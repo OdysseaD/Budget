@@ -515,7 +515,7 @@ function flowMonths(){const d=allOps().filter(o=>o.acc!==CASH).map(o=>o.d).sort(
 function flowHtml(ym){const X=flowOf(ym),mx=Math.max(X.inc,X.spent,1),w=v=>Math.max(0,Math.min(100,v/mx*100)).toFixed(1)+"%",sg=v=>(v>=0?"+":"−")+money(Math.abs(v));
   const seg=(v,c,t)=>v>0?`<span title="${esc(t)}" style="display:block;height:100%;width:${w(v)};background:${c}"></span>`:"";
   const bar=(segs)=>`<div style="display:flex;height:14px;border-radius:7px;overflow:hidden;background:var(--sunk);margin:4px 0 2px">${segs}</div>`;
-  const hist=flowMonths().slice(0,6).map(m=>flowOf(m));
+  const fmm=flowMonths(),hist=fmm.map(m=>flowOf(m)).concat(S.months.filter(m=>!fmm.includes(m.mois)&&num(m.depenses_totales)>0).map(m=>({ym:m.mois,inc:num(m.revenu_du_mois||m.salaire),spent:num(m.depenses_totales),net:r2(num(m.revenu_du_mois||m.salaire)-num(m.depenses_totales)),xl:true}))).sort((a,b)=>a.ym<b.ym?1:-1).slice(0,12);
   return `<section class="panel sec" style="gap:10px" id="flow"><div class="top"><h2>Où est passé ton argent</h2>${monthPicker("flowM",ym,flowMonths())}</div>
     <div><div class="row" style="border:0;padding:0"><span class="l"><b>Ce qui est rentré</b> <span class="s">salaire et autres rentrées</span></span><b class="n">${money(X.inc)}</b></div>${bar(seg(X.inc,"var(--income)","rentré"))}</div>
     <div><div class="row" style="border:0;padding:0"><span class="l"><b>Ce que tu as dépensé</b> <span class="s">vie courante et charges</span></span><b class="n">${money(X.spent)}</b></div>${bar(seg(X.spentSal,"var(--warn)","avec ton salaire")+seg(X.used,"var(--l1)","avec tes poches"))}
@@ -528,7 +528,7 @@ function flowHtml(ym){const X=flowOf(ym),mx=Math.max(X.inc,X.spent,1),w=v=>Math.
       ${X.av!=null?`<div class="row"><div class="l"><div class="t">En plus : les marchés</div><div class="s">ce que l'assurance vie a gagné ou perdu toute seule, hors versements</div></div><span class="n">${sg(X.av)}</span></div>`:""}
     </div>
     ${X.av!=null?`<p class="hint" style="margin:0">Au total, tu t'es enrichi de <b>${sg(X.total)}</b> ce mois-ci (c'est l'épargne nette du bilan).</p>`:""}
-    ${hist.length>1?`<div><b>Mois par mois</b> <span class="s" style="font-size:.8rem;color:var(--muted)">(rentré − dépensé, depuis que la banque est reliée)</span><div class="list">${hist.map(h=>`<div class="row"><div class="l"><div class="t">${esc(monthLbl(h.ym))}</div><div class="s">rentré ${money(h.inc)} · dépensé ${money(h.spent)}</div></div><span class="n ${h.net>=0?"lv0":"lv3"}"><b>${sg(h.net)}</b></span></div>`).join("")}</div></div>`:""}
+    ${hist.length>1?`<div><b>Mois par mois</b> <span class="s" style="font-size:.8rem;color:var(--muted)">(rentré − dépensé)</span><div class="list">${hist.map(h=>`<div class="row"><div class="l"><div class="t">${esc(monthLbl(h.ym))}</div><div class="s">rentré ${money(h.inc)} · dépensé ${money(h.spent)}${h.xl?" · d'après ton Excel":""}</div></div><span class="n ${h.net>=0?"lv0":"lv3"}"><b>${sg(h.net)}</b></span></div>`).join("")}</div></div>`:""}
   </section>`}
 /* months after the imported history (only finished ones) */
 function liveMonths(){const have=new Set(S.months.map(m=>m.mois)),last=[...have].sort().pop()||"2026-10",out=[],cur=TODAY.slice(0,7);
