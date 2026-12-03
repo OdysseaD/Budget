@@ -92,7 +92,8 @@ function fakeSB(store){
   ok(B.bilanOf("2026-11").T.vie.budget>0,"month review computed");
   {const keep=B.S.months.splice(0,B.S.months.length,{mois:"2026-09",salaire:1});const n0=B.S.tx.length;
    B.S.tx.push({id:"lm1",acc:"#bbb222",bank:"x",date:"2026-09-28",vdate:"",amount:3000,currency:"EUR",label:"PAIE",cp:"",cat:"Salaire"},{id:"lm2",acc:"#bbb222",bank:"x",date:"2026-10-05",vdate:"",amount:-100,currency:"EUR",label:"MARCHE",cp:"",cat:"Courses"},{id:"lm3",acc:"#bbb222",bank:"x",date:"2026-10-06",vdate:"",amount:-1500,currency:"EUR",label:"AV",cp:"",cat:"Assurance vie"});B.invalidate();
-   const LM=B.liveMonths();B.S.tx.splice(n0);B.S.months.splice(0,B.S.months.length,...keep);B.invalidate();const O=LM.find(m=>m.mois==="2026-10")||{};
+   const LM=B.liveMonths(),MF=B.monthFlow("2026-10");
+   ok(Math.abs(MF.net-(MF.sal+MF.other-MF.spent))<.01&&MF.longTerm>=1500&&MF.saved>=MF.longTerm-0.01,"month review: long-term savings and net savings (income minus everything spent) (net "+MF.net+")");B.S.tx.splice(n0);B.S.months.splice(0,B.S.months.length,...keep);B.invalidate();const O=LM.find(m=>m.mois==="2026-10")||{};
    ok(O.salaire===3000&&O.vie_courante_sur_salaire===100&&O.assurance_vie===1500&&!LM.some(m=>m.mois>="2026-11")&&LM.every(m=>m.mois<"2026-11"&&Math.abs(m.reste_sur_salaire-(m.salaire+m.autres-m.vie_courante_sur_salaire-m.mis_dans_les_poches-m.assurance_vie))<.01),"finished months after the imported history are computed from the operations (got "+LM.map(m=>m.mois).join(",")+")");}
   const sk=Object.keys(B.S.accounts).find(k=>B.S.accounts[k].type==="shared"),sn=B.S.accounts[sk].name;
   B.S.categories.push({name:sn,group:"poches"});B.S.budgets["2026-12"]={...(B.S.budgets["2026-12"]||{}),[sn]:250};

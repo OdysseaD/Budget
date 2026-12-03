@@ -483,24 +483,32 @@ function treasuryNow(){
 /* months after the imported history, computed from the operations: the salary that paid the month (received from the
    15th of the month before), what everyday life and fixed costs took on it (what pockets paid left out), pocket top-ups
    (all of them, the shared one too: this is cash leaving the salary) and life insurance. Only finished months. */
-function liveMonths(){const have=new Set(S.months.map(m=>m.mois)),last=[...have].sort().pop()||"2026-10",out=[];
-  const ops=allOps(),cur=TODAY.slice(0,7);
-  for(let ym=addMonths(last,1);ym<cur;ym=addMonths(ym,1)){if(have.has(ym))continue;
-    const lo=addMonths(ym,-1)+"-15",hi=ym+"-15",onSal=o=>o.via==="Salaire"&&o.d.slice(0,7)===ym&&o.amount<0;
-    const sal=r2(ops.filter(o=>o.cat==="Salaire"&&o.amount>0&&o.d>=lo&&o.d<hi).reduce((s,o)=>s+o.amount,0));
-    const other=r2(ops.filter(o=>o.cat==="Autres revenus"&&o.amount>0&&o.d.slice(0,7)===ym).reduce((s,o)=>s+o.amount,0));
-    const T=monthTrack(ym),vie0=r2(T.rows.filter(r=>r.group==="vie"||r.group==="fixes").reduce((s,r)=>s+Math.max(0,r.total-r.pocket),0));
-    /* pocket top-ups: the bank line ("To EUR …") rarely names the pocket, so a pocket with no sorted top-up counts its planned amount */
-    const act=c=>r2(-ops.filter(o=>onSal(o)&&o.cat===c).reduce((s,o)=>s+o.amount,0));
-    const poches=r2(S.categories.filter(c=>c.group==="poches").reduce((s,c)=>s+(act(c.name)||budgetOf(ym,c.name)),0)
-      +S.categories.filter(c=>c.group==="epargne"&&c.name!=="Assurance vie").reduce((s,c)=>s+act(c.name),0)+(S.categories.some(c=>c.name==="Arrondis Risparmi")?0:act("Arrondis Risparmi")));
-    /* money taken back from a pocket to the main account and spent: already left out when linked to a purchase, otherwise left out here */
-    const back=r2(ops.filter(o=>o.d.slice(0,7)===ym&&o.amount>0&&o.cat==="Interne"&&(accOf(o)||{}).type==="main"&&(accOf(o)||{}).bank==="revolut"&&/^TO EUR|^FROM EUR/.test(norm(o.label))).reduce((s,o)=>s+o.amount,0));
-    const linked=r2(ops.filter(o=>o.d.slice(0,7)===ym&&o.pocketCover).reduce((s,o)=>s+Math.min(num(o.pocketCover.amount),-o.amount),0));
-    const av=r2(-ops.filter(o=>onSal(o)&&o.cat==="Assurance vie").reduce((s,o)=>s+o.amount,0));
-    const vie=r2(Math.max(0,vie0-Math.max(0,back-linked)));
-    if(!sal&&!vie)continue;
-    out.push({mois:ym,live:true,salaire:sal,autres:other,vie_courante_sur_salaire:vie,mis_dans_les_poches:poches,assurance_vie:av,reste_sur_salaire:r2(sal+other-vie-poches-av)})}
+/* what came in and where it went, for one month. Plain sums on the operations, no AI.
+   - salary: the one that paid the month (received from the 15th of the month before); other income of the month
+   - vie: everyday life and fixed costs paid by the salary (what pockets paid is left out, linked or not)
+   - poches: pocket top-ups (the bank line "To EUR …" rarely names the pocket, so an unsorted top-up counts its planned amount)
+   - longTerm: money that leaves for good: life insurance, savings accounts, Risparmi
+   - net: income minus everything really spent, pocket-paid spending included. Pockets are short-term savings: using them is
+     normal, it only means that part of what was set aside came back out. The shared pocket top-up counts as spent
+     (it pays shared spending), and is not counted as set aside. */
+function monthFlow(ym){const ops=allOps(),lo=addMonths(ym,-1)+"-15",hi=ym+"-15",onSal=o=>o.via==="Salaire"&&o.d.slice(0,7)===ym&&o.amount<0;
+  const sal=r2(ops.filter(o=>o.cat==="Salaire"&&o.amount>0&&o.d>=lo&&o.d<hi).reduce((s,o)=>s+o.amount,0));
+  const other=r2(ops.filter(o=>o.cat==="Autres revenus"&&o.amount>0&&o.d.slice(0,7)===ym).reduce((s,o)=>s+o.amount,0));
+  const T=monthTrack(ym),R=T.rows.filter(r=>r.group==="vie"||r.group==="fixes"),vie0=r2(R.reduce((s,r)=>s+Math.max(0,r.total-r.pocket),0)),spent=r2(R.reduce((s,r)=>s+r.total,0));
+  const act=c=>r2(-ops.filter(o=>onSal(o)&&o.cat===c).reduce((s,o)=>s+o.amount,0)),top=c=>act(c.name)||budgetOf(ym,c.name);
+  const pk=S.categories.filter(c=>c.group==="poches"),shared=r2(pk.filter(c=>isSharedCat(c.name)).reduce((s,c)=>s+top(c),0));
+  const risp=r2(pk.filter(c=>/risparmi/i.test(c.name)).reduce((s,c)=>s+top(c),0)+(S.categories.some(c=>c.name==="Arrondis Risparmi")?0:act("Arrondis Risparmi")));
+  const epg=r2(S.categories.filter(c=>c.group==="epargne"&&c.name!=="Assurance vie").reduce((s,c)=>s+act(c.name),0));
+  const poches=r2(pk.reduce((s,c)=>s+top(c),0)+epg+(S.categories.some(c=>c.name==="Arrondis Risparmi")?0:act("Arrondis Risparmi")));
+  const back=r2(ops.filter(o=>o.d.slice(0,7)===ym&&o.amount>0&&o.cat==="Interne"&&(accOf(o)||{}).type==="main"&&(accOf(o)||{}).bank==="revolut"&&/^TO EUR|^FROM EUR/.test(norm(o.label))).reduce((s,o)=>s+o.amount,0));
+  const linked=r2(ops.filter(o=>o.d.slice(0,7)===ym&&o.pocketCover).reduce((s,o)=>s+Math.min(num(o.pocketCover.amount),-o.amount),0));
+  const av=r2(-ops.filter(o=>onSal(o)&&o.cat==="Assurance vie").reduce((s,o)=>s+o.amount,0));
+  const vie=r2(Math.max(0,vie0-Math.max(0,back-linked)));
+  return {ym,sal,other,vie,poches,shared,av,longTerm:r2(av+epg+risp),saved:r2(poches-shared+av),spent:r2(spent+shared),net:r2(sal+other-spent-shared),reste:r2(sal+other-vie-poches-av)}}
+/* months after the imported history (only finished ones) */
+function liveMonths(){const have=new Set(S.months.map(m=>m.mois)),last=[...have].sort().pop()||"2026-10",out=[],cur=TODAY.slice(0,7);
+  for(let ym=addMonths(last,1);ym<cur;ym=addMonths(ym,1)){if(have.has(ym))continue;const F=monthFlow(ym);if(!F.sal&&!F.vie)continue;
+    out.push({mois:ym,live:true,salaire:F.sal,autres:F.other,vie_courante_sur_salaire:F.vie,mis_dans_les_poches:F.poches,assurance_vie:F.av,reste_sur_salaire:F.reste})}
   return out}
 function salaryInfo(){
   const sal=allOps().filter(o=>o.cat==="Salaire"&&o.amount>500).sort((a,b)=>a.d<b.d?1:-1);
@@ -652,13 +660,14 @@ function pocketsHtml(ym){
 function bilanOf(ym){const T=monthTrack(ym),rows=T.rows.filter(r=>r.group==="vie");
   const over=rows.filter(r=>r.reel-r.budget>=5).sort((a,b)=>(b.reel-b.budget)-(a.reel-a.budget)).slice(0,3);
   const under=rows.filter(r=>r.budget-r.reel>=5).sort((a,b)=>(b.budget-b.reel)-(a.budget-a.reel)).slice(0,3);
-  const saved=r2(allOps().filter(o=>o.d.slice(0,7)===ym&&o.amount<0&&o.via==="Salaire"&&(catGroup(o.cat)==="epargne"||(catGroup(o.cat)==="poches"&&!isSharedCat(o.cat))||o.cat==="Assurance vie")).reduce((s,o)=>s-o.amount,0));
-  const pockets=r2(T.rows.reduce((s,r)=>s+r.pocket,0));
-  return {ym,T,over,under,saved,pockets}}
+  const F=monthFlow(ym),pockets=r2(T.rows.reduce((s,r)=>s+r.pocket,0));
+  return {ym,T,over,under,saved:F.saved,longTerm:F.longTerm,net:F.net,income:r2(F.sal+F.other),spent:F.spent,pockets}}
 function bilanHtml(ym,withPrep){const B=bilanOf(ym),T=B.T,gap=r2(T.vie.reel-T.vie.budget),nx=addMonths(ym,1),done=prepDone(nx);
   return `<section class="panel sec" style="gap:10px" id="bilan"><div class="top"><h2>Bilan de ${esc(monthLbl(ym).toLowerCase())}</h2>${withPrep&&nx>=TODAY.slice(0,7)&&prepTarget()!==nx?`<button class="${done?"ghost":"primary"}" data-prep="${nx}">${done?"Revoir":"Préparer"} ${esc(monthLbl(nx).split(" ")[0].toLowerCase())}</button>`:""}</div>
     <div class="cards"><div class="card l${T.vie.niv}"><span class="eyebrow">Vie courante · <span class="lv${T.vie.niv}">${LEVEL_TXT[T.vie.niv]}</span></span><span class="v">${money(T.vie.reel)}</span><span class="hint">sur ${money(T.vie.budget)} prévus · ${gap>0?`${money(gap)} de plus`:`${money(-gap)} de moins`}</span></div>
-      <div class="card"><span class="eyebrow">Mis de côté</span><span class="v">${money(B.saved)}</span><span class="hint">épargne et poches, depuis ton salaire</span></div>
+      <div class="card"><span class="eyebrow">Mis de côté</span><span class="v">${money(B.saved)}</span><span class="hint">versé dans tes poches et ton épargne, depuis ton salaire</span>
+        <span class="hint" style="margin-top:6px">dont <b>${money(B.longTerm)}</b> d'épargne à long terme (assurance vie, livrets, Risparmi)</span>
+        ${B.income>0?`<span class="hint">Net, poches comprises : <b class="${B.net>=0?"lv0":"lv3"}">${B.net>=0?"+":""}${money(B.net)}</b> : ce qui reste de tes revenus (${money(B.income)}) une fois tout payé, même ce que tes poches ont payé (${money(B.spent)} en tout).</span>`:""}</div>
       <div class="card"><span class="eyebrow">Payé par tes poches</span><span class="v">${money(B.pockets)}</span><span class="hint">de l'argent mis de côté avant</span></div></div>
     ${(()=>{const tot=x=>r2(num(x.assurance_vie)+num(x.livret_a)+num(x.ldd)+num(x.poches_epargne)),end=ym+"-"+pad(daysIn(ym)),sv=[...S.savings].sort((a,b)=>a.date<b.date?-1:1);
       const at=sv.filter(x=>x.date<=addDays(end,5)&&x.date>=addDays(end,-2)).pop(),before=at&&sv.filter(x=>x.date<addDays(end,-20)).pop();
@@ -1416,7 +1425,7 @@ if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceW
   get().then(t=>{mine=t});
   const check=async()=>{if(!mine||document.querySelector("dialog[open]"))return;const t=await get();if(t&&t!==mine){mine=null;location.reload()}};
   setInterval(check,600000);document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")check()})})();
-window.__budget={savAsk,bilanOf,liveMonths,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
+window.__budget={savAsk,bilanOf,liveMonths,monthFlow,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
 })();
 </script>
 </body>
