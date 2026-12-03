@@ -90,6 +90,7 @@ function fakeSB(store){
  {const P=B.prepRows("2026-12");ok(P.length>0&&P.every(r=>r.prop%5===0&&r.prop>=0),"month preparation: proposals rounded to 5 euros");
   const PB=B.prepBase("2026-12",{save:0});ok(typeof PB.taken==="number"&&PB.fixesT>=0,"month preparation: what is left to live on is computed");
   ok(B.bilanOf("2026-11").T.vie.budget>0,"month review computed");
+  {const X=B.flowOf("2026-11");ok(Math.abs(X.lt+X.pk+X.cur-X.net)<.02&&Math.abs(X.spentSal+X.used-X.spent)<.02,"money flow: what is left splits exactly into long-term savings, pockets and current accounts");}
   {const n=B.S.savings.length;B.S.savings.push({date:"2026-10-31",assurance_vie:10000},{date:"2026-11-30",assurance_vie:10100});const R=B.bilanOf("2026-11");B.S.savings.splice(n);
    ok(R.avGain===r2t0(100-B.monthFlow("2026-11").av)&&Math.abs(R.total-(R.net+R.avGain))<.01,"net savings adds what the markets did to the life insurance, payments left out (gain "+R.avGain+")");}
   {const keep=B.S.months.splice(0,B.S.months.length,{mois:"2026-09",salaire:1});const n0=B.S.tx.length;

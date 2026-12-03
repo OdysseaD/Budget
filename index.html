@@ -505,6 +505,29 @@ function monthFlow(ym){const ops=allOps(),lo=addMonths(ym,-1)+"-15",hi=ym+"-15",
   const av=r2(-ops.filter(o=>onSal(o)&&o.cat==="Assurance vie").reduce((s,o)=>s+o.amount,0));
   const vie=r2(Math.max(0,vie0-Math.max(0,back-linked)));
   return {ym,sal,other,vie,poches,shared,av,longTerm:r2(av+epg+risp),saved:r2(poches-shared+av),spent,net:r2(sal+other-spent),reste:r2(sal+other-vie-poches-av)}}
+/* where the money of a month went, in plain words: what came in, what was spent (with the salary or with pockets),
+   what is left, and where that left part went (long-term savings, pockets, current accounts, markets) */
+function flowOf(ym){const F=monthFlow(ym),B=bilanOf(ym),inc=r2(F.sal+F.other),used=B.pockets,spentSal=r2(Math.max(0,F.spent-used));
+  const lt=F.longTerm,shortPk=r2(F.poches-F.shared-(lt-F.av)),pk=r2(shortPk-used),cur=r2(F.net-lt-pk);
+  return {ym,inc,spent:F.spent,spentSal,used,net:F.net,lt,shortPk,pk,cur,av:B.avGain,total:B.total}}
+function flowHtml(ym){const X=flowOf(ym),mx=Math.max(X.inc,X.spent,1),w=v=>Math.max(0,Math.min(100,v/mx*100)).toFixed(1)+"%",sg=v=>(v>=0?"+":"−")+money(Math.abs(v));
+  const seg=(v,c,t)=>v>0?`<span title="${esc(t)}" style="display:block;height:100%;width:${w(v)};background:${c}"></span>`:"";
+  const bar=(segs)=>`<div style="display:flex;height:14px;border-radius:7px;overflow:hidden;background:var(--sunk);margin:4px 0 2px">${segs}</div>`;
+  const hist=[1,2,3,4,5,6].map(n=>addMonths(TODAY.slice(0,7),-n)).filter(m=>monthsWithOps().includes(m)).map(m=>flowOf(m));
+  return `<section class="panel sec" style="gap:10px" id="flow"><div class="top"><h2>Où est passé ton argent</h2>${monthPicker("flowM",ym,monthsWithOps().filter(m=>m<TODAY.slice(0,7)))}</div>
+    <div><div class="row" style="border:0;padding:0"><span class="l"><b>Ce qui est rentré</b> <span class="s">salaire et autres rentrées</span></span><b class="n">${money(X.inc)}</b></div>${bar(seg(X.inc,"var(--income)","rentré"))}</div>
+    <div><div class="row" style="border:0;padding:0"><span class="l"><b>Ce que tu as dépensé</b> <span class="s">vie courante et charges</span></span><b class="n">${money(X.spent)}</b></div>${bar(seg(X.spentSal,"var(--warn)","avec ton salaire")+seg(X.used,"var(--l1)","avec tes poches"))}
+      <div class="s" style="font-size:.8rem;color:var(--muted)"><span style="color:var(--warn)">■</span> ${money(X.spentSal)} avec ton salaire · <span style="color:var(--l1)">■</span> ${money(X.used)} avec tes poches</div></div>
+    <div class="card ${X.net>=0?"l0":"l3"}"><span class="eyebrow">Ce qui reste</span><span class="v">${sg(X.net)}</span><span class="hint">rentré − dépensé. Voici où c'est allé :</span></div>
+    <div class="list">
+      <div class="row"><div class="l"><div class="t">Épargne à long terme</div><div class="s">assurance vie, livrets, Risparmi : de l'argent qui reste de côté</div></div><span class="n">${sg(X.lt)}</span></div>
+      <div class="row"><div class="l"><div class="t">Tes poches</div><div class="s">${money(X.shortPk)} versés − ${money(X.used)} utilisés. Les poches servent à ça : elles montent, puis tu t'en sers.</div></div><span class="n">${sg(X.pk)}</span></div>
+      <div class="row"><div class="l"><div class="t">Tes comptes SG et Revolut</div><div class="s">le reste, calculé (à quelques euros près : la poche commune et les remboursements jouent un peu)${X.cur<0?" : négatif, le compte a baissé":""}</div></div><span class="n">${sg(X.cur)}</span></div>
+      ${X.av!=null?`<div class="row"><div class="l"><div class="t">En plus : les marchés</div><div class="s">ce que l'assurance vie a gagné ou perdu toute seule, hors versements</div></div><span class="n">${sg(X.av)}</span></div>`:""}
+    </div>
+    ${X.av!=null?`<p class="hint" style="margin:0">Au total, tu t'es enrichi de <b>${sg(X.total)}</b> ce mois-ci (c'est l'épargne nette du bilan).</p>`:""}
+    ${hist.length>1?`<div><b>Mois par mois</b><div class="list">${hist.map(h=>`<div class="row"><div class="l"><div class="t">${esc(monthLbl(h.ym))}</div><div class="s">rentré ${money(h.inc)} · dépensé ${money(h.spent)}</div></div><span class="n ${h.net>=0?"lv0":"lv3"}"><b>${sg(h.net)}</b></span></div>`).join("")}</div></div>`:""}
+  </section>`}
 /* months after the imported history (only finished ones) */
 function liveMonths(){const have=new Set(S.months.map(m=>m.mois)),last=[...have].sort().pop()||"2026-10",out=[],cur=TODAY.slice(0,7);
   for(let ym=addMonths(last,1);ym<cur;ym=addMonths(ym,1)){if(have.has(ym))continue;const F=monthFlow(ym);if(!F.sal&&!F.vie)continue;
@@ -1096,6 +1119,7 @@ function renderHistory(){
     ${lineChart(sav,["assurance_vie","livret_a","ldd","poches_epargne"],"lbl")}
     <form id="savForm" class="sec" hidden style="gap:8px"><div class="two"><div class="field"><label for="svDate">Date</label><input id="svDate" type="date" value="${TODAY}"></div><div class="field"><label for="svAv">Assurance vie</label><input id="svAv" type="number" step="0.01" value="${last?num(last.assurance_vie):""}"></div><div class="field"><label for="svLa">Livret A</label><input id="svLa" type="number" step="0.01" value="${last?num(last.livret_a):""}"></div><div class="field"><label for="svLdd">LDD</label><input id="svLdd" type="number" step="0.01" value="${last?num(last.ldd):""}"></div><div class="field"><label for="svPo">Poches d'épargne</label><input id="svPo" type="number" step="0.01" value="${last?num(last.poches_epargne):""}"></div></div><div class="toolbar"><button class="primary">Ajouter ce relevé</button></div><p class="hint" style="margin:0">L'assurance vie n'est pas reliée à la banque : recopie sa valeur depuis ton espace en ligne.</p></form>
   </section>
+  ${(()=>{const fm=monthsWithOps().filter(m=>m<TODAY.slice(0,7)),f=S.flowMonth&&fm.includes(S.flowMonth)?S.flowMonth:fm[0];return f?flowHtml(f):""})()}
   <section class="panel sec" style="gap:10px" id="treasury"><h2>Ta trésorerie, fin de mois</h2>
     <p class="hint" style="margin:0">Tout ton argent disponible : comptes SG et Revolut, plus les poches. Le dernier point est l'estimation d'aujourd'hui.</p>
     ${multiChart(bal.map(b=>({...b,total:r2(num(b.sg)+num(b.revolut)+num(b.poches)),lbl:b.est?"auj.":b.lbl})),[{k:"total",l:"Total",c:"var(--ink)",w:3},{k:"sg",l:"SG",c:"var(--accent)"},{k:"poches",l:"Poches",c:"var(--warn)"},{k:"revolut",l:"Revolut",c:"var(--income)",dash:true}],"lbl")}
@@ -1105,6 +1129,7 @@ function renderHistory(){
     <div class="list">${[...S.months,...PM].sort((a,b)=>a.mois<b.mois?1:-1).map(m=>`<div class="row"><div class="l"><div class="t">${esc(monthLbl(m.mois))}</div><div class="s">Salaire ${money(num(m.salaire))}${num(m.autres)>0?` + autres rentrées ${money(num(m.autres))}`:""} · vie courante ${money(num(m.vie_courante_sur_salaire))} · poches ${money(num(m.mis_dans_les_poches))} · assurance vie ${money(num(m.assurance_vie))}</div></div><span class="n ${num(m.reste_sur_salaire)<0?"bad":"ok"}"><b>${num(m.reste_sur_salaire)>0?"+":""}${money(num(m.reste_sur_salaire))}</b></span></div>`).join("")}</div>
     <p class="hint" style="margin:0">À droite : ce qui reste du salaire. Négatif veut dire que le salaire n'a pas tout couvert et que le compte SG a baissé. Depuis novembre, calculé tout seul à partir de tes opérations à la fin de chaque mois (ce que tes poches ont payé ne compte pas dans la vie courante, puisque c'est l'argent déjà versé dans les poches).</p></section>`:""}`;
   el.querySelectorAll("[data-hv]").forEach(b=>b.onclick=()=>{S.histView=b.dataset.hv;render()});
+  const fp=$("flowM");if(fp)fp.onchange=e=>{S.flowMonth=e.target.value;render()};
   $("addSav").onclick=()=>{$("savForm").hidden=!$("savForm").hidden};
   $("savForm").onsubmit=e=>{e.preventDefault();S.savings.push({date:$("svDate").value||TODAY,assurance_vie:num($("svAv").value),livret_a:num($("svLa").value),ldd:num($("svLdd").value),poches_epargne:num($("svPo").value)});commit();toast("Relevé ajouté")};
 }
@@ -1429,7 +1454,7 @@ if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceW
   get().then(t=>{mine=t});
   const check=async()=>{if(!mine||document.querySelector("dialog[open]"))return;const t=await get();if(t&&t!==mine){mine=null;location.reload()}};
   setInterval(check,600000);document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")check()})})();
-window.__budget={savAsk,bilanOf,liveMonths,monthFlow,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
+window.__budget={savAsk,bilanOf,liveMonths,monthFlow,flowOf,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
 })();
 </script>
 </body>
