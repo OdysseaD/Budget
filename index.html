@@ -1131,7 +1131,7 @@ function renderHistory(){
   el.querySelectorAll("[data-hv]").forEach(b=>b.onclick=()=>{S.histView=b.dataset.hv;render()});
   const fp=$("flowM");if(fp)fp.onchange=e=>{S.flowMonth=e.target.value;render()};
   $("addSav").onclick=()=>{$("savForm").hidden=!$("savForm").hidden};
-  $("savForm").onsubmit=e=>{e.preventDefault();S.savings.push({date:$("svDate").value||TODAY,assurance_vie:num($("svAv").value),livret_a:num($("svLa").value),ldd:num($("svLdd").value),poches_epargne:num($("svPo").value)});commit();toast("Relevé ajouté")};
+  $("savForm").onsubmit=e=>{e.preventDefault();const dd=$("svDate").value||TODAY;S.savings=S.savings.filter(x=>x.date!==dd);S.savings.push({date:dd,assurance_vie:num($("svAv").value),livret_a:num($("svLa").value),ldd:num($("svLdd").value),poches_epargne:num($("svPo").value)});commit();toast("Relevé enregistré (il remplace celui du même jour)")};
 }
 function renderSettings(){const st=S.settings;renderCloudZone();
   if(!$("settings").contains(document.activeElement)){$("sPayDay").value=st.payDay||"";$("sBuffer").value=st.buffer??""}
