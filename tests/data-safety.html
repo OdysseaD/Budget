@@ -2,7 +2,7 @@
 <!-- Data-safety and budget-trap tests. Run with tests/run.sh. Every edit of index.html must keep these green.
      Fake, generic data only: this repository is public. -->
 <iframe id="f" style="width:1100px;height:900px"></iframe><pre id="o"></pre>
-<script>
+<script>const r2t0=x=>Math.round(x*100)/100;
 const KEY="budget.v1",out=[];let fails=0;
 window.__BUDGET_TODAY="2026-11-20";
 const ok=(c,m)=>{out.push((c?"PASS ":"FAIL ")+m);if(!c)fails++};
@@ -90,6 +90,8 @@ function fakeSB(store){
  {const P=B.prepRows("2026-12");ok(P.length>0&&P.every(r=>r.prop%5===0&&r.prop>=0),"month preparation: proposals rounded to 5 euros");
   const PB=B.prepBase("2026-12",{save:0});ok(typeof PB.taken==="number"&&PB.fixesT>=0,"month preparation: what is left to live on is computed");
   ok(B.bilanOf("2026-11").T.vie.budget>0,"month review computed");
+  {const n=B.S.savings.length;B.S.savings.push({date:"2026-10-31",assurance_vie:10000},{date:"2026-11-30",assurance_vie:10100});const R=B.bilanOf("2026-11");B.S.savings.splice(n);
+   ok(R.avGain===r2t0(100-B.monthFlow("2026-11").av)&&Math.abs(R.total-(R.net+R.avGain))<.01,"net savings adds what the markets did to the life insurance, payments left out (gain "+R.avGain+")");}
   {const keep=B.S.months.splice(0,B.S.months.length,{mois:"2026-09",salaire:1});const n0=B.S.tx.length;
    B.S.tx.push({id:"lm1",acc:"#bbb222",bank:"x",date:"2026-09-28",vdate:"",amount:3000,currency:"EUR",label:"PAIE",cp:"",cat:"Salaire"},{id:"lm2",acc:"#bbb222",bank:"x",date:"2026-10-05",vdate:"",amount:-100,currency:"EUR",label:"MARCHE",cp:"",cat:"Courses"},{id:"lm3",acc:"#bbb222",bank:"x",date:"2026-10-06",vdate:"",amount:-1500,currency:"EUR",label:"AV",cp:"",cat:"Assurance vie"});B.invalidate();
    const LM=B.liveMonths(),MF=B.monthFlow("2026-10");
