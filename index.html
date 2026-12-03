@@ -1114,12 +1114,12 @@ function renderHistory(){
   const sav=[...S.savings].sort((a,b)=>a.date<b.date?-1:1).map(s=>({...s,lbl:dShort(s.date)+" "+s.date.slice(2,4),total:r2(num(s.assurance_vie)+num(s.livret_a)+num(s.ldd)+num(s.poches_epargne))}));
   const last=sav[sav.length-1];
   el.innerHTML=seg+`
+  ${(()=>{const fm=monthsWithOps().filter(m=>m<TODAY.slice(0,7)),f=S.flowMonth&&fm.includes(S.flowMonth)?S.flowMonth:fm[0];return f?flowHtml(f):""})()}
   <section class="panel sec" style="gap:10px" id="savings"><div class="top"><h2>Ton épargne</h2><button id="addSav">+ Nouveau relevé</button></div>
     ${last?`<div class="cards"><div class="card"><span class="eyebrow">Total au ${esc(dLong(last.date))}</span><span class="v">${money(last.total)}</span><span class="hint">assurance vie ${money(num(last.assurance_vie))} · Livret A ${money(num(last.livret_a))} · LDD ${money(num(last.ldd))} · poches ${money(num(last.poches_epargne))}</span></div></div>`:""}
     ${lineChart(sav,["assurance_vie","livret_a","ldd","poches_epargne"],"lbl")}
     <form id="savForm" class="sec" hidden style="gap:8px"><div class="two"><div class="field"><label for="svDate">Date</label><input id="svDate" type="date" value="${TODAY}"></div><div class="field"><label for="svAv">Assurance vie</label><input id="svAv" type="number" step="0.01" value="${last?num(last.assurance_vie):""}"></div><div class="field"><label for="svLa">Livret A</label><input id="svLa" type="number" step="0.01" value="${last?num(last.livret_a):""}"></div><div class="field"><label for="svLdd">LDD</label><input id="svLdd" type="number" step="0.01" value="${last?num(last.ldd):""}"></div><div class="field"><label for="svPo">Poches d'épargne</label><input id="svPo" type="number" step="0.01" value="${last?num(last.poches_epargne):""}"></div></div><div class="toolbar"><button class="primary">Ajouter ce relevé</button></div><p class="hint" style="margin:0">L'assurance vie n'est pas reliée à la banque : recopie sa valeur depuis ton espace en ligne.</p></form>
   </section>
-  ${(()=>{const fm=monthsWithOps().filter(m=>m<TODAY.slice(0,7)),f=S.flowMonth&&fm.includes(S.flowMonth)?S.flowMonth:fm[0];return f?flowHtml(f):""})()}
   <section class="panel sec" style="gap:10px" id="treasury"><h2>Ta trésorerie, fin de mois</h2>
     <p class="hint" style="margin:0">Tout ton argent disponible : comptes SG et Revolut, plus les poches. Le dernier point est l'estimation d'aujourd'hui.</p>
     ${multiChart(bal.map(b=>({...b,total:r2(num(b.sg)+num(b.revolut)+num(b.poches)),lbl:b.est?"auj.":b.lbl})),[{k:"total",l:"Total",c:"var(--ink)",w:3},{k:"sg",l:"SG",c:"var(--accent)"},{k:"poches",l:"Poches",c:"var(--warn)"},{k:"revolut",l:"Revolut",c:"var(--income)",dash:true}],"lbl")}
