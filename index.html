@@ -665,9 +665,9 @@ function bilanOf(ym){const T=monthTrack(ym),rows=T.rows.filter(r=>r.group==="vie
 function bilanHtml(ym,withPrep){const B=bilanOf(ym),T=B.T,gap=r2(T.vie.reel-T.vie.budget),nx=addMonths(ym,1),done=prepDone(nx);
   return `<section class="panel sec" style="gap:10px" id="bilan"><div class="top"><h2>Bilan de ${esc(monthLbl(ym).toLowerCase())}</h2>${withPrep&&nx>=TODAY.slice(0,7)&&prepTarget()!==nx?`<button class="${done?"ghost":"primary"}" data-prep="${nx}">${done?"Revoir":"Préparer"} ${esc(monthLbl(nx).split(" ")[0].toLowerCase())}</button>`:""}</div>
     <div class="cards"><div class="card l${T.vie.niv}"><span class="eyebrow">Vie courante · <span class="lv${T.vie.niv}">${LEVEL_TXT[T.vie.niv]}</span></span><span class="v">${money(T.vie.reel)}</span><span class="hint">sur ${money(T.vie.budget)} prévus · ${gap>0?`${money(gap)} de plus`:`${money(-gap)} de moins`}</span></div>
-      <div class="card"><span class="eyebrow">Mis de côté</span><span class="v">${money(B.saved)}</span><span class="hint">versé dans tes poches et ton épargne, depuis ton salaire</span>
-        <span class="hint" style="margin-top:6px">dont <b>${money(B.longTerm)}</b> d'épargne à long terme (assurance vie, livrets, Risparmi)</span>
-        ${B.income>0?`<span class="hint">Net, poches comprises : <b class="${B.net>=0?"lv0":"lv3"}">${B.net>=0?"+":""}${money(B.net)}</b> : ce qui reste de tes revenus (${money(B.income)}) une fois tout payé, même ce que tes poches ont payé (${money(B.spent)} en tout).</span>`:""}</div>
+      <div class="card"><span class="eyebrow">Mis de côté</span><span class="v">${money(B.saved)}</span><span class="hint">versé dans tes poches et ton épargne</span>
+        <span class="hint" style="margin-top:6px">dont long terme : <b>${money(B.longTerm)}</b></span>
+        ${B.income>0?`<span class="hint">Net : <b class="${B.net>=0?"lv0":"lv3"}">${B.net>=0?"+":""}${money(B.net)}</b><br>revenus ${money(B.income)} − tout ce que tu as payé ${money(B.spent)}</span>`:""}</div>
       <div class="card"><span class="eyebrow">Payé par tes poches</span><span class="v">${money(B.pockets)}</span><span class="hint">de l'argent mis de côté avant</span></div></div>
     ${(()=>{const tot=x=>r2(num(x.assurance_vie)+num(x.livret_a)+num(x.ldd)+num(x.poches_epargne)),end=ym+"-"+pad(daysIn(ym)),sv=[...S.savings].sort((a,b)=>a.date<b.date?-1:1);
       const at=sv.filter(x=>x.date<=addDays(end,5)&&x.date>=addDays(end,-2)).pop(),before=at&&sv.filter(x=>x.date<addDays(end,-20)).pop();
