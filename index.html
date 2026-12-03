@@ -489,8 +489,8 @@ function treasuryNow(){
    - poches: pocket top-ups (the bank line "To EUR …" rarely names the pocket, so an unsorted top-up counts its planned amount)
    - longTerm: money that leaves for good: life insurance, savings accounts, Risparmi
    - net: income minus everything really spent, pocket-paid spending included. Pockets are short-term savings: using them is
-     normal, it only means that part of what was set aside came back out. The shared pocket top-up counts as spent
-     (it pays shared spending), and is not counted as set aside. */
+     normal, it only means that part of what was set aside came back out. The shared pocket top-up is a move between
+     accounts, neither spent nor set aside: what you take back out of it and spend already counts in its category. */
 function monthFlow(ym){const ops=allOps(),lo=addMonths(ym,-1)+"-15",hi=ym+"-15",onSal=o=>o.via==="Salaire"&&o.d.slice(0,7)===ym&&o.amount<0;
   const sal=r2(ops.filter(o=>o.cat==="Salaire"&&o.amount>0&&o.d>=lo&&o.d<hi).reduce((s,o)=>s+o.amount,0));
   const other=r2(ops.filter(o=>o.cat==="Autres revenus"&&o.amount>0&&o.d.slice(0,7)===ym).reduce((s,o)=>s+o.amount,0));
@@ -504,7 +504,7 @@ function monthFlow(ym){const ops=allOps(),lo=addMonths(ym,-1)+"-15",hi=ym+"-15",
   const linked=r2(ops.filter(o=>o.d.slice(0,7)===ym&&o.pocketCover).reduce((s,o)=>s+Math.min(num(o.pocketCover.amount),-o.amount),0));
   const av=r2(-ops.filter(o=>onSal(o)&&o.cat==="Assurance vie").reduce((s,o)=>s+o.amount,0));
   const vie=r2(Math.max(0,vie0-Math.max(0,back-linked)));
-  return {ym,sal,other,vie,poches,shared,av,longTerm:r2(av+epg+risp),saved:r2(poches-shared+av),spent:r2(spent+shared),net:r2(sal+other-spent-shared),reste:r2(sal+other-vie-poches-av)}}
+  return {ym,sal,other,vie,poches,shared,av,longTerm:r2(av+epg+risp),saved:r2(poches-shared+av),spent,net:r2(sal+other-spent),reste:r2(sal+other-vie-poches-av)}}
 /* months after the imported history (only finished ones) */
 function liveMonths(){const have=new Set(S.months.map(m=>m.mois)),last=[...have].sort().pop()||"2026-10",out=[],cur=TODAY.slice(0,7);
   for(let ym=addMonths(last,1);ym<cur;ym=addMonths(ym,1)){if(have.has(ym))continue;const F=monthFlow(ym);if(!F.sal&&!F.vie)continue;
