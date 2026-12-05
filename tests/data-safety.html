@@ -78,6 +78,10 @@ function fakeSB(store){
  ok(B.allOps().find(o=>o.id==="t4").cat==="Interne"&&B.allOps().find(o=>o.id==="t5").cat==="Interne","moves between own accounts are not spending");
  ok(B.allOps().find(o=>o.id==="t7").cat==="Poche commune","shared pocket spending kept apart");
  ok(B.allOps().find(o=>o.id==="t8").cat==="Salaire","salary recognised");
+ {const sv=B.S.rules.slice();B.S.rules.push({re:"PRESSING",cat:"Courses"});B.invalidate();
+  ok(B.classify({acc:"",amount:-75,label:"To EUR Pressing et coiffeur",cp:""}).cat==="Interne","a pocket named like a merchant rule stays an internal move");
+  ok(B.classify({acc:"",amount:-12,label:"PRESSING DU COIN",cp:""}).cat==="Courses","the merchant rule still applies to real purchases");
+  B.S.rules.length=0;B.S.rules.push(...sv);B.invalidate()}
  ok(["-1885.9","1885.9"].every(a=>B.classify({acc:"",amount:+a,label:"Balance migration to another region or legal entity",cp:""}).cat==="Interne"),"Revolut balance migration is an internal move, not spending or income");
  // budget colours: green / yellow / light red / red
  const L=B.levelOf;
