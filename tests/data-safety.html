@@ -136,6 +136,18 @@ function fakeSB(store){
  saved=JSON.parse(localStorage.getItem(KEY));
  ok(saved.learned["MYSTERE SHOP"]==="Courses","correction remembered for this merchant");
  ok(w.__budget.monthTrack("2026-11").rows.find(r=>r.name==="Courses").reel===92&&!w.__budget.allOps().find(o=>o.id==="t6").check,"learned merchant classified and no longer to check");
+ // 4b. a budget line opens the operations behind it; Opérations filters by category
+ {d.querySelector('[data-tab="budget"]').click();await wait(100);
+  const S=w.__budget.S;S.month="2026-11";w.__budget.invalidate();d.querySelector('[data-tab="budget"]').click();await wait(100);
+  d.querySelector('[data-det="Courses"]').click();await wait(100);
+  const ids=[...d.querySelectorAll('#bdet [data-op]')].map(x=>x.dataset.op),sum=ids.reduce((s,id)=>s-w.__budget.allOps().find(o=>o.id===id).amount,0);
+  ok(ids.length>0&&Math.abs(sum-w.__budget.monthTrack("2026-11").rows.find(r=>r.name==="Courses").total)<.01,"budget: touching a category lists exactly the operations it adds up ("+ids.join(",")+")");
+  d.querySelector('[data-det="Courses"]').click();await wait(100);ok(!d.getElementById("bdet"),"budget: touching it again closes the list");
+  d.querySelector('[data-det="Courses"]').click();await wait(100);d.querySelector('[data-goops="Courses"]').click();await wait(100);
+  const shown=[...d.querySelectorAll('#opsList [data-op]')].map(x=>w.__budget.allOps().find(o=>o.id===x.dataset.op).cat);
+  ok(!d.getElementById("tab-ops").hidden&&d.getElementById("oCat").value==="Courses"&&shown.length===ids.length&&shown.every(c=>c==="Courses"),"operations: filtered by category, from the budget link");
+  d.getElementById("oCat").value="";d.getElementById("oCat").dispatchEvent(new Event("change"));await wait(100);
+  ok(d.querySelectorAll('#opsList [data-op]').length>shown.length,"operations: all categories again");}
  // 5. unreadable data is never overwritten
  await clean();localStorage.setItem(KEY,"{broken json");
  [w,d]=await open();

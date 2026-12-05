@@ -90,7 +90,9 @@ tr.grp td{background:var(--sunk);font-weight:700;font-size:.85rem}
 .row .l{min-width:0;flex:1}.row .t{font-weight:600;overflow-wrap:anywhere}.row .s{font-size:.8rem;color:var(--muted)}
 .row.click{cursor:pointer}
 .brow{display:flex;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
-.brow .bl{flex:1;min-width:0}.brow .t{font-weight:600}.brow .s{font-size:.8rem;color:var(--muted)}
+.brow .bl{flex:1;min-width:0}.brow .t{font-weight:600}.brow .bl[data-det]{cursor:pointer;-webkit-tap-highlight-color:transparent}
+.chev{display:inline-block;width:1em;color:var(--muted);transition:transform .15s}.chev.on{transform:rotate(90deg)}
+.bdet{padding:4px 0 10px 14px;border-bottom:1px solid var(--line)}.bdet .row{padding:8px 0}.brow .s{font-size:.8rem;color:var(--muted)}
 .bi{display:flex;flex-direction:column;align-items:flex-end;font-size:.7rem;color:var(--muted)}
 .bi input{width:5.2rem;text-align:right;padding:6px 8px}
 .gh{margin-top:10px;font-size:.78rem;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
@@ -232,7 +234,7 @@ const BASE_HORS=["Interne","Salaire","Autres revenus","Poche commune","Assurance
 
 /* ================= state ================= */
 const S={settings:{...DEFAULTS},accounts:{},categories:[],budgets:{},rules:[],learned:{},tx:[],balances:[],months:[],history:[],savings:[],projects:[],lastBackup:null,
-  tab:"today",month:null,opsFilter:"all",storageOk:true,readOnly:false,fh:null,fhState:"off",editOp:null,editPr:null};
+  tab:"today",month:null,opsFilter:"all",opsCat:null,openCat:null,storageOk:true,readOnly:false,fh:null,fhState:"off",editOp:null,editPr:null};
 const $=id=>document.getElementById(id);
 
 /* ================= dates & money ================= */
@@ -640,17 +642,18 @@ function renderBudget(){
   if(S.prep){renderPrep(el,S.prep);return}
   const ms=[...new Set([...monthsWithOps(),TODAY.slice(0,7),...(prepDone(addMonths(TODAY.slice(0,7),1))?[addMonths(TODAY.slice(0,7),1)]:[])])].sort().reverse();const ym=S.month&&ms.includes(S.month)?S.month:curMonth();
   const T=monthTrack(ym),adj=T.isCur?adjustments(T):[];
-  const rowsOf=g=>T.rows.filter(r=>r.group===g).map(r=>`<div class="brow" data-cat="${esc(r.name)}"><div class="bl"><div class="t">${esc(r.name)} ${pillLv(r)}</div>
+  const open=S.openCat&&S.openCat.ym===ym?S.openCat.name:null;
+  const rowsOf=g=>T.rows.filter(r=>r.group===g).map(r=>`<div class="brow" data-cat="${esc(r.name)}"><div class="bl" data-det="${esc(r.name)}" role="button" tabindex="0" aria-expanded="${open===r.name}"><div class="t"><span class="chev${open===r.name?" on":""}" aria-hidden="true">›</span>${esc(r.name)} ${pillLv(r)}</div>
     <div class="s">${money(r.total,true)} dépensés · ${r.reste< -Math.max(2,r.budget*.01)?`<b class="bad">${money(-r.reste)} de trop</b>`:r.reste<=Math.max(2,r.budget*.01)&&r.budget>0&&r.total>0?`pile le prévu`:`reste ${money(r.reste)}`}${r.pocket>0?` · ${Math.abs(r.pocket-r.total)<.01?"payé par une poche":"dont "+money(r.pocket)+" par une poche"}${r.covered>0?` (${money(r2(r.pocket-r.covered))} dans le prévu, ${money(r.covered)} en plus, hors budget)`:""}`:""}</div>
     ${bar(r.reel,r.budget,"l"+r.niv)}</div>
-    <label class="bi"><span>prévu</span><input class="bud" data-bud="${esc(r.name)}" type="number" step="1" inputmode="decimal" value="${r.budget}" aria-label="Prévu pour ${esc(r.name)}"></label></div>`).join("");
+    <label class="bi"><span>prévu</span><input class="bud" data-bud="${esc(r.name)}" type="number" step="1" inputmode="decimal" value="${r.budget}" aria-label="Prévu pour ${esc(r.name)}"></label></div>${open===r.name?catDetail(ym,r.name):""}`).join("");
   el.innerHTML=`
   <section class="panel sec" style="gap:10px">
     <div class="top"><h2>Ton budget de ${esc(monthLbl(ym).toLowerCase())}</h2>${monthPicker("bMonth",ym,ms)}</div>
     ${ym>=TODAY.slice(0,7)?`<div class="toolbar"><button class="${prepDone(ym)?"ghost":"primary"}" data-prep="${ym}">${prepDone(ym)?"Refaire la préparation":"Préparer ce mois"}</button>${ym===TODAY.slice(0,7)&&+TODAY.slice(8,10)>=20?`<button class="ghost" data-prep="${addMonths(ym,1)}">Préparer ${esc(monthLbl(addMonths(ym,1)).split(" ")[0].toLowerCase())}</button>`:""}</div>`:""}
     <div class="cards"><div class="card l${T.vie.niv}"><span class="eyebrow">Vie courante · <span class="lv${T.vie.niv}">${LEVEL_TXT[T.vie.niv]}</span></span><span class="v">${money(T.vie.reel)}</span><span class="hint">sur ${money(T.vie.budget)}${T.isCur?` · au rythme actuel ${money(T.vie.proj)}`:""}</span></div>
       <div class="card"><span class="eyebrow">Charges fixes</span><span class="v">${money(T.fixes.reel)}</span><span class="hint">sur ${money(T.fixes.budget)}</span></div></div>
-    <p class="hint" style="margin:0">Touche un montant « prévu » pour le changer pour ce mois. Les catégories au rythme (courses, restos…) sont projetées jusqu'à la fin du mois.</p>
+    <p class="hint" style="margin:0">Touche une catégorie pour voir ses opérations, ou un montant « prévu » pour le changer pour ce mois. Les catégories au rythme (courses, restos…) sont projetées jusqu'à la fin du mois.</p>
     <div id="budTable"><h3 class="gh">Vie courante</h3>${rowsOf("vie")}<h3 class="gh">Charges fixes</h3>${rowsOf("fixes")}</div>
   </section>
   ${adj.length?`<section class="panel" id="adjust"><h2>Propositions d'ajustement</h2><div class="list">${adj.map(a=>`<div class="row"><div class="l"><div class="t">${esc(a.r.name)} ${pillOf(a.r.statut)}</div><div class="s">${esc(a.txt)}</div></div><span class="n">${a.need>0?"+"+money(a.need):""}</span></div>`).join("")}</div></section>`:""}
@@ -659,8 +662,16 @@ function renderBudget(){
   ${taxHtml()}`;
   bindExport(ym);bindTax();bindPrep(el);
   $("bMonth").onchange=e=>{S.month=e.target.value;render()};
+  el.querySelectorAll("[data-det]").forEach(x=>{const tg=()=>{const n=x.dataset.det;S.openCat=open===n?null:{ym,name:n};render()};x.onclick=tg;x.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();tg()}}});
+  el.querySelectorAll("[data-goops]").forEach(x=>x.onclick=e=>{e.preventDefault();S.month=ym;S.opsCat=x.dataset.goops;S.opsFilter="all";setTab("ops")});
+  el.querySelectorAll("#budTable [data-op]").forEach(x=>x.onclick=()=>openOp(x.dataset.op));
   el.querySelectorAll("[data-bud]").forEach(x=>x.onchange=()=>{const b=S.budgets[ym]||(S.budgets[ym]={});b[x.dataset.bud]=num(x.value);commit();toast("Budget de "+monthLbl(ym).toLowerCase()+" mis à jour")});
 }
+/* the operations behind one line of the budget: the same ones the line adds up (month + category, spending only) */
+function catOps(ym,name){return allOps().filter(o=>o.d.slice(0,7)===ym&&o.cat===name&&isSpend(o))}
+function catDetail(ym,name){const ops=catOps(ym,name);
+  return `<div class="bdet" id="bdet">${ops.length?`<div class="list">${ops.map(o=>`<div class="row click" data-op="${esc(o.id)}"><div class="l"><div class="t">${esc(cleanLabel(o))}</div><div class="s">${esc(dShort(o.d))}${o.via!=="Salaire"?" · "+esc(o.via):""}${o.pending?` · <span class="warnc">en attente de la banque</span>`:""}${o.pocketCover?` · ${money(num(o.pocketCover.amount))} par ${esc((S.accounts[o.pocketCover.acc]||{}).name||"une poche")}`:""}${o.note?`<br>${esc(o.note)}`:""}</div></div><span class="n ${o.amount>0?"ok":""}">${o.amount>0?"+":""}${money(o.amount,true)}</span></div>`).join("")}</div>
+    <p class="hint" style="margin:6px 0 0">${ops.length} opération${ops.length>1?"s":""}. Touche-en une pour changer sa catégorie. <a href="#" data-goops="${esc(name)}">Voir dans Opérations</a></p>`:`<p class="hint" style="margin:0">Aucune opération dans cette catégorie ce mois-ci.</p>`}</div>`}
 /* projects with a date: what to set aside this month, recalculated every month until the date */
 function projectsForMonth(ym){return S.projects.filter(p=>p.kind!=="envie").map(p=>({p,pl:projectPlan(p)})).filter(x=>!x.pl.done&&x.pl.monthly&&x.pl.date&&x.pl.date.slice(0,7)>=ym)}
 /* a project only enters a month's budget once that month is prepared, with the amount you chose (often less than the
@@ -998,14 +1009,17 @@ function renderOps(){
   const ms=[...new Set([...monthsWithOps(),TODAY.slice(0,7)])].sort().reverse();const ym=S.month&&ms.includes(S.month)?S.month:curMonth(),f=S.opsFilter;
   let ops=allOps().filter(o=>o.d.slice(0,7)===ym);
   if(f==="check")ops=ops.filter(o=>o.check);else if(f==="all")ops=ops.filter(o=>o.cat!=="Interne"&&o.cat!=="Arrondis Risparmi");
+  const cats=[...new Set(ops.map(o=>o.cat))].sort((a,b)=>a.localeCompare(b,"fr")),oc=S.opsCat&&cats.includes(S.opsCat)?S.opsCat:"";
+  if(oc)ops=ops.filter(o=>o.cat===oc);
   const total=ops.filter(isSpend).reduce((s,o)=>s-o.amount,0);
   el.innerHTML=`<section class="panel sec" style="gap:10px">
-    <div class="top"><h2>Opérations</h2>${monthPicker("oMonth",ym,ms)}</div>
+    <div class="top"><h2>Opérations</h2><div class="toolbar">${monthPicker("oMonth",ym,ms)}<select id="oCat" aria-label="Catégorie"><option value="">Toutes les catégories</option>${cats.map(c=>`<option${c===oc?" selected":""}>${esc(c)}</option>`).join("")}</select></div></div>
     <div class="toolbar" role="group" aria-label="Filtre">${[["all","Dépenses et rentrées"],["check","À vérifier"],["every","Tout, virements internes compris"]].map(([k,l])=>`<button class="${f===k?"primary":"ghost"}" data-f="${k}">${l}</button>`).join("")}</div>
     <p class="hint" style="margin:0">${ops.length} opération${ops.length>1?"s":""} · ${money(total)} de dépenses. Touche une opération pour changer sa catégorie.</p>
     <div class="list" id="opsList">${ops.slice(0,600).map(o=>`<div class="row click" data-op="${esc(o.id)}"><div class="l"><div class="t">${esc(cleanLabel(o))}</div><div class="s">${esc(dShort(o.d))} · ${esc(o.cat)}${o.via!=="Salaire"?" · "+esc(o.via):""}${o.pending?` · <span class="warnc">Apple Pay, en attente de la banque</span>`:""}${o.pocketCover?` · ${money(num(o.pocketCover.amount))} par ${esc((S.accounts[o.pocketCover.acc]||{}).name||"une poche")}`:""}${o.check?` · <span class="warnc">à vérifier</span>`:""}${o.note?`<br>${esc(o.note)}`:""}</div></div><span class="n ${o.amount>0?"ok":""}">${o.amount>0?"+":""}${money(o.amount,true)}</span></div>`).join("")||`<p class="hint">Rien ici.</p>`}</div>
   </section>`;
   $("oMonth").onchange=e=>{S.month=e.target.value;render()};
+  $("oCat").onchange=e=>{S.opsCat=e.target.value||null;render()};
   el.querySelectorAll("[data-f]").forEach(x=>x.onclick=()=>{S.opsFilter=x.dataset.f;render()});
   el.querySelectorAll("[data-op]").forEach(x=>x.onclick=()=>openOp(x.dataset.op));
 }
@@ -1445,7 +1459,7 @@ function renderCloudZone(){
 /* ================= tabs & boot ================= */
 function setTab(t){S.tab=t;document.querySelectorAll(".tabs button").forEach(b=>b.setAttribute("aria-selected",b.dataset.tab===t));
   ["today","budget","ops","projects","history","settings"].forEach(x=>$("tab-"+x).hidden=x!==t);render();window.scrollTo({top:0})}
-document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>{if(b.dataset.tab!=="ops")S.opsFilter="all";setTab(b.dataset.tab)});
+document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>{if(b.dataset.tab!=="ops"){S.opsFilter="all";S.opsCat=null}setTab(b.dataset.tab)});
 const dayCheck=()=>{if(iso(new Date())!==TODAY&&!document.querySelector("dialog[open]")&&!IN_TEST)location.reload()};
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)dayCheck()});
 load();render();readHashNote();window.addEventListener("hashchange",readHashNote);initAutoFile();cloudInit();
