@@ -148,6 +148,11 @@ function fakeSB(store){
   ok(!d.getElementById("tab-ops").hidden&&d.getElementById("oCat").value==="Courses"&&shown.length===ids.length&&shown.every(c=>c==="Courses"),"operations: filtered by category, from the budget link");
   d.getElementById("oCat").value="";d.getElementById("oCat").dispatchEvent(new Event("change"));await wait(100);
   ok(d.querySelectorAll('#opsList [data-op]').length>shown.length,"operations: all categories again");}
+ // 4c. splitting the transfer into the pockets: exact amounts, the rest falls exactly on what arrived
+ {const B=w.__budget,n0=B.S.tx.length;B.S.tx.push(TX("sp1","#aaa111","2026-11-18",3000,"VIR EMPLOYEUR PAIE"),TX("sp2","#bbb222","2026-11-19",412.37,"OBAX OBA topup from M. DUPONT"));B.invalidate();
+  let X=B.splitInfo();ok(X&&X.got===412.37&&X.pockets===100&&X.left===312.37&&X.lines.map(l=>l.name).join()==="Poche Vacances","split: pockets from the plan, the rest left on the main account to the cent (left "+(X&&X.left)+")");
+  B.S.settings.split={"2026-11-18":{amount:80,done:{"Poche Vacances":true}}};X=B.splitInfo();ok(X.amount===80&&X.left===-20&&X.allDone,"split: typed amount and ticks kept, a shortfall is shown");
+  delete B.S.settings.split;B.S.tx.splice(n0);B.invalidate();}
  // 5. unreadable data is never overwritten
  await clean();localStorage.setItem(KEY,"{broken json");
  [w,d]=await open();
