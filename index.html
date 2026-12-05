@@ -367,7 +367,7 @@ function classify(t){
     if(S.settings.salaryMatch&&t.amount>500&&new RegExp(S.settings.salaryMatch,"i").test(L)){cat="Salaire";note="Salaire (finance le mois suivant)"}
     if(!cat)for(const {re,r} of compiledRules())if(re.test(L)){cat=r.cat;note=r.note||"";check=!!r.check;src="règle";break}
     if(!cat){const sr=selfRe();
-      if((sr&&sr.test(L))||/^TO EUR\b|^FROM EUR\b|OBA TOPUP|COUVERTURE DU PR/.test(L)){cat="Interne";note="Mouvement entre tes comptes ou poches (pas une dépense)"}
+      if((sr&&sr.test(L))||/^TO EUR\b|^FROM EUR\b|OBA TOPUP|COUVERTURE DU PR|BALANCE MIGRATION/.test(L)){cat="Interne";note="Mouvement entre tes comptes ou poches (pas une dépense)"}
       else if(/RETRAIT DAB/.test(L)){cat="Interne";note="Retrait d'espèces (pas une dépense tant qu'on ne sait pas ce qui a été acheté)"}}
     if(!cat){cat=t.amount>0?"Autres revenus":"Autres";note="Pas reconnu : classe-la une fois, l'appli s'en souviendra";check=true}
   }
