@@ -1328,6 +1328,8 @@ async function inboxCheck(force){
 /* Apple Pay, in real time: the iPhone Shortcut ("Transaction" automation) drops amount, merchant and card.
    The expense counts at once; when the bank's own line arrives (same amount, same card, a few days later) it replaces it. */
 function payAcc(card){const c=norm(card),A=Object.entries(S.accounts).filter(([k,a])=>!a.ignore);
+  /* a card already matched once to its bank line: same account again */
+  const learnt=(S.settings.cardAcc||{})[c];if(c&&learnt&&S.accounts[learnt]&&!S.accounts[learnt].ignore)return learnt;
   const f=(bank,type)=>(A.find(([k,a])=>a.bank===bank&&a.type===type)||[])[0];
   /* a card tied to a pocket carries its name in Wallet (e.g. "Casa"): the payment goes to that pocket */
   const pk=A.find(([k,a])=>(a.type==="pocket"||a.type==="shared")&&norm(a.name).replace(/^POCHE /,"").split(" ").filter(w=>w.length>3).some(w=>new RegExp("\\b"+w+"\\b").test(c)));
@@ -1336,12 +1338,16 @@ function payAcc(card){const c=norm(card),A=Object.entries(S.accounts).filter(([k
 function payTx(row){const p=row.payload||{},raw=String(p.amount||"");const a=num(raw.replace(/[^\d,.\-]/g,""));if(!(a>0))return null;
   const at=new Date(p.at||row.created_at||Date.now()),usd=/\$|USD/i.test(raw);
   return {id:"pay:"+row.id,acc:payAcc(p.card),bank:"applepay",date:iso(at),vdate:"",amount:-r2(usd?a*(+S.settings.usdRate||0.86):a),currency:"EUR",
-    label:String(p.merchant||"Apple Pay").trim(),cp:"",src:"applepay",pending:true}}
+    label:String(p.merchant||"Apple Pay").trim(),cp:"",src:"applepay",pending:true,...(p.card?{card:String(p.card)}:{})}}
 function payReconcile(){const P=S.tx.filter(t=>t.src==="applepay"&&t.pending);if(!P.length)return 0;
   const used=new Set(),drop=new Set();const bank=S.tx.filter(t=>t.src!=="applepay"&&t.acc!==CASH&&t.amount<0&&accOf(t)&&!BASE_HORS.includes(classify(t).cat));
   for(const p of P){const lo=iso(new Date(parse(p.date).getTime()-2*864e5)),hi=iso(new Date(parse(p.date).getTime()+8*864e5)),pa=accOf(p);
-    const m=bank.find(b=>!used.has(b.id)&&Math.abs(b.amount-p.amount)<0.005&&(b.date||b.vdate)>=lo&&(b.date||b.vdate)<=hi&&(!pa||!accOf(b)||accOf(b).bank===pa.bank));
-    if(m){used.add(m.id);drop.add(p.id);const pc=classify(p);if(!m.cat&&(pc.src==="toi"||pc.src==="appris")&&pc.cat!==classify(m).cat)m.cat=pc.cat;
+    const near=b=>!used.has(b.id)&&Math.abs(b.amount-p.amount)<0.005&&(b.date||b.vdate)>=lo&&(b.date||b.vdate)<=hi;
+    /* same bank first; if the card was guessed wrong (Wallet name not recognised), the same merchant on the other bank */
+    const words=norm(p.label).split(/[^A-Z0-9]+/).filter(w=>w.length>=4);
+    const m=bank.find(b=>near(b)&&(!pa||!accOf(b)||accOf(b).bank===pa.bank))||bank.find(b=>near(b)&&words.some(w=>norm(b.label).includes(w)));
+    if(m){used.add(m.id);drop.add(p.id);
+      if(p.card&&m.acc!==p.acc)(S.settings.cardAcc||(S.settings.cardAcc={}))[norm(p.card)]=m.acc;const pc=classify(p);if(!m.cat&&(pc.src==="toi"||pc.src==="appris")&&pc.cat!==classify(m).cat)m.cat=pc.cat;
       if(p.note&&!m.note)m.note=p.note;if(p.checked)m.checked=true;
       if(p.pocketCover&&!m.pocketCover){m.pocketCover=p.pocketCover;const w=S.tx.find(t=>t.id===p.pocketCover.from);if(w&&w.coverFor)w.coverFor=w.coverFor.map(x=>x===p.id?m.id:x)}}}
   if(drop.size)S.tx=S.tx.filter(t=>!drop.has(t.id));return drop.size}

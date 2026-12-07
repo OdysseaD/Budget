@@ -336,6 +336,13 @@ function fakeSB(store){
  w.__budget.planMerge;{const p=w.__budget.planMerge({tx:[{id:"b9",acc:"#bbb222",bank:"x",date:"2026-11-20",vdate:"",amount:-12.4,currency:"EUR",label:"BOULANGERIE TEST PARIS",cp:""}]});w.__budget.S.tx.push(...p.tx);
    w.__budget.payReconcile();}
  {const t=w.__budget.S.tx;ok(!t.some(x=>x.id==="pay:7")&&t.some(x=>x.id==="b9")&&t.some(x=>x.id==="pay:8"),"Apple Pay: replaced by the bank line (same amount, a day later), the other one kept")}
+ // a card whose Wallet name is not recognised lands on Revolut; the SG line of the same purchase still replaces it, and the card is learnt
+ {const B=w.__budget,n0=B.S.tx.length;B.S.tx.push(B.payTx({id:91,payload:{amount:"23,13 €",merchant:"Cinelouxor",card:"Ma Visa Premier",at:"2026-12-06T18:00:00Z"}}));
+  const g=B.S.tx[B.S.tx.length-1];ok(g.acc==="#bbb222","unknown card name: guessed on the Revolut account");
+  B.S.tx.push({id:"sgc1",acc:"#ccc333",bank:"x",date:"2026-12-07",vdate:"",amount:-23.13,currency:"EUR",label:"CARTE X4685 06/12 CINELOUXOR",cp:""});B.payReconcile();
+  ok(!B.S.tx.some(x=>x.id==="pay:91")&&B.S.settings.cardAcc&&B.S.settings.cardAcc["MA VISA PREMIER"]==="#ccc333","guessed card replaced by the SG line, and the card remembered");
+  B.S.tx.push(B.payTx({id:92,payload:{amount:"5 €",merchant:"Kiosque",card:"Ma Visa Premier",at:"2026-12-07T08:00:00Z"}}));
+  ok(B.S.tx[B.S.tx.length-1].acc==="#ccc333","next payment with that card goes to SG");B.S.tx.splice(n0);delete B.S.settings.cardAcc}
  window.__ECH_FAKE_SB=null;
  // h2) a note misread by an older version (no date -> today, day heading and withdrawal counted) is put right from the last note received
  await clean();{const V=JSON.parse(JSON.stringify(V1));V.accounts.liquide={name:"Liquide",type:"cash",bank:"cash"};
