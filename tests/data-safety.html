@@ -125,6 +125,8 @@ function fakeSB(store){
   ok(!B.pocketOuts().some(t=>t.id==="pw1"),"once linked it no longer waits");
   B.S.tx.push({id:"pw2",acc:"#ddd444",bank:"x",date:"2026-11-20",vdate:"",amount:-40,currency:"EUR",label:"To EUR",cp:""});B.invalidate();
   ok(!B.pocketOuts().some(t=>t.id==="pw2"),"a pocket that pays its own category (copro) is not asked about");B.S.tx.pop();
+  B.S.tx.push({id:"pw3",acc:"#ggg777",bank:"x",date:"2026-12-02",vdate:"",amount:-1383.32,currency:"EUR",label:"Balance migration to another region or legal entity",cp:"Ulysse Demonio"});B.invalidate();
+  ok(!B.pocketOuts().some(t=>t.id==="pw3"),"Revolut's account migration is not a pocket withdrawal");B.S.tx.pop();
   B.S.tx.splice(n0,2);delete B.S.accounts["#ggg777"];B.invalidate()}
  ok(!B.allOps().some(o=>o.id==="t11"),"ignored account left out");
  ok(row("Charges copro").reel===450&&row("Charges copro").pocket===450,"bill covered by a pocket is marked as paid by the pocket");

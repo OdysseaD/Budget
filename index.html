@@ -273,6 +273,8 @@ const EMPTY={accounts:{},categories:[],budgets:{},rules:[],learned:{},tx:[],bala
 function applyData(d){
   S.settings={...DEFAULTS,...(d.settings||{})};
   for(const k of KEYS){const v=d[k];S[k]=v==null?JSON.parse(JSON.stringify(EMPTY[k])):v}
+  /* a purchase once linked to a migration line was never paid by a pocket: undo that link */
+  for(const t of S.tx)if(t.pocketCover&&t.pocketCover.from){const w=S.tx.find(x=>x.id===t.pocketCover.from);if(w&&isMigration(w)){delete t.pocketCover;delete w.coverFor}}
   S.lastBackup=d.lastBackup||null;S._extra={};for(const k of Object.keys(d))if(!["app","version","savedAt","settings","lastBackup",...KEYS].includes(k))S._extra[k]=d[k];
   invalidate();
 }
@@ -409,7 +411,9 @@ const lastSync=()=>S.tx.reduce((m,t)=>(t.fetched||t.vdate||t.date||"")>m?(t.fetc
    Nothing is guessed: until you link it, the purchase counts on your salary as usual. */
 const POCKET_FROM="2026-11-01";
 const coverUsed=w=>r2((w.coverFor||[]).reduce((s,id)=>{const t=S.tx.find(x=>x.id===id);return s+(t&&t.pocketCover?num(t.pocketCover.amount):0)},0));
-function pocketOuts(){return S.tx.filter(t=>{const a=accOf(t),d=t.date||t.vdate||"";if(!a||a.ignore||a.type!=="pocket"||!(t.amount<0)||t.coverDone||S.categories.some(c=>c.paidBy&&c.paidBy===a.name)||d<POCKET_FROM||diffDays(d,TODAY)>62)return false;
+/* Revolut's account migration (2 Dec 2026) emptied each old pocket into its new copy: not money taken out for a purchase */
+const isMigration=t=>/BALANCE MIGRATION/.test(norm((t.label||"")+" "+(t.cp||"")));
+function pocketOuts(){return S.tx.filter(t=>{const a=accOf(t),d=t.date||t.vdate||"";if(!a||a.ignore||a.type!=="pocket"||!(t.amount<0)||t.coverDone||isMigration(t)||S.categories.some(c=>c.paidBy&&c.paidBy===a.name)||d<POCKET_FROM||diffDays(d,TODAY)>62)return false;
   return classify(t).cat==="Interne"&&coverUsed(t)< -t.amount-0.01}).sort((a,b)=>(a.date||a.vdate)<(b.date||b.vdate)?1:-1)}
 function coverCands(w){const d=w.date||w.vdate,lo=addDays(d,-1),hi=addDays(d,4);
   return allOps().filter(o=>o.amount<0&&o.acc!==CASH&&isSpend(o)&&o.via==="Salaire"&&!o.pocketCover&&o.d>=lo&&o.d<=hi).sort((a,b)=>Math.abs(diffDays(d,a.d))-Math.abs(diffDays(d,b.d))||a.amount-b.amount).slice(0,4)}
