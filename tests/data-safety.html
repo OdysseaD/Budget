@@ -78,6 +78,10 @@ function fakeSB(store){
  ok(B.allOps().find(o=>o.id==="t4").cat==="Interne"&&B.allOps().find(o=>o.id==="t5").cat==="Interne","moves between own accounts are not spending");
  ok(B.allOps().find(o=>o.id==="t7").cat==="Poche commune","shared pocket spending kept apart");
  ok(B.allOps().find(o=>o.id==="t8").cat==="Salaire","salary recognised");
+ {const sv=B.S.rules.slice();B.S.rules.push({re:"PRESSING",cat:"Courses"});B.invalidate();
+  ok(B.classify({acc:"",amount:-75,label:"To EUR Pressing et coiffeur",cp:""}).cat==="Interne","a pocket named like a merchant rule stays an internal move");
+  ok(B.classify({acc:"",amount:-12,label:"PRESSING DU COIN",cp:""}).cat==="Courses","the merchant rule still applies to real purchases");
+  B.S.rules.length=0;B.S.rules.push(...sv);B.invalidate()}
  ok(["-1885.9","1885.9"].every(a=>B.classify({acc:"",amount:+a,label:"Balance migration to another region or legal entity",cp:""}).cat==="Interne"),"Revolut balance migration is an internal move, not spending or income");
  // budget colours: green / yellow / light red / red
  const L=B.levelOf;
@@ -112,15 +116,17 @@ function fakeSB(store){
  ok(L(60,900,300,2,30,true)===0&&L(250,900,300,5,30,true)===2,"early in the month one big purchase does not turn everything red");
  const r2t=x=>Math.round(x*100)/100;
  // pocket withdrawals: 50 taken out of a pocket, then a 67 purchase from the main account
- {const n0=B.S.tx.length;B.S.accounts["#ggg777"]={name:"Poche Maison",type:"pocket",bank:"revolut"};B.S.tx.push({id:"pw1",acc:"#ggg777",bank:"x",date:"2026-11-20",vdate:"",amount:-50,currency:"EUR",label:"To EUR",cp:""},{id:"pp1",acc:"#bbb222",bank:"x",date:"2026-11-20",vdate:"",amount:-67,currency:"EUR",label:"BRICO TRUC",cp:"",cat:"Courses"});
+ {const n0=B.S.tx.length;B.S.accounts["#ggg777"]={name:"Poche Maison",type:"pocket",bank:"revolut"};B.S.tx.push({id:"pw1",acc:"#ggg777",bank:"x",date:"2026-12-03",vdate:"",amount:-50,currency:"EUR",label:"To EUR",cp:""},{id:"pp1",acc:"#bbb222",bank:"x",date:"2026-12-03",vdate:"",amount:-67,currency:"EUR",label:"BRICO TRUC",cp:"",cat:"Courses"});
   B.invalidate();
   ok(B.pocketOuts().some(t=>t.id==="pw1"),"money moved out of a pocket waits to be linked");
   ok(B.coverCands(B.S.tx.find(t=>t.id==="pw1")).some(o=>o.id==="pp1"),"the purchases of the next days are suggested");
-  const before=B.monthTrack("2026-11").rows.find(r=>r.name==="Courses");B.linkCover("pw1","pp1");const after=B.monthTrack("2026-11").rows.find(r=>r.name==="Courses");
+  const before=B.monthTrack("2026-12").rows.find(r=>r.name==="Courses");B.linkCover("pw1","pp1");const after=B.monthTrack("2026-12").rows.find(r=>r.name==="Courses");
   ok(B.S.tx.find(t=>t.id==="pp1").pocketCover.amount===50&&after.pocket===r2t(before.pocket+50)&&after.total===before.total,"linked: 50 of the 67 are paid by the pocket, the purchase still shows in full");
   ok(!B.pocketOuts().some(t=>t.id==="pw1"),"once linked it no longer waits");
-  B.S.tx.push({id:"pw2",acc:"#ddd444",bank:"x",date:"2026-11-20",vdate:"",amount:-40,currency:"EUR",label:"To EUR",cp:""});B.invalidate();
+  B.S.tx.push({id:"pw2",acc:"#ddd444",bank:"x",date:"2026-12-03",vdate:"",amount:-40,currency:"EUR",label:"To EUR",cp:""});B.invalidate();
   ok(!B.pocketOuts().some(t=>t.id==="pw2"),"a pocket that pays its own category (copro) is not asked about");B.S.tx.pop();
+  B.S.tx.push({id:"pw3",acc:"#ggg777",bank:"x",date:"2026-12-02",vdate:"",amount:-1383.32,currency:"EUR",label:"Balance migration to another region or legal entity",cp:"Ulysse Demonio"});B.invalidate();
+  ok(!B.pocketOuts().some(t=>t.id==="pw3"),"Revolut's account migration is not a pocket withdrawal");B.S.tx.pop();
   B.S.tx.splice(n0,2);delete B.S.accounts["#ggg777"];B.invalidate()}
  ok(!B.allOps().some(o=>o.id==="t11"),"ignored account left out");
  ok(row("Charges copro").reel===450&&row("Charges copro").pocket===450,"bill covered by a pocket is marked as paid by the pocket");
@@ -129,6 +135,14 @@ function fakeSB(store){
  const tr=B.treasuryNow();
  ok(tr&&tr.sg===1000-50-200-450&&tr.revolut===100-100-12&&tr.poches===500+100-450-20,"money today = reference balances + operations since");
  ok(tr&&tr.card===30,"card purchases still to be debited");
+ // a top-up seen on both sides (main account and pocket) counts once in the pockets; a new Revolut account becomes a named pocket
+ {const n0=B.S.tx.length,p0=tr.poches;B.S.tx.push({id:"tp1",acc:"#bbb222",bank:"Revolut",date:"2026-11-21",vdate:"",amount:-70,currency:"EUR",label:"To EUR Casa Fond",cp:""},
+   {id:"tp1|c04c7b",acc:"#c04c7b",bank:"Revolut",date:"2026-11-21",vdate:"",amount:70,currency:"EUR",label:"To EUR Casa Fond",cp:""},
+   {id:"tp2",acc:"#bbb222",bank:"Revolut",date:"2026-11-21",vdate:"",amount:-30,currency:"EUR",label:"To EUR MB:1234",cp:""});
+  B.autoPockets();const tr2=B.treasuryNow();
+  ok(B.S.accounts["#c04c7b"]&&B.S.accounts["#c04c7b"].type==="pocket"&&B.S.accounts["#c04c7b"].name==="Casa Fond","new Revolut account becomes a pocket named from its top-up");
+  ok(tr2.poches===r2t(p0+100)&&tr2.revolut===r2t(tr.revolut-100),"top-up counted once in pockets (got "+tr2.poches+")");
+  B.S.tx.splice(n0);delete B.S.accounts["#c04c7b"];B.invalidate()}
  // 4. a correction is learned for the merchant, no AI
  d.querySelector('[data-tab="ops"]').click();await wait(100);
  d.querySelector('[data-op="t6"]').click();await wait(50);
@@ -335,6 +349,13 @@ function fakeSB(store){
  w.__budget.planMerge;{const p=w.__budget.planMerge({tx:[{id:"b9",acc:"#bbb222",bank:"x",date:"2026-11-20",vdate:"",amount:-12.4,currency:"EUR",label:"BOULANGERIE TEST PARIS",cp:""}]});w.__budget.S.tx.push(...p.tx);
    w.__budget.payReconcile();}
  {const t=w.__budget.S.tx;ok(!t.some(x=>x.id==="pay:7")&&t.some(x=>x.id==="b9")&&t.some(x=>x.id==="pay:8"),"Apple Pay: replaced by the bank line (same amount, a day later), the other one kept")}
+ // a card whose Wallet name is not recognised lands on Revolut; the SG line of the same purchase still replaces it, and the card is learnt
+ {const B=w.__budget,n0=B.S.tx.length;B.S.tx.push(B.payTx({id:91,payload:{amount:"23,13 €",merchant:"Cinelouxor",card:"Ma Visa Premier",at:"2026-12-06T18:00:00Z"}}));
+  const g=B.S.tx[B.S.tx.length-1];ok(g.acc==="#bbb222","unknown card name: guessed on the Revolut account");
+  B.S.tx.push({id:"sgc1",acc:"#ccc333",bank:"x",date:"2026-12-07",vdate:"",amount:-23.13,currency:"EUR",label:"CARTE X4685 06/12 CINELOUXOR",cp:""});B.payReconcile();
+  ok(!B.S.tx.some(x=>x.id==="pay:91")&&B.S.settings.cardAcc&&B.S.settings.cardAcc["MA VISA PREMIER"]==="#ccc333","guessed card replaced by the SG line, and the card remembered");
+  B.S.tx.push(B.payTx({id:92,payload:{amount:"5 €",merchant:"Kiosque",card:"Ma Visa Premier",at:"2026-12-07T08:00:00Z"}}));
+  ok(B.S.tx[B.S.tx.length-1].acc==="#ccc333","next payment with that card goes to SG");B.S.tx.splice(n0);delete B.S.settings.cardAcc}
  window.__ECH_FAKE_SB=null;
  // h2) a note misread by an older version (no date -> today, day heading and withdrawal counted) is put right from the last note received
  await clean();{const V=JSON.parse(JSON.stringify(V1));V.accounts.liquide={name:"Liquide",type:"cash",bank:"cash"};
