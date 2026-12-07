@@ -160,6 +160,11 @@ details summary{cursor:pointer;font-weight:600}
         <div id="restoreConfirm"></div>
         <details><summary>Copies de secours automatiques (7 derniers jours)</summary><div id="snapList" class="tw" style="margin-top:8px"></div></details>
       </section>
+      <section class="panel sec" style="gap:10px" id="potsPanel" hidden>
+        <h2>Tes nouvelles poches Revolut</h2>
+        <p class="hint" style="margin:0">Revolut ne donne pas le nom de certaines poches. Le dernier versement t'aide à les reconnaître : écris leur nom une fois.</p>
+        <div id="potsZone" class="list"></div>
+      </section>
       <section class="panel sec" style="gap:10px">
         <h2>Tes règles de catégories</h2>
         <p class="hint" style="margin:0">L'appli classe tes opérations avec ces règles, sans aucune IA. Quand tu corriges une opération en cochant « toujours pour ce commerçant », une règle s'ajoute ici.</p>
@@ -275,6 +280,7 @@ function applyData(d){
   for(const k of KEYS){const v=d[k];S[k]=v==null?JSON.parse(JSON.stringify(EMPTY[k])):v}
   /* a purchase once linked to a migration line was never paid by a pocket: undo that link */
   for(const t of S.tx)if(t.pocketCover&&t.pocketCover.from){const w=S.tx.find(x=>x.id===t.pocketCover.from);if(w&&isMigration(w)){delete t.pocketCover;delete w.coverFor}}
+  autoPockets();
   S.lastBackup=d.lastBackup||null;S._extra={};for(const k of Object.keys(d))if(!["app","version","savedAt","settings","lastBackup",...KEYS].includes(k))S._extra[k]=d[k];
   invalidate();
 }
@@ -297,7 +303,15 @@ function persist(skipFile,noCloud){
   if(!skipFile)autoSave();
   if(!noCloud&&!applyingRemote)cloudDirty();
 }
-function commit(){payReconcile();persist();render()}
+/* Revolut pockets opened after the app was set up: each new Revolut EUR account seen in the bank lines becomes a pocket.
+   Its name comes from a top-up line that names it ("To EUR Sport"); otherwise you name it once in Réglages. */
+const potName=t=>{const m=String(t.label||"").match(/^To EUR\s+(.+)$/i);return m&&!/^MB:/i.test(m[1].trim())&&!/risparmi/i.test(m[1])?m[1].trim():""};
+function autoPockets(){let ch=false;
+  for(const t of S.tx){const k=t.acc;if(!/^revolut$/i.test(t.bank||"")||(t.currency&&t.currency!=="EUR")||!/^#[0-9a-f]{6}$/i.test(k||""))continue;
+    if(!S.accounts[k]){S.accounts[k]={name:"Poche "+k,type:"pocket",bank:"revolut",auto:true};ch=true}
+    const a=S.accounts[k];if(a.auto&&!a.named&&t.amount>0){const n=potName(t);if(n&&a.name!==n){a.name=n;ch=true}}}
+  if(ch)invalidate();return ch}
+function commit(){autoPockets();payReconcile();persist();render()}
 window.addEventListener("storage",e=>{
   if(e.key!==STORE_KEY||!e.newValue)return;
   try{const d=JSON.parse(e.newValue);if((d.version||1)>DATA_VERSION)S.readOnly="newer";else applyData(migrate(d))}catch(err){return}
@@ -409,7 +423,8 @@ const lastSync=()=>S.tx.reduce((m,t)=>(t.fetched||t.vdate||t.date||"")>m?(t.fetc
    Each such move waits on Aujourd'hui until you say which purchase(s) it paid; the app suggests the purchases of the next days.
    Pockets that already pay a category on their own (Co-pro for the building charges) are left out.
    Nothing is guessed: until you link it, the purchase counts on your salary as usual. */
-const POCKET_FROM="2026-11-01";
+/* from December 2026: before that the bank feed missed most pocket lines; November was reviewed by hand */
+const POCKET_FROM="2026-12-01";
 const coverUsed=w=>r2((w.coverFor||[]).reduce((s,id)=>{const t=S.tx.find(x=>x.id===id);return s+(t&&t.pocketCover?num(t.pocketCover.amount):0)},0));
 /* Revolut's account migration (2 Dec 2026) emptied each old pocket into its new copy: not money taken out for a purchase */
 const isMigration=t=>/BALANCE MIGRATION/.test(norm((t.label||"")+" "+(t.cp||"")));
@@ -484,7 +499,12 @@ function treasuryNow(){
   const after=t=>(t.date||t.vdate)>ref.date,afterV=t=>(t.vdate||t.date)>ref.date,s=f=>S.tx.filter(t=>!(accOf(t)||{}).ignore&&f(t)).reduce((x,t)=>x+num(t.amount),0),A=t=>accOf(t)||{};
   const sg=num(ref.sg)+s(t=>A(t).type==="main"&&A(t).bank==="sg"&&afterV(t));
   const rev=num(ref.revolut)+s(t=>A(t).type==="main"&&A(t).bank==="revolut"&&after(t));
-  const poches=num(ref.poches)-s(t=>A(t).type==="main"&&A(t).bank==="revolut"&&after(t)&&/^To EUR/i.test(t.label))+s(t=>(A(t).type==="pocket"||A(t).type==="shared")&&after(t));
+  /* pockets = their own lines; a move seen only on the main account (the pocket's line missing) is added from that side */
+  const pk=S.tx.filter(t=>{const a=A(t);return !a.ignore&&(a.type==="pocket"||a.type==="shared")&&after(t)}),seen=new Map();
+  for(const t of pk){const key=(t.date||t.vdate)+"|"+r2(num(t.amount));seen.set(key,(seen.get(key)||0)+1)}
+  const lone=S.tx.filter(t=>{const a=A(t);if(a.ignore||a.type!=="main"||a.bank!=="revolut"||!after(t)||!/^To EUR/i.test(t.label))return false;
+    const key=(t.date||t.vdate)+"|"+r2(-num(t.amount)),n=seen.get(key)||0;if(n>0){seen.set(key,n-1);return false}return true});
+  const poches=num(ref.poches)+pk.reduce((x,t)=>x+num(t.amount),0)-lone.reduce((x,t)=>x+num(t.amount),0);
   const ls=lastSync();
   const card=-s(t=>A(t).type==="card"&&(()=>{const m=String(t.label).match(/comptabilisé le (\d\d)\/(\d\d)\/(\d{4})/);return m&&(m[3]+"-"+m[2]+"-"+m[1])>=(ls||TODAY)})());
   return {ref,sg:r2(sg),revolut:r2(rev),poches:r2(poches),card:r2(card),total:r2(sg+rev+poches),asOf:ls};
@@ -1169,6 +1189,10 @@ function renderSettings(){const st=S.settings;renderCloudZone();
   const sn=readSnaps();
   $("snapList").innerHTML=sn.length?`<table><tbody>${sn.map((x,i)=>{let n="?";try{n=(JSON.parse(x.raw).tx||[]).length}catch(e){}return `<tr><td>${esc(new Date(x.at).toLocaleString("fr-FR",{dateStyle:"long",timeStyle:"short"}))}</td><td class="n">${Number(n)||0} opérations</td><td class="n"><button data-snap="${i}">Restaurer</button></td></tr>`}).join("")}</tbody></table>`:`<p class="hint">Aucune copie pour l'instant. Une copie est faite chaque jour à l'ouverture.</p>`;
   $("lastBackup").textContent=S.lastBackup?"Dernière sauvegarde : "+new Date(S.lastBackup).toLocaleString("fr-FR",{dateStyle:"long",timeStyle:"short"}):"Aucune sauvegarde téléchargée pour l'instant.";
+  const P=Object.entries(S.accounts).filter(([k,a])=>a.auto&&!a.ignore);$("potsPanel").hidden=!P.length;
+  if(!$("potsZone").contains(document.activeElement))$("potsZone").innerHTML=P.map(([k,a])=>{const l=S.tx.filter(t=>t.acc===k&&t.amount>0).sort((x,y)=>(x.date||"")<(y.date||"")?1:-1)[0];
+    return `<div class="row"><div class="l"><input data-pot="${esc(k)}" value="${esc(a.name)}" aria-label="Nom de la poche" style="width:100%"><div class="s">${l?`dernier versement : ${money(l.amount)} le ${esc(dShort(l.date||l.vdate))}`:"aucun versement encore"}</div></div></div>`}).join("");
+  $("potsZone").querySelectorAll("[data-pot]").forEach(x=>x.onchange=()=>{const a=S.accounts[x.dataset.pot],v=x.value.trim();if(a&&v){a.name=v;a.named=true;invalidate();commit()}});
   const L=Object.entries(S.learned);
   $("rulesZone").innerHTML=`<p style="margin:0;font-size:.9rem">${S.rules.length} règle${S.rules.length>1?"s":""} de départ, ${L.length} apprise${L.length>1?"s":""} de tes corrections.</p>${L.length?`<div class="list">${L.map(([m,c])=>`<div class="row"><div class="l"><div class="t">${esc(m)}</div><div class="s">→ ${esc(c)}</div></div><button class="ghost" data-unlearn="${esc(m)}">Oublier</button></div>`).join("")}</div>`:""}`;
   $("rulesZone").querySelectorAll("[data-unlearn]").forEach(x=>x.onclick=()=>{delete S.learned[x.dataset.unlearn];commit()});
@@ -1484,7 +1508,7 @@ if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceW
   get().then(t=>{mine=t});
   const check=async()=>{if(!mine||document.querySelector("dialog[open]"))return;const t=await get();if(t&&t!==mine){mine=null;location.reload()}};
   setInterval(check,600000);document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")check()})})();
-window.__budget={savAsk,bilanOf,liveMonths,monthFlow,flowOf,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
+window.__budget={savAsk,bilanOf,liveMonths,monthFlow,flowOf,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,autoPockets,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
 })();
 </script>
 </body>
