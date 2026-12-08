@@ -123,12 +123,25 @@ function fakeSB(store){
   const before=B.monthTrack("2026-12").rows.find(r=>r.name==="Courses");B.linkCover("pw1","pp1");const after=B.monthTrack("2026-12").rows.find(r=>r.name==="Courses");
   ok(B.S.tx.find(t=>t.id==="pp1").pocketCover.amount===50&&after.pocket===r2t(before.pocket+50)&&after.total===before.total,"linked: 50 of the 67 are paid by the pocket, the purchase still shows in full");
   ok(!B.pocketOuts().some(t=>t.id==="pw1"),"once linked it no longer waits");
+  B.S.tx.push({id:"Revolut|r9|abc",acc:"#ggg777",bank:"x",date:"2026-12-03",vdate:"",amount:-20,currency:"EUR",label:"To EUR",cp:""},{id:"pp9",acc:"#bbb222",bank:"x",date:"2026-12-03",vdate:"",amount:-15.1,currency:"EUR",label:"CAFE",cp:"",cat:"Courses"},
+   {id:"sg9",acc:"#aaa111",bank:"x",date:"2026-12-03",vdate:"2026-12-03",amount:-9,currency:"EUR",label:"SG ACHAT",cp:"",cat:"Courses"});B.invalidate();
+  ok(B.coverCands(B.S.tx.find(t=>t.id==="Revolut|r9|abc")).every(o=>o.id!=="sg9"),"only purchases on the pocket's bank are suggested");
+  B.linkCover("Revolut|r9|abc","pp9");ok(B.S.tx.find(t=>t.id==="pp9").pocketCover&&B.S.tx.find(t=>t.id==="pp9").pocketCover.amount===15.1,"linking works with ids that contain |");
+  delete B.S.tx.find(t=>t.id==="pp9").pocketCover;delete B.S.tx.find(t=>t.id==="Revolut|r9|abc").coverFor;B.S.tx.find(t=>t.id==="pp9").pocketCover={acc:"#ggg777",amount:15.1};
+  B.S.tx.push({id:"pp10",acc:"#bbb222",bank:"x",date:"2026-12-04",vdate:"",amount:-4.9,currency:"EUR",label:"X",cp:"",cat:"Courses",pocketCover:{acc:"#ggg777",amount:4.9}});B.invalidate();
+  ok(!B.pocketOuts().some(t=>t.id==="Revolut|r9|abc"),"purchases marked as paid by that pocket in Opérations answer the withdrawal");
+  B.S.tx.splice(B.S.tx.length-4,4);B.invalidate();
   B.S.tx.push({id:"pw2",acc:"#ddd444",bank:"x",date:"2026-12-03",vdate:"",amount:-40,currency:"EUR",label:"To EUR",cp:""});B.invalidate();
   ok(!B.pocketOuts().some(t=>t.id==="pw2"),"a pocket that pays its own category (copro) is not asked about");B.S.tx.pop();
   B.S.tx.push({id:"pw3",acc:"#ggg777",bank:"x",date:"2026-12-02",vdate:"",amount:-1383.32,currency:"EUR",label:"Balance migration to another region or legal entity",cp:"Ulysse Demonio"});B.invalidate();
   ok(!B.pocketOuts().some(t=>t.id==="pw3"),"Revolut's account migration is not a pocket withdrawal");B.S.tx.pop();
   B.S.tx.splice(n0,2);delete B.S.accounts["#ggg777"];B.invalidate()}
  ok(!B.allOps().some(o=>o.id==="t11"),"ignored account left out");
+ {const n0=B.S.tx.length;B.S.tx.push({id:"SG|uuid|2026-11-21|115.05|PRELEVEMENT EUROPEEN DE: MMA",acc:"#aaa111",bank:"x",date:"2026-11-21",vdate:"",amount:-115.05,currency:"EUR",label:"PRELEVEMENT EUROPEEN DE: MMA",cp:""});B.invalidate();
+  ok(B.allOps().some(o=>o.id.startsWith("SG|uuid")),"announced direct debit counts while the real line has not arrived");
+  B.S.tx.push({id:"SG|2026-11-21T00:00123",acc:"#aaa111",bank:"x",date:"2026-11-21",vdate:"2026-11-21",amount:-115.05,currency:"EUR",label:"PRELEVEMENT EUROPEEN 123 DE: MMA REF 9",cp:""});B.invalidate();
+  ok(B.allOps().filter(o=>o.amount===-115.05).length===1,"announced direct debit dropped once the real line is booked: counted once");
+  B.S.tx.splice(n0);B.invalidate()}
  ok(row("Charges copro").reel===450&&row("Charges copro").pocket===450,"bill covered by a pocket is marked as paid by the pocket");
  ok(T.vie.reel===92,"everyday spending = groceries + unknown (92, got "+T.vie.reel+")");
  ok(B.allOps().find(o=>o.id==="t6").check,"unknown operation goes to 'to check'");

@@ -404,12 +404,17 @@ function classify(t){
   if(t.note)note=t.note;if(t.checked)check=false;
   return {cat,note,check,via,src,merchant:m};
 }
+const isUpcoming=t=>!t.vdate&&!!t.date&&/\|\d{4}-\d\d-\d\d\|-?\d+(\.\d+)?\|/.test(String(t.id||""))&&(accOf(t)||{}).type!=="card";
 /* operations the app counts: known accounts only, card trap handled, cached until the next change */
 let opsCache=null;
 function invalidate(){opsCache=null;ruleCache=null}
 function allOps(){
   if(opsCache)return opsCache;
-  const known=S.tx.filter(t=>{const a=accOf(t);return a&&!a.ignore});
+  let known=S.tx.filter(t=>{const a=accOf(t);return a&&!a.ignore});
+  /* SG announces a direct debit a few days ahead (no value date, id built from date|amount|label). Once the real line is
+     booked (other id and wording), the announcement is dropped: same account, same amount, within 6 days. */
+  const booked=known.filter(t=>!isUpcoming(t));
+  known=known.filter(t=>!isUpcoming(t)||!booked.some(b=>b.acc===t.acc&&b.id!==t.id&&Math.abs(b.amount-t.amount)<0.005&&Math.abs(diffDays(b.date||b.vdate,t.date))<=6));
   /* deferred-debit card: its list shows purchases that will also appear on the main account once debited.
      Same purchase seen on both = counted once (the main account line wins). */
   const mainCard=new Set(known.filter(t=>(accOf(t).type!=="card")&&CARD_RE.test(t.label)).map(t=>{const m=t.label.match(CARD_RE);return m[2]+m[3]+"|"+Math.abs(t.amount).toFixed(2)+"|"+merchant(t)}));
@@ -432,13 +437,16 @@ const lastSync=()=>S.tx.reduce((m,t)=>(t.fetched||t.vdate||t.date||"")>m?(t.fetc
    Nothing is guessed: until you link it, the purchase counts on your salary as usual. */
 /* from December 2026: before that the bank feed missed most pocket lines; November was reviewed by hand */
 const POCKET_FROM="2026-12-01";
-const coverUsed=w=>r2((w.coverFor||[]).reduce((s,id)=>{const t=S.tx.find(x=>x.id===id);return s+(t&&t.pocketCover?num(t.pocketCover.amount):0)},0));
+const coverUsed=w=>{const d=w.date||w.vdate,lo=addDays(d,-1),hi=addDays(d,4);
+  const manual=S.tx.filter(t=>t.pocketCover&&!t.pocketCover.from&&t.pocketCover.acc===w.acc&&(t.date||t.vdate)>=lo&&(t.date||t.vdate)<=hi);
+  return r2((w.coverFor||[]).reduce((s,id)=>{const t=S.tx.find(x=>x.id===id);return s+(t&&t.pocketCover?num(t.pocketCover.amount):0)},0)+manual.reduce((s,t)=>s+num(t.pocketCover.amount),0))};
 /* Revolut's account migration (2 Dec 2026) emptied each old pocket into its new copy: not money taken out for a purchase */
 const isMigration=t=>/BALANCE MIGRATION/.test(norm((t.label||"")+" "+(t.cp||"")));
 function pocketOuts(){return S.tx.filter(t=>{const a=accOf(t),d=t.date||t.vdate||"";if(!a||a.ignore||a.type!=="pocket"||!(t.amount<0)||t.coverDone||isMigration(t)||S.categories.some(c=>c.paidBy&&c.paidBy===a.name)||d<POCKET_FROM||diffDays(d,TODAY)>62)return false;
-  return classify(t).cat==="Interne"&&coverUsed(t)< -t.amount-0.01}).sort((a,b)=>(a.date||a.vdate)<(b.date||b.vdate)?1:-1)}
+  return classify(t).cat==="Interne"&&(()=>{const u=coverUsed(t),left=-t.amount-u;return left>0.01&&!(u>0&&left<=5)})() /* a few euros left after a linked purchase: done */}).sort((a,b)=>(a.date||a.vdate)<(b.date||b.vdate)?1:-1)}
 function coverCands(w){const d=w.date||w.vdate,lo=addDays(d,-1),hi=addDays(d,4);
-  return allOps().filter(o=>o.amount<0&&o.acc!==CASH&&isSpend(o)&&o.via==="Salaire"&&!o.pocketCover&&o.d>=lo&&o.d<=hi).sort((a,b)=>Math.abs(diffDays(d,a.d))-Math.abs(diffDays(d,b.d))||a.amount-b.amount).slice(0,4)}
+  const bk=(accOf(w)||{}).bank;
+  return allOps().filter(o=>o.amount<0&&o.acc!==CASH&&isSpend(o)&&o.via==="Salaire"&&!o.pocketCover&&o.d>=lo&&o.d<=hi&&(!bk||(accOf(o)||{}).bank===bk)).sort((a,b)=>Math.abs(diffDays(d,a.d))-Math.abs(diffDays(d,b.d))||a.amount-b.amount).slice(0,4)}
 function linkCover(wid,sid){const w=S.tx.find(t=>t.id===wid),x=S.tx.find(t=>t.id===sid);if(!w||!x)return;
   const left=r2(-w.amount-coverUsed(w));if(left<=0)return;
   x.pocketCover={acc:w.acc,amount:r2(Math.min(left,-x.amount)),from:w.id};(w.coverFor||(w.coverFor=[])).push(x.id);
@@ -446,7 +454,7 @@ function linkCover(wid,sid){const w=S.tx.find(t=>t.id===wid),x=S.tx.find(t=>t.id
 function pocketPanel(){const W=pocketOuts();if(!W.length)return "";
   return `<section class="panel" id="pocketOuts"><h2>Sorties de poches : pour quoi ?</h2><p class="hint">Tu as sorti de l'argent d'une poche vers ton compte. Touche l'achat qu'il a payé : cette part ne comptera pas sur ton budget du mois.</p><div class="list">${W.map(w=>{const left=r2(-w.amount-coverUsed(w)),C=coverCands(w);
     return `<div class="row" style="flex-direction:column;align-items:stretch;gap:6px"><div><b>${money(left)}</b> sortis de ${esc((accOf(w)||{}).name||"ta poche")} le ${esc(dShort(w.date||w.vdate))}${left< -w.amount-0.01?` (reste de ${money(-w.amount)})`:""}</div>
-    <div class="toolbar">${C.map(o=>`<button data-lk="${esc(w.id)}|${esc(o.id)}">${esc(cleanLabel(o))} · ${money(-o.amount)} · ${esc(dShort(o.d))}</button>`).join("")}<button class="ghost" data-pn="${esc(w.id)}">Pas pour un achat</button></div></div>`}).join("")}</div></section>`}
+    <div class="toolbar">${C.map(o=>`<button data-lk="${esc(w.id)}" data-lko="${esc(o.id)}">${esc(cleanLabel(o))} · ${money(-o.amount)} · ${esc(dShort(o.d))}</button>`).join("")}<button class="ghost" data-pn="${esc(w.id)}">Pas pour un achat</button></div></div>`}).join("")}</div></section>`}
 
 /* ================= model: budget of a month ================= */
 function budgetOf(ym,name){const b=S.budgets[ym];if(b&&b[name]!=null)return num(b[name]);const c=S.categories.find(c=>c.name===name);return c?num(c.budget):0}
@@ -663,7 +671,7 @@ function renderToday(){
   const sc=$("cSav");if(sc)sc.onclick=()=>setTab("history");
   el.querySelectorAll("[data-go]").forEach(x=>{if(x.id!=="cSav")x.onclick=()=>setTab(x.dataset.go)});
   const sn=$("syncNow");if(sn){sn.onclick=()=>requestSync(false);loadSyncStatus()}
-  el.querySelectorAll("[data-lk]").forEach(x=>x.onclick=()=>{const [w,o]=x.dataset.lk.split("|");linkCover(w,o)});
+  el.querySelectorAll("[data-lk]").forEach(x=>x.onclick=()=>linkCover(x.dataset.lk,x.dataset.lko));
   el.querySelectorAll("[data-pn]").forEach(x=>x.onclick=()=>{const w=S.tx.find(t=>t.id===x.dataset.pn);if(w){w.coverDone=true;commit()}});
   bindPrep(el);bindSavAsk();
   $("cashAdd").onclick=openCash;$("noteRead").onclick=()=>planNote($("noteText").value);renderNotePlan();
@@ -1515,7 +1523,7 @@ if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceW
   get().then(t=>{mine=t});
   const check=async()=>{if(!mine||document.querySelector("dialog[open]"))return;const t=await get();if(t&&t!==mine){mine=null;location.reload()}};
   setInterval(check,600000);document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")check()})})();
-window.__budget={savAsk,bilanOf,liveMonths,monthFlow,flowOf,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,autoPockets,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
+window.__budget={savAsk,bilanOf,liveMonths,monthFlow,flowOf,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,autoPockets,isUpcoming,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
 })();
 </script>
 </body>
