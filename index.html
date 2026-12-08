@@ -162,7 +162,7 @@ details summary{cursor:pointer;font-weight:600}
       </section>
       <section class="panel sec" style="gap:10px" id="potsPanel" hidden>
         <h2>Tes nouvelles poches Revolut</h2>
-        <p class="hint" style="margin:0">Revolut ne donne pas le nom de certaines poches. Le dernier versement t'aide à les reconnaître : écris leur nom une fois.</p>
+        <p class="hint" style="margin:0">Revolut ne donne pas le nom de certaines poches : l'appli le déduit du virement ou de ton budget du mois. Tu peux le changer ici.</p>
         <div id="potsZone" class="list"></div>
       </section>
       <section class="panel sec" style="gap:10px">
@@ -309,7 +309,14 @@ const potName=t=>{const m=String(t.label||"").match(/^To EUR\s+(.+)$/i);return m
 function autoPockets(){let ch=false;
   for(const t of S.tx){const k=t.acc;if(!/^revolut$/i.test(t.bank||"")||(t.currency&&t.currency!=="EUR")||!/^#[0-9a-f]{6}$/i.test(k||""))continue;
     if(!S.accounts[k]){S.accounts[k]={name:"Poche "+k,type:"pocket",bank:"revolut",auto:true};ch=true}
-    const a=S.accounts[k];if(a.auto&&!a.named&&t.amount>0){const n=potName(t);if(n&&a.name!==n){a.name=n;ch=true}}}
+    const a=S.accounts[k];if(a.auto&&!a.named&&t.amount>0){const n=potName(t);if(n&&a.name!==n){a.name=n;a.byLabel=true;ch=true}}}
+  /* still no name (Revolut gave none): its first top-up is the amount you planned for one category that month → that category's name.
+     Only when exactly one category has that amount and no other pocket already bears its name. */
+  const taken=new Set(Object.values(S.accounts).map(a=>norm(a.name)));
+  for(const [k,a] of Object.entries(S.accounts)){if(!a.auto||a.named||a.byLabel||!/^Poche #/.test(a.name))continue;
+    const t=S.tx.filter(x=>x.acc===k&&x.amount>0).sort((x,y)=>(x.date||x.vdate)<(y.date||y.vdate)?-1:1)[0];if(!t)continue;
+    const ym=(t.date||t.vdate).slice(0,7),C=S.categories.filter(c=>!BASE_HORS.includes(c.name)&&Math.abs(budgetOf(ym,c.name)-t.amount)<0.005);
+    if(C.length===1&&!taken.has(norm(C[0].name))){a.name=C[0].name;a.fromPlan=true;taken.add(norm(a.name));ch=true}}
   if(ch)invalidate();return ch}
 function commit(){autoPockets();payReconcile();persist();render()}
 window.addEventListener("storage",e=>{

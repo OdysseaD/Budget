@@ -142,7 +142,10 @@ function fakeSB(store){
   B.autoPockets();const tr2=B.treasuryNow();
   ok(B.S.accounts["#c04c7b"]&&B.S.accounts["#c04c7b"].type==="pocket"&&B.S.accounts["#c04c7b"].name==="Casa Fond","new Revolut account becomes a pocket named from its top-up");
   ok(tr2.poches===r2t(p0+100)&&tr2.revolut===r2t(tr.revolut-100),"top-up counted once in pockets (got "+tr2.poches+")");
-  B.S.tx.splice(n0);delete B.S.accounts["#c04c7b"];B.invalidate()}
+  B.S.tx.push({id:"tp3|abc123",acc:"#abc123",bank:"Revolut",date:"2026-11-21",vdate:"",amount:300,currency:"EUR",label:"To EUR MB:5678",cp:""},
+   {id:"tp4|abd124",acc:"#abd124",bank:"Revolut",date:"2026-11-21",vdate:"",amount:77,currency:"EUR",label:"To EUR MB:9999",cp:""});B.autoPockets();
+  ok(B.S.accounts["#abc123"].name==="Courses"&&B.S.accounts["#abd124"].name==="Poche #abd124","unnamed pocket takes the name of the one category planned at that amount, else stays to be named");
+  B.S.tx.splice(n0);delete B.S.accounts["#c04c7b"];delete B.S.accounts["#abc123"];delete B.S.accounts["#abd124"];B.invalidate()}
  // 4. a correction is learned for the merchant, no AI
  d.querySelector('[data-tab="ops"]').click();await wait(100);
  d.querySelector('[data-op="t6"]').click();await wait(50);
