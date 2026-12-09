@@ -137,6 +137,11 @@ function fakeSB(store){
   ok(!B.pocketOuts().some(t=>t.id==="pw3"),"Revolut's account migration is not a pocket withdrawal");B.S.tx.pop();
   B.S.tx.splice(n0,2);delete B.S.accounts["#ggg777"];B.invalidate()}
  ok(!B.allOps().some(o=>o.id==="t11"),"ignored account left out");
+ {const n0=B.S.tx.length;B.S.tx.push({id:"pay:sh1",acc:"#eee555",bank:"applepay",date:"2026-11-21",vdate:"",amount:-60,currency:"EUR",label:"SUPERMARCHE LEROY",cp:"",src:"applepay",pending:true,at:"2026-11-21T17:00:00Z"});B.invalidate();
+  const o=B.allOps().find(o=>o.id==="pay:sh1");ok(o&&o.cat==="Courses","your own Apple Pay payment from the shared pocket is real spending in its category (got "+(o&&o.cat)+")");
+  B.S.tx.push({id:"shb1",acc:"#eee555",bank:"x",date:"2026-11-22",vdate:"2026-11-22",amount:-60,currency:"EUR",label:"SUPERMARCHE LEROY PARIS",cp:""});B.payReconcile();B.invalidate();
+  const b=B.allOps().find(o=>o.id==="shb1");ok(b&&b.cat==="Courses"&&!B.S.tx.some(x=>x.id==="pay:sh1"),"its bank line on the shared pocket replaces it and stays yours");
+  B.S.tx.splice(n0);B.invalidate()}
  {const n0=B.S.tx.length;B.S.tx.push({id:"SG|uuid|2026-11-21|115.05|PRELEVEMENT EUROPEEN DE: MMA",acc:"#aaa111",bank:"x",date:"2026-11-21",vdate:"",amount:-115.05,currency:"EUR",label:"PRELEVEMENT EUROPEEN DE: MMA",cp:""});B.invalidate();
   ok(B.allOps().some(o=>o.id.startsWith("SG|uuid")),"announced direct debit counts while the real line has not arrived");
   B.S.tx.push({id:"SG|2026-11-21T00:00123",acc:"#aaa111",bank:"x",date:"2026-11-21",vdate:"2026-11-21",amount:-115.05,currency:"EUR",label:"PRELEVEMENT EUROPEEN 123 DE: MMA REF 9",cp:""});B.invalidate();
