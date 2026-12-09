@@ -527,7 +527,8 @@ function treasuryNow(){
     const bal=f=>E.filter(([k])=>f(S.accounts[k])).reduce((x,[,v])=>x+num(v),0);
     const since=f=>S.tx.filter(t=>t.src==="applepay"&&t.pending&&t.at&&t.at>BB.at&&f(A(t))).reduce((x,t)=>x+num(t.amount),0);
     const isRev=a=>a.type==="main"&&a.bank==="revolut",isSg=a=>a.type==="main"&&a.bank==="sg",isPk=a=>a.type==="pocket"||a.type==="shared";
-    if(E.some(([k])=>isRev(S.accounts[k]))&&E.some(([k])=>isSg(S.accounts[k]))){const sg2=bal(isSg)+since(isSg),rev2=bal(isRev)+since(isRev),pk2=E.some(([k])=>isPk(S.accounts[k]))?bal(isPk):poches;
+    if(E.some(([k])=>isRev(S.accounts[k]))&&E.some(([k])=>isSg(S.accounts[k]))){const ann=allOps().filter(o=>isUpcoming(o)&&isSg(A(o))).reduce((x,o)=>x+num(o.amount),0); /* direct debits SG has announced: not in its balance yet */
+      const sg2=bal(isSg)+since(isSg)+ann,rev2=bal(isRev)+since(isRev),pk2=E.some(([k])=>isPk(S.accounts[k]))?bal(isPk):poches;
       return {ref,sg:r2(sg2),revolut:r2(rev2),poches:r2(pk2),card:r2(card),total:r2(sg2+rev2+pk2),asOf:BB.at,bank:true}}}
   return {ref,sg:r2(sg),revolut:r2(rev),poches:r2(poches),card:r2(card),total:r2(sg+rev+poches),asOf:ls};
 }
