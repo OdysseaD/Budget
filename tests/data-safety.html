@@ -158,6 +158,12 @@ function fakeSB(store){
   B.S.tx.push({id:"tp3|abc123",acc:"#abc123",bank:"Revolut",date:"2026-11-21",vdate:"",amount:300,currency:"EUR",label:"To EUR MB:5678",cp:""},
    {id:"tp4|abd124",acc:"#abd124",bank:"Revolut",date:"2026-11-21",vdate:"",amount:77,currency:"EUR",label:"To EUR MB:9999",cp:""});B.autoPockets();
   ok(B.S.accounts["#abc123"].name==="Courses"&&B.S.accounts["#abd124"].name==="Poche #abd124","unnamed pocket takes the name of the one category planned at that amount, else stays to be named");
+  B.S.settings.bankBal={at:"2026-12-09T07:17:00Z",by:{"#aaa111":365.5,"#bbb222":5.13,"#ddd444":100,"#eee555":20}};
+  B.S.tx.push({id:"pay:x1",acc:"#bbb222",bank:"applepay",date:"2026-12-09",vdate:"",amount:-4,currency:"EUR",label:"KIOSQUE",cp:"",src:"applepay",pending:true,at:"2026-12-09T09:00:00Z"},
+   {id:"pay:x0",acc:"#bbb222",bank:"applepay",date:"2026-12-08",vdate:"",amount:-9,currency:"EUR",label:"VIEUX",cp:"",src:"applepay",pending:true,at:"2026-12-08T09:00:00Z"});
+  B.S.tx.push({id:"SG|u|2026-12-10|100.00|PRELEVEMENT X",acc:"#aaa111",bank:"x",date:"2026-12-10",vdate:"",amount:-100,currency:"EUR",label:"PRELEVEMENT X",cp:""});B.invalidate();
+  const tb=B.treasuryNow();B.S.tx.pop();B.invalidate();ok(tb.bank&&tb.sg===265.5&&tb.revolut===1.13&&tb.poches===120,"bank balances used as they are, minus Apple Pay payments made since and SG announced debits (got "+tb.revolut+")");
+  delete B.S.settings.bankBal;
   B.S.tx.splice(n0);delete B.S.accounts["#c04c7b"];delete B.S.accounts["#abc123"];delete B.S.accounts["#abd124"];B.invalidate()}
  // 4. a correction is learned for the merchant, no AI
  d.querySelector('[data-tab="ops"]').click();await wait(100);
