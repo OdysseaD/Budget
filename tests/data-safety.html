@@ -168,6 +168,12 @@ function fakeSB(store){
    {id:"pay:x0",acc:"#bbb222",bank:"applepay",date:"2026-12-08",vdate:"",amount:-9,currency:"EUR",label:"VIEUX",cp:"",src:"applepay",pending:true,at:"2026-12-08T09:00:00Z"});
   B.S.tx.push({id:"SG|u|2026-12-10|100.00|PRELEVEMENT X",acc:"#aaa111",bank:"x",date:"2026-12-10",vdate:"",amount:-100,currency:"EUR",label:"PRELEVEMENT X",cp:""});B.invalidate();
   const tb=B.treasuryNow();B.S.tx.pop();B.invalidate();ok(tb.bank&&tb.sg===265.5&&tb.revolut===1.13&&tb.poches===120,"bank balances used as they are, minus Apple Pay payments made since and SG announced debits (got "+tb.revolut+")");
+  // SG balance read a week ago (previous evening's balance): SG lines booked since, and SG Apple Pay since, are added
+  B.S.settings.bankBal.dates={"#aaa111":"2026-12-02","#bbb222":"2026-12-09"};
+  B.S.tx.push({id:"sgw1",acc:"#aaa111",bank:"x",date:"2026-12-02",vdate:"2026-12-02",amount:-15,currency:"EUR",label:"CARTE X1 BOULANGERIE",cp:""},
+   {id:"sgw0",acc:"#aaa111",bank:"x",date:"2026-12-01",vdate:"2026-12-01",amount:-7,currency:"EUR",label:"CARTE X1 AVANT",cp:""},
+   {id:"pay:x2",acc:"#aaa111",bank:"applepay",date:"2026-12-08",vdate:"",amount:-6,currency:"EUR",label:"CAFE",cp:"",src:"applepay",pending:true,at:"2026-12-08T09:00:00Z"});B.invalidate();
+  const tw=B.treasuryNow();B.S.tx.splice(-3);B.invalidate();ok(tw.sg===365.5-15-6&&tw.revolut===1.13,"weekly SG balance brought up to date with SG lines and Apple Pay since (got "+tw.sg+")");
   delete B.S.settings.bankBal;
   B.S.tx.splice(n0);delete B.S.accounts["#c04c7b"];delete B.S.accounts["#abc123"];delete B.S.accounts["#abd124"];B.invalidate()}
  // 4. a correction is learned for the merchant, no AI
