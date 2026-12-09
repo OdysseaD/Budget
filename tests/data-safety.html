@@ -366,7 +366,9 @@ function fakeSB(store){
   B.S.tx.push({id:"sgc1",acc:"#ccc333",bank:"x",date:"2026-12-07",vdate:"",amount:-23.13,currency:"EUR",label:"CARTE X4685 06/12 CINELOUXOR",cp:""});B.payReconcile();
   ok(!B.S.tx.some(x=>x.id==="pay:91")&&B.S.settings.cardAcc&&B.S.settings.cardAcc["MA VISA PREMIER"]==="#ccc333","guessed card replaced by the SG line, and the card remembered");
   B.S.tx.push(B.payTx({id:92,payload:{amount:"5 €",merchant:"Kiosque",card:"Ma Visa Premier",at:"2026-12-07T08:00:00Z"}}));
-  ok(B.S.tx[B.S.tx.length-1].acc==="#ccc333","next payment with that card goes to SG");B.S.tx.splice(n0);delete B.S.settings.cardAcc}
+  ok(B.S.tx[B.S.tx.length-1].acc==="#ccc333","next payment with that card goes to SG");
+  B.S.tx.push(B.payTx({id:93,payload:{amount:"13,13 €",merchant:"Bk Barbes",card:"Autre carte",at:"2026-12-06T19:00:00Z"}}),{id:"sgc2",acc:"#ccc333",bank:"x",date:"",vdate:"2026-12-07",amount:-13.2,currency:"EUR",label:"CARTE X4685 06/12 BK BARBES comptabilisé le 04/01/2027",cp:""});B.payReconcile();
+  ok(!B.S.tx.some(x=>x.id==="pay:93"),"same merchant a few cents apart: the bank line replaces the Apple Pay one");B.S.tx.splice(n0);delete B.S.settings.cardAcc}
  window.__ECH_FAKE_SB=null;
  // h2) a note misread by an older version (no date -> today, day heading and withdrawal counted) is put right from the last note received
  await clean();{const V=JSON.parse(JSON.stringify(V1));V.accounts.liquide={name:"Liquide",type:"cash",bank:"cash"};

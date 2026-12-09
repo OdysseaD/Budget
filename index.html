@@ -1384,7 +1384,9 @@ function payReconcile(){const P=S.tx.filter(t=>t.src==="applepay"&&t.pending);if
     const near=b=>!used.has(b.id)&&Math.abs(b.amount-p.amount)<0.005&&(b.date||b.vdate)>=lo&&(b.date||b.vdate)<=hi;
     /* same bank first; if the card was guessed wrong (Wallet name not recognised), the same merchant on the other bank */
     const words=norm(p.label).split(/[^A-Z0-9]+/).filter(w=>w.length>=4);
-    const m=bank.find(b=>near(b)&&(!pa||!accOf(b)||accOf(b).bank===pa.bank))||bank.find(b=>near(b)&&words.some(w=>norm(b.label).includes(w)));
+    /* same merchant name: the amount typed by the Shortcut can differ by a few cents from the bank's (tip, rounding) */
+    const close=b=>!used.has(b.id)&&Math.abs(b.amount-p.amount)<=Math.max(0.5,Math.abs(p.amount)*0.03)&&(b.date||b.vdate)>=lo&&(b.date||b.vdate)<=hi&&words.some(w=>norm(b.label).includes(w));
+    const m=bank.find(b=>near(b)&&(!pa||!accOf(b)||accOf(b).bank===pa.bank))||bank.find(b=>near(b)&&words.some(w=>norm(b.label).includes(w)))||bank.find(close);
     if(m){used.add(m.id);drop.add(p.id);
       if(p.card&&m.acc!==p.acc)(S.settings.cardAcc||(S.settings.cardAcc={}))[norm(p.card)]=m.acc;const pc=classify(p);if(!m.cat&&(pc.src==="toi"||pc.src==="appris")&&pc.cat!==classify(m).cat)m.cat=pc.cat;
       if(p.note&&!m.note)m.note=p.note;if(p.checked)m.checked=true;
