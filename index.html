@@ -280,7 +280,7 @@ function applyData(d){
   for(const k of KEYS){const v=d[k];S[k]=v==null?JSON.parse(JSON.stringify(EMPTY[k])):v}
   /* a purchase once linked to a migration line was never paid by a pocket: undo that link */
   for(const t of S.tx)if(t.pocketCover&&t.pocketCover.from){const w=S.tx.find(x=>x.id===t.pocketCover.from);if(w&&isMigration(w)){delete t.pocketCover;delete w.coverFor}}
-  autoPockets();
+  autoPockets();payReconcile(); /* a fix to the matching applies at once, not only at the next change */
   S.lastBackup=d.lastBackup||null;S._extra={};for(const k of Object.keys(d))if(!["app","version","savedAt","settings","lastBackup",...KEYS].includes(k))S._extra[k]=d[k];
   invalidate();
 }
