@@ -184,7 +184,7 @@ details summary{cursor:pointer;font-weight:600}
   <div class="hint" id="opInfo" style="margin:0"></div>
   <div class="field"><label for="opCat">Catégorie</label><select id="opCat"></select></div>
   <label class="toolbar" style="font-size:.9rem"><input type="checkbox" id="opAlways"> Toujours pour ce commerçant (<span id="opMerch"></span>)</label>
-  <div class="field" id="opAccF" hidden><label for="opAcc">Payé depuis (Apple Pay)</label><select id="opAcc"></select></div>
+  <div class="field" id="opAccF" hidden><label for="opAcc">Payé depuis (Apple Pay)</label><select id="opAcc"></select><span class="hint" id="opCard"></span></div>
   <div class="two"><div class="field"><label for="opPocket">Payé par une poche</label><select id="opPocket"></select></div>
     <div class="field"><label for="opPocketAmt">Montant couvert (€)</label><input id="opPocketAmt" type="text" inputmode="decimal" autocomplete="off" placeholder="tout"></div></div>
   <div class="field"><label for="opNote">Note</label><input id="opNote" placeholder="facultatif"></div>
@@ -1090,7 +1090,7 @@ function openOp(id){const o=allOps().find(x=>x.id===id);if(!o)return;S.editOp=id
   $("opTitle").textContent=cleanLabel(o);$("opInfo").textContent=dLong(o.d)+" · "+money(o.amount,true)+" · "+((accOf(o)||{}).name||"")+(o.note?" · "+o.note:"");
   $("opCat").innerHTML=catOptions(o.cat);$("opMerch").textContent=o.merchant||"?";$("opAlways").checked=!o.check;const tt=S.tx.find(t=>t.id===id)||{},pc=tt.pocketCover;$("opNote").value=tt.note||"";
   $("opPocket").innerHTML=`<option value="">Non, mon salaire</option>`+Object.entries(S.accounts).filter(([k,a])=>(a.type==="pocket"||a.type==="shared")&&!a.ignore).map(([k,a])=>`<option value="${esc(k)}"${pc&&pc.acc===k?" selected":""}>${esc(a.name)}</option>`).join("");
-  const ap=tt.src==="applepay";$("opAccF").hidden=!ap;if(ap)$("opAcc").innerHTML=Object.entries(S.accounts).filter(([k,a])=>!a.ignore&&["main","card","pocket","shared"].includes(a.type)).map(([k,a])=>`<option value="${esc(k)}"${tt.acc===k?" selected":""}>${esc(a.name)}</option>`).join("");
+  const ap=tt.src==="applepay";$("opAccF").hidden=!ap;if(ap)$("opAcc").innerHTML=Object.entries(S.accounts).filter(([k,a])=>!a.ignore&&["main","card","pocket","shared"].includes(a.type)).map(([k,a])=>`<option value="${esc(k)}"${tt.acc===k?" selected":""}>${esc(a.name)}</option>`).join("");if(ap){$("opCard").textContent=tt.card?"Carte envoyée par l'iPhone : « "+tt.card+" »":"L'iPhone n'a envoyé aucun nom de carte.";if(!S.accounts[tt.acc])$("opAcc").insertAdjacentHTML("afterbegin",`<option value="" selected>—</option>`)}
   $("opPocketAmt").value=pc?String(pc.amount).replace(".",","):"";const ext=o.via!=="Salaire";$("opPocket").disabled=$("opPocketAmt").disabled=ext;$("opDlg").showModal()}
 $("opDlg").addEventListener("close",()=>{if($("opDlg").returnValue!=="save"||!S.editOp)return;const t=S.tx.find(t=>t.id===S.editOp);if(!t)return;
   const cat=$("opCat").value,o=allOps().find(x=>x.id===S.editOp);
