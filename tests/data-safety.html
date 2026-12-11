@@ -175,6 +175,7 @@ function fakeSB(store){
    {id:"pay:x2",acc:"#aaa111",bank:"applepay",date:"2026-12-08",vdate:"",amount:-6,currency:"EUR",label:"CAFE",cp:"",src:"applepay",pending:true,at:"2026-12-08T09:00:00Z"});B.invalidate();
   const tw=B.treasuryNow();B.S.tx.splice(-3);B.invalidate();ok(tw.sg===365.5-15-6&&tw.revolut===1.13,"weekly SG balance brought up to date with SG lines and Apple Pay since (got "+tw.sg+")");
   delete B.S.settings.bankBal;
+  {const ago=h=>new Date(Date.now()-h*36e5).toISOString();ok(!B.syncStale(ago(1))&&B.syncStale(ago(14))&&!B.syncStale(null),"Mac silent for a long time is flagged (balances then miss money coming in), not after a normal run")}
   B.S.tx.splice(n0);delete B.S.accounts["#c04c7b"];delete B.S.accounts["#abc123"];delete B.S.accounts["#abd124"];B.invalidate()}
  // 4. a correction is learned for the merchant, no AI
  d.querySelector('[data-tab="ops"]').click();await wait(100);
