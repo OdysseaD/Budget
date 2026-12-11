@@ -184,6 +184,7 @@ details summary{cursor:pointer;font-weight:600}
   <div class="hint" id="opInfo" style="margin:0"></div>
   <div class="field"><label for="opCat">Catégorie</label><select id="opCat"></select></div>
   <label class="toolbar" style="font-size:.9rem"><input type="checkbox" id="opAlways"> Toujours pour ce commerçant (<span id="opMerch"></span>)</label>
+  <div class="field" id="opAccF" hidden><label for="opAcc">Payé depuis (Apple Pay)</label><select id="opAcc"></select><span class="hint" id="opCard"></span></div>
   <div class="two"><div class="field"><label for="opPocket">Payé par une poche</label><select id="opPocket"></select></div>
     <div class="field"><label for="opPocketAmt">Montant couvert (€)</label><input id="opPocketAmt" type="text" inputmode="decimal" autocomplete="off" placeholder="tout"></div></div>
   <div class="field"><label for="opNote">Note</label><input id="opNote" placeholder="facultatif"></div>
@@ -280,7 +281,7 @@ function applyData(d){
   for(const k of KEYS){const v=d[k];S[k]=v==null?JSON.parse(JSON.stringify(EMPTY[k])):v}
   /* a purchase once linked to a migration line was never paid by a pocket: undo that link */
   for(const t of S.tx)if(t.pocketCover&&t.pocketCover.from){const w=S.tx.find(x=>x.id===t.pocketCover.from);if(w&&isMigration(w)){delete t.pocketCover;delete w.coverFor}}
-  autoPockets();
+  autoPockets();payReconcile(); /* a fix to the matching applies at once, not only at the next change */
   S.lastBackup=d.lastBackup||null;S._extra={};for(const k of Object.keys(d))if(!["app","version","savedAt","settings","lastBackup",...KEYS].includes(k))S._extra[k]=d[k];
   invalidate();
 }
@@ -385,7 +386,7 @@ function classify(t){
   const a=accOf(t)||{},L=norm(t.label+" "+(t.cp||"")),m=merchant(t);
   let cat=null,note="",check=false,src="";
   /* the shared pocket: what leaves it there is your partner's (you always move money to your own account first), never your spending */
-  if(a.type==="shared"){cat="Poche commune";note="Poche commune : pas compté dans tes dépenses"}
+  if(a.type==="shared"&&t.src!=="applepay"&&!t.mine){cat="Poche commune";note="Poche commune : pas compté dans tes dépenses"}
   else if(t.cat){cat=t.cat;src="toi"}
   else if(goodMerch(m)&&S.learned[m]){cat=S.learned[m];src="appris"}
   else{
@@ -522,6 +523,18 @@ function treasuryNow(){
   const poches=num(ref.poches)+pk.reduce((x,t)=>x+num(t.amount),0)-lone.reduce((x,t)=>x+num(t.amount),0);
   const ls=lastSync();
   const card=-s(t=>A(t).type==="card"&&(()=>{const m=String(t.label).match(/comptabilisé le (\d\d)\/(\d\d)\/(\d{4})/);return m&&(m[3]+"-"+m[2]+"-"+m[1])>=(ls||TODAY)})());
+  /* the bank's own balances when the Mac sent them: exact, nothing to rebuild. Only Apple Pay payments made since are taken off. */
+  const BB=S.settings.bankBal;if(BB&&BB.by&&BB.at){const E=Object.entries(BB.by).filter(([k])=>S.accounts[k]&&!S.accounts[k].ignore);
+    /* a balance read earlier (SG: once a week) is brought up to date with the bank lines booked since the day it was read
+       (SG gives the previous evening's balance: lines of that day count; Revolut gives the live balance: they don't) */
+    const D=BB.dates||{},atDay=iso(new Date(BB.at)),old=k=>D[k]&&D[k]<atDay,from=k=>S.accounts[k].bank==="sg"?D[k]:iso(new Date(parse(D[k]).getTime()+864e5));
+    const upd=k=>old(k)?S.tx.filter(t=>t.acc===k&&t.src!=="applepay"&&!isUpcoming(t)&&(t.vdate||t.date)>=from(k)).reduce((x,t)=>x+num(t.amount),0):0;
+    const bal=f=>E.filter(([k])=>f(S.accounts[k])).reduce((x,[k,v])=>x+num(v)+upd(k),0);
+    const since=f=>S.tx.filter(t=>{if(!(t.src==="applepay"&&t.pending&&f(A(t))))return false;const k=t.acc;return old(k)?t.date>=from(k):!!t.at&&t.at>BB.at}).reduce((x,t)=>x+num(t.amount),0);
+    const isRev=a=>a.type==="main"&&a.bank==="revolut",isSg=a=>a.type==="main"&&a.bank==="sg",isPk=a=>a.type==="pocket"||a.type==="shared";
+    if(E.some(([k])=>isRev(S.accounts[k]))&&E.some(([k])=>isSg(S.accounts[k]))){const ann=allOps().filter(o=>isUpcoming(o)&&isSg(A(o))).reduce((x,o)=>x+num(o.amount),0); /* direct debits SG has announced: not in its balance yet */
+      const sg2=bal(isSg)+since(isSg)+ann,rev2=bal(isRev)+since(isRev),pk2=E.some(([k])=>isPk(S.accounts[k]))?bal(isPk):poches;
+      return {ref,sg:r2(sg2),revolut:r2(rev2),poches:r2(pk2),card:r2(card),total:r2(sg2+rev2+pk2),asOf:BB.at,bank:true}}}
   return {ref,sg:r2(sg),revolut:r2(rev),poches:r2(poches),card:r2(card),total:r2(sg+rev+poches),asOf:ls};
 }
 /* months after the imported history, computed from the operations: the salary that paid the month (received from the
@@ -632,7 +645,14 @@ function checks(){
   const T=monthTrack(ym);
   /* overspending is shown apart (overs()); this list is only what needs an action from you */
   if(ops.length)out.push({t:`${ops.length} opération${ops.length>1?"s":""} de ce mois à classer ou à confirmer`,go:"ops",filter:"check"});
+  /* things that look wrong, found by the app itself */
+  for(const t of S.tx.filter(t=>t.src==="applepay"&&t.pending&&diffDays(t.date,TODAY)>=5))out.push({t:`« ${t.label} » (Apple Pay du ${dLong(t.date)}) : toujours pas vu par la banque. Vérifie depuis quel compte tu l'as payé.`,op:t.id});
+  const TR=treasuryNow(),BB=S.settings.bankBal;if(TR&&TR.bank&&TR.revolut<0&&!syncStale(BB.at)){const k=Object.keys(BB.by).find(k=>S.accounts[k]&&S.accounts[k].type==="main"&&S.accounts[k].bank==="revolut");const real=k?BB.by[k]:null;
+    const late=S.tx.filter(t=>t.src==="applepay"&&t.pending&&t.at>BB.at&&(accOf(t)||{}).bank==="revolut"&&(accOf(t)||{}).type==="main");
+    if(real!=null&&real>=0&&late.length)out.push({t:`Revolut affiché à ${money(TR.revolut)} alors que la banque dit ${money(real)} : « ${late[late.length-1].label} » a peut-être été payé depuis une poche. Vérifie le compte.`,op:late[late.length-1].id})}
+  const unnamed=Object.values(S.accounts).filter(a=>a.auto&&!a.ignore&&/^Poche #/.test(a.name));if(unnamed.length)out.push({t:`${plural(unnamed.length,"poche Revolut sans nom","poches Revolut sans nom")} : donne-leur un nom une fois`,go:"settings"});
   const si=salaryInfo();if(si.late)out.push({t:`Ton salaire n'est pas encore arrivé (attendu le ${dLong(si.due)})`,go:"ops"});
+  {const at=(BB||{}).at;if(at&&syncStale(at)&&!(lastSync()&&diffDays(lastSync(),TODAY)>2))out.push({t:`Ton Mac n'a rien envoyé depuis ${hm(at)} : il est sans doute en veille ou éteint. Les soldes ne bougent qu'avec tes paiements Apple Pay en attendant (un virement depuis une poche n'est pas vu). Branche-le et ouvre-le, ça se rattrape à la synchro suivante.`,go:"settings"})}
   const ls=lastSync();if(ls&&diffDays(ls,TODAY)>2)out.push({t:`Dernières opérations reçues le ${dLong(ls)} : la synchro bancaire est peut-être en panne (Mac éteint ou accord bancaire expiré)`,go:"settings"});
   for(const p of S.projects){const pl=projectPlan(p);if(pl.date&&!pl.done&&diffDays(TODAY,pl.date)<=21&&diffDays(TODAY,pl.date)>=0)out.push({t:`${p.kind==="cadeau"?"Cadeau":"Projet"} bientôt : ${p.label}${p.person?" pour "+p.person:""}, le ${dLong(pl.date)}`,go:"projects"})}
   return out;
@@ -651,7 +671,7 @@ function renderToday(){
   </div>
   <div class="cards">
     <div class="card" id="cSG"><span class="eyebrow">Reste sur SG</span><span class="v">${tr?money(tr.sg):"—"}</span><span class="hint">${tr&&tr.card?`Carte à débiter : ${money(tr.card)}, soit ${money(tr.sg-tr.card)} après.`:""}${si.due?` Paie le ${esc(dLong(si.due))}${si.late?` <b class="bad">en retard</b>`:""}.`:""}</span></div>
-    <div class="card" id="cRev"><span class="eyebrow">Reste sur Revolut</span><span class="v">${tr?money(tr.revolut):"—"}</span><span class="hint">${tr?`Compte courant. Poches : ${money(tr.poches)}.`:""}</span></div>
+    <div class="card" id="cRev"><span class="eyebrow">Reste sur Revolut</span><span class="v">${tr?money(tr.revolut):"—"}</span><span class="hint">${tr?`Compte courant. Poches : ${money(tr.poches)}.`:""}${tr&&syncStale(tr.asOf)?` <b class="bad">Banque pas relue depuis ${esc(hm(tr.asOf))}</b> : un virement depuis une poche fait depuis n'est pas encore compté, tes paiements Apple Pay oui.`:""}</span></div>
     <div class="card" id="cFixes"><span class="eyebrow">Charges fixes du mois</span><span class="v">${money(T.fixes.reel)}</span><span class="hint">sur ${money(T.fixes.budget)} prévus</span></div>
   </div>
   ${(()=>{const pt=prepTarget();return pt?`<section class="panel" id="prepCall"><div class="top"><h2>Prépare ton budget de ${esc(monthLbl(pt).split(" ")[0].toLowerCase())}</h2><button class="primary" data-prep="${pt}">Préparer</button></div><p class="hint" style="margin:0">Deux minutes : l'appli propose les montants d'après tes 3 derniers mois et vérifie que ton salaire couvre tout.</p></section>`:""})()}
@@ -668,7 +688,7 @@ function renderToday(){
     <div id="noteConfirm"></div></section>
   <div class="toolbar"><span class="hint" style="margin:0;flex:1">Opérations bancaires jusqu'au ${tr&&tr.asOf?esc(dLong(tr.asOf)):"—"}.</span>${cloudOn()&&C.user?`<button id="syncNow">Synchroniser maintenant</button>`:""}</div>
   <p class="hint" id="syncStatus" style="margin:0"></p>`;
-  el.querySelectorAll("[data-ck]").forEach(x=>x.onclick=()=>{const c=ck[+x.dataset.ck];if(c.filter)S.opsFilter=c.filter;setTab(c.go)});
+  el.querySelectorAll("[data-ck]").forEach(x=>x.onclick=()=>{const c=ck[+x.dataset.ck];if(c.op){openOp(c.op);return}if(c.filter)S.opsFilter=c.filter;setTab(c.go)});
   const sc=$("cSav");if(sc)sc.onclick=()=>setTab("history");
   el.querySelectorAll("[data-go]").forEach(x=>{if(x.id!=="cSav")x.onclick=()=>setTab(x.dataset.go)});
   const sn=$("syncNow");if(sn){sn.onclick=()=>requestSync(false);loadSyncStatus()}
@@ -1103,12 +1123,15 @@ function catOptions(sel){const names=[...new Set([...S.categories.map(c=>c.name)
 function openOp(id){const o=allOps().find(x=>x.id===id);if(!o)return;S.editOp=id;
   $("opTitle").textContent=cleanLabel(o);$("opInfo").textContent=dLong(o.d)+" · "+money(o.amount,true)+" · "+((accOf(o)||{}).name||"")+(o.note?" · "+o.note:"");
   $("opCat").innerHTML=catOptions(o.cat);$("opMerch").textContent=o.merchant||"?";$("opAlways").checked=!o.check;const tt=S.tx.find(t=>t.id===id)||{},pc=tt.pocketCover;$("opNote").value=tt.note||"";
-  $("opPocket").innerHTML=`<option value="">Non, mon salaire</option>`+Object.entries(S.accounts).filter(([k,a])=>a.type==="pocket"&&!a.ignore).map(([k,a])=>`<option value="${esc(k)}"${pc&&pc.acc===k?" selected":""}>${esc(a.name)}</option>`).join("");
+  $("opPocket").innerHTML=`<option value="">Non, mon salaire</option>`+Object.entries(S.accounts).filter(([k,a])=>(a.type==="pocket"||a.type==="shared")&&!a.ignore).map(([k,a])=>`<option value="${esc(k)}"${pc&&pc.acc===k?" selected":""}>${esc(a.name)}</option>`).join("");
+  const ap=tt.src==="applepay";$("opAccF").hidden=!ap;if(ap)$("opAcc").innerHTML=Object.entries(S.accounts).filter(([k,a])=>!a.ignore&&["main","card","pocket","shared"].includes(a.type)).map(([k,a])=>`<option value="${esc(k)}"${tt.acc===k?" selected":""}>${esc(a.name)}</option>`).join("");if(ap){$("opCard").textContent=tt.card?"Carte envoyée par l'iPhone : « "+tt.card+" »":"L'iPhone n'a envoyé aucun nom de carte.";if(!S.accounts[tt.acc])$("opAcc").insertAdjacentHTML("afterbegin",`<option value="" selected>—</option>`)}
   $("opPocketAmt").value=pc?String(pc.amount).replace(".",","):"";const ext=o.via!=="Salaire";$("opPocket").disabled=$("opPocketAmt").disabled=ext;$("opDlg").showModal()}
 $("opDlg").addEventListener("close",()=>{if($("opDlg").returnValue!=="save"||!S.editOp)return;const t=S.tx.find(t=>t.id===S.editOp);if(!t)return;
   const cat=$("opCat").value,o=allOps().find(x=>x.id===S.editOp);
   if($("opAlways").checked&&o&&goodMerch(o.merchant)){S.learned[o.merchant]=cat;delete t.cat}else t.cat=cat;
   t.note=$("opNote").value.trim()||undefined;t.checked=true;
+  /* Apple Pay paid from another account than guessed: move it, and remember that card for next time */
+  if(t.src==="applepay"&&!$("opAccF").hidden){const na=$("opAcc").value;if(na&&na!==t.acc&&S.accounts[na]){t.acc=na;if(t.card)(S.settings.cardAcc||(S.settings.cardAcc={}))[norm(t.card)]=na}}
   if(!$("opPocket").disabled){const pa=$("opPocket").value,old=t.pocketCover;
     if(old&&old.from&&(!pa||pa!==old.acc)){const w=S.tx.find(x=>x.id===old.from);if(w&&w.coverFor)w.coverFor=w.coverFor.filter(x=>x!==t.id)}
     if(pa){const v=num($("opPocketAmt").value);t.pocketCover={acc:pa,amount:r2(v>0?Math.min(v,-t.amount):-t.amount),...(old&&old.acc===pa&&old.from?{from:old.from}:{})}}else delete t.pocketCover}
@@ -1390,6 +1413,8 @@ async function inboxCheck(force){
   if(!rows.length){if(nFix||nCash){commit();toast("Note liquide relue : "+(nFix?plural(nFix,"ligne corrigée","lignes corrigées"):"")+(nFix&&nCash?", ":"")+(nCash?plural(nCash,"ligne ajoutée","lignes ajoutées"):""))}return}
   for(const row of rows){const pl=row.payload||{};ids.push(row.id);
     if(row.kind==="operations"&&row.created_at&&!(S.settings.macSyncAt>row.created_at))S.settings.macSyncAt=row.created_at; /* the Mac's own fetch takes its part of the day too */
+    /* balances as the bank gives them (Mac fetch): {at, soldes:{"<account label>":amount}, dates:{"<account label>":"YYYY-MM-DD" read on}} */
+    if(row.kind==="operations"&&pl.soldes&&pl.at&&!((S.settings.bankBal||{}).at>pl.at)){const by={};for(const [l,v] of Object.entries(pl.soldes))by[ebAcc("",l)]=r2(num(v));const dates={};for(const [l,v] of Object.entries(pl.dates||{}))dates[ebAcc("",l)]=String(v).slice(0,10);S.settings.bankBal={at:pl.at,by,dates}}
     if(row.kind==="operations"&&pl.csv){const tx=parseSyncCsv(String(pl.csv))||[];const p=planMerge({tx});if(p.tx.length){S.tx.push(...p.tx);nOps+=p.tx.length}}
     if(row.kind==="paiement"){const t=payTx(row);if(t&&!S.tx.some(x=>x.id===t.id)){S.tx.push(t);nPay++}}
     if(row.kind==="liquide"&&pl.text!=null){const P=noteDiff(String(pl.text));if(P.add.length){addNoteItems(P.add);nCash+=P.add.length}if(P.fixed)nFix+=P.fixed;S.settings.noteSeen=row.created_at}}
@@ -1410,15 +1435,17 @@ function payAcc(card){const c=norm(card),A=Object.entries(S.accounts).filter(([k
 function payTx(row){const p=row.payload||{},raw=String(p.amount||"");const a=num(raw.replace(/[^\d,.\-]/g,""));if(!(a>0))return null;
   const at=new Date(p.at||row.created_at||Date.now()),usd=/\$|USD/i.test(raw);
   return {id:"pay:"+row.id,acc:payAcc(p.card),bank:"applepay",date:iso(at),vdate:"",amount:-r2(usd?a*(+S.settings.usdRate||0.86):a),currency:"EUR",
-    label:String(p.merchant||"Apple Pay").trim(),cp:"",src:"applepay",pending:true,...(p.card?{card:String(p.card)}:{})}}
+    label:String(p.merchant||"Apple Pay").trim(),cp:"",src:"applepay",pending:true,at:at.toISOString(),...(p.card?{card:String(p.card)}:{})}}
 function payReconcile(){const P=S.tx.filter(t=>t.src==="applepay"&&t.pending);if(!P.length)return 0;
-  const used=new Set(),drop=new Set();const bank=S.tx.filter(t=>t.src!=="applepay"&&t.acc!==CASH&&t.amount<0&&accOf(t)&&!BASE_HORS.includes(classify(t).cat));
+  const used=new Set(),drop=new Set();const bank=S.tx.filter(t=>t.src!=="applepay"&&t.acc!==CASH&&t.amount<0&&accOf(t)&&(accOf(t).type==="shared"||!BASE_HORS.includes(classify(t).cat)));
   for(const p of P){const lo=iso(new Date(parse(p.date).getTime()-2*864e5)),hi=iso(new Date(parse(p.date).getTime()+8*864e5)),pa=accOf(p);
     const near=b=>!used.has(b.id)&&Math.abs(b.amount-p.amount)<0.005&&(b.date||b.vdate)>=lo&&(b.date||b.vdate)<=hi;
     /* same bank first; if the card was guessed wrong (Wallet name not recognised), the same merchant on the other bank */
     const words=norm(p.label).split(/[^A-Z0-9]+/).filter(w=>w.length>=4);
-    const m=bank.find(b=>near(b)&&(!pa||!accOf(b)||accOf(b).bank===pa.bank))||bank.find(b=>near(b)&&words.some(w=>norm(b.label).includes(w)));
-    if(m){used.add(m.id);drop.add(p.id);
+    /* same merchant name: the amount typed by the Shortcut can differ by a few cents from the bank's (tip, rounding) */
+    const close=b=>!used.has(b.id)&&Math.abs(b.amount-p.amount)<=Math.max(0.5,Math.abs(p.amount)*0.03)&&(b.date||b.vdate)>=lo&&(b.date||b.vdate)<=hi&&words.some(w=>norm(b.label).includes(w));
+    const m=bank.find(b=>near(b)&&(!pa||!accOf(b)||accOf(b).bank===pa.bank))||bank.find(b=>near(b)&&words.some(w=>norm(b.label).includes(w)))||bank.find(close);
+    if(m){used.add(m.id);drop.add(p.id);if((accOf(m)||{}).type==="shared")m.mine=true;
       if(p.card&&m.acc!==p.acc)(S.settings.cardAcc||(S.settings.cardAcc={}))[norm(p.card)]=m.acc;const pc=classify(p);if(!m.cat&&(pc.src==="toi"||pc.src==="appris")&&pc.cat!==classify(m).cat)m.cat=pc.cat;
       if(p.note&&!m.note)m.note=p.note;if(p.checked)m.checked=true;
       if(p.pocketCover&&!m.pocketCover){m.pocketCover=p.pocketCover;const w=S.tx.find(t=>t.id===p.pocketCover.from);if(w&&w.coverFor)w.coverFor=w.coverFor.map(x=>x===p.id?m.id:x)}}}
@@ -1480,6 +1507,9 @@ async function macSync(){
 /* on opening, once per part of the day, once the function has worked */
 function autoSync(){const b=S.settings.bankSync;if(!b||!b.at||slotTaken())return;requestSync(true)}
 const hm=d=>new Date(d).toLocaleString("fr-FR",{weekday:"short",hour:"2-digit",minute:"2-digit"});
+/* the Mac reads the banks at about 8, 12, 16 and 20 h: past 5 h without news in the daytime (13 h at night) it missed a run,
+   usually because it is asleep or off. Balances then only move with Apple Pay, so money coming in (a pocket move) is missing. */
+function syncStale(at){if(!at)return false;const t=Date.parse(at);if(isNaN(t))return false;const g=(Date.now()-t)/36e5,h=new Date().getHours();return g>13||(g>5&&h>=9&&h<23)}
 function bankWarn(){const b=S.settings.bankSync;if(!b)return "";const w=[];
   for(const l of b.links||[]){if(l.status==="expired")w.push(`L'accès ${l.bank} a expiré : il faut le renouveler.`);
     else if(l.valid_until&&Date.parse(l.valid_until)-Date.now()<30*864e5)w.push(`L'accès ${l.bank} expire le ${dLong(String(l.valid_until).slice(0,10))} : pense à le renouveler.`)}
@@ -1556,7 +1586,7 @@ if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceW
   get().then(t=>{mine=t});
   const check=async()=>{if(!mine||document.querySelector("dialog[open]"))return;const t=await get();if(t&&t!==mine){mine=null;location.reload()}};
   setInterval(check,600000);document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")check()})})();
-window.__budget={splitInfo,savAsk,bilanOf,liveMonths,monthFlow,flowOf,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,autoPockets,isUpcoming,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
+window.__budget={splitInfo,syncStale,savAsk,bilanOf,liveMonths,monthFlow,flowOf,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,autoPockets,isUpcoming,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
 })();
 </script>
 </body>

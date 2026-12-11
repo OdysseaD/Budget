@@ -137,6 +137,11 @@ function fakeSB(store){
   ok(!B.pocketOuts().some(t=>t.id==="pw3"),"Revolut's account migration is not a pocket withdrawal");B.S.tx.pop();
   B.S.tx.splice(n0,2);delete B.S.accounts["#ggg777"];B.invalidate()}
  ok(!B.allOps().some(o=>o.id==="t11"),"ignored account left out");
+ {const n0=B.S.tx.length;B.S.tx.push({id:"pay:sh1",acc:"#eee555",bank:"applepay",date:"2026-11-21",vdate:"",amount:-60,currency:"EUR",label:"SUPERMARCHE LEROY",cp:"",src:"applepay",pending:true,at:"2026-11-21T17:00:00Z"});B.invalidate();
+  const o=B.allOps().find(o=>o.id==="pay:sh1");ok(o&&o.cat==="Courses","your own Apple Pay payment from the shared pocket is real spending in its category (got "+(o&&o.cat)+")");
+  B.S.tx.push({id:"shb1",acc:"#eee555",bank:"x",date:"2026-11-22",vdate:"2026-11-22",amount:-60,currency:"EUR",label:"SUPERMARCHE LEROY PARIS",cp:""});B.payReconcile();B.invalidate();
+  const b=B.allOps().find(o=>o.id==="shb1");ok(b&&b.cat==="Courses"&&!B.S.tx.some(x=>x.id==="pay:sh1"),"its bank line on the shared pocket replaces it and stays yours");
+  B.S.tx.splice(n0);B.invalidate()}
  {const n0=B.S.tx.length;B.S.tx.push({id:"SG|uuid|2026-11-21|115.05|PRELEVEMENT EUROPEEN DE: MMA",acc:"#aaa111",bank:"x",date:"2026-11-21",vdate:"",amount:-115.05,currency:"EUR",label:"PRELEVEMENT EUROPEEN DE: MMA",cp:""});B.invalidate();
   ok(B.allOps().some(o=>o.id.startsWith("SG|uuid")),"announced direct debit counts while the real line has not arrived");
   B.S.tx.push({id:"SG|2026-11-21T00:00123",acc:"#aaa111",bank:"x",date:"2026-11-21",vdate:"2026-11-21",amount:-115.05,currency:"EUR",label:"PRELEVEMENT EUROPEEN 123 DE: MMA REF 9",cp:""});B.invalidate();
@@ -158,6 +163,19 @@ function fakeSB(store){
   B.S.tx.push({id:"tp3|abc123",acc:"#abc123",bank:"Revolut",date:"2026-11-21",vdate:"",amount:300,currency:"EUR",label:"To EUR MB:5678",cp:""},
    {id:"tp4|abd124",acc:"#abd124",bank:"Revolut",date:"2026-11-21",vdate:"",amount:77,currency:"EUR",label:"To EUR MB:9999",cp:""});B.autoPockets();
   ok(B.S.accounts["#abc123"].name==="Courses"&&B.S.accounts["#abd124"].name==="Poche #abd124","unnamed pocket takes the name of the one category planned at that amount, else stays to be named");
+  B.S.settings.bankBal={at:"2026-12-09T07:17:00Z",by:{"#aaa111":365.5,"#bbb222":5.13,"#ddd444":100,"#eee555":20}};
+  B.S.tx.push({id:"pay:x1",acc:"#bbb222",bank:"applepay",date:"2026-12-09",vdate:"",amount:-4,currency:"EUR",label:"KIOSQUE",cp:"",src:"applepay",pending:true,at:"2026-12-09T09:00:00Z"},
+   {id:"pay:x0",acc:"#bbb222",bank:"applepay",date:"2026-12-08",vdate:"",amount:-9,currency:"EUR",label:"VIEUX",cp:"",src:"applepay",pending:true,at:"2026-12-08T09:00:00Z"});
+  B.S.tx.push({id:"SG|u|2026-12-10|100.00|PRELEVEMENT X",acc:"#aaa111",bank:"x",date:"2026-12-10",vdate:"",amount:-100,currency:"EUR",label:"PRELEVEMENT X",cp:""});B.invalidate();
+  const tb=B.treasuryNow();B.S.tx.pop();B.invalidate();ok(tb.bank&&tb.sg===265.5&&tb.revolut===1.13&&tb.poches===120,"bank balances used as they are, minus Apple Pay payments made since and SG announced debits (got "+tb.revolut+")");
+  // SG balance read a week ago (previous evening's balance): SG lines booked since, and SG Apple Pay since, are added
+  B.S.settings.bankBal.dates={"#aaa111":"2026-12-02","#bbb222":"2026-12-09"};
+  B.S.tx.push({id:"sgw1",acc:"#aaa111",bank:"x",date:"2026-12-02",vdate:"2026-12-02",amount:-15,currency:"EUR",label:"CARTE X1 BOULANGERIE",cp:""},
+   {id:"sgw0",acc:"#aaa111",bank:"x",date:"2026-12-01",vdate:"2026-12-01",amount:-7,currency:"EUR",label:"CARTE X1 AVANT",cp:""},
+   {id:"pay:x2",acc:"#aaa111",bank:"applepay",date:"2026-12-08",vdate:"",amount:-6,currency:"EUR",label:"CAFE",cp:"",src:"applepay",pending:true,at:"2026-12-08T09:00:00Z"});B.invalidate();
+  const tw=B.treasuryNow();B.S.tx.splice(-3);B.invalidate();ok(tw.sg===365.5-15-6&&tw.revolut===1.13,"weekly SG balance brought up to date with SG lines and Apple Pay since (got "+tw.sg+")");
+  delete B.S.settings.bankBal;
+  {const ago=h=>new Date(Date.now()-h*36e5).toISOString();ok(!B.syncStale(ago(1))&&B.syncStale(ago(14))&&!B.syncStale(null),"Mac silent for a long time is flagged (balances then miss money coming in), not after a normal run")}
   B.S.tx.splice(n0);delete B.S.accounts["#c04c7b"];delete B.S.accounts["#abc123"];delete B.S.accounts["#abd124"];B.invalidate()}
  // 4. a correction is learned for the merchant, no AI
  d.querySelector('[data-tab="ops"]').click();await wait(100);
@@ -371,7 +389,9 @@ function fakeSB(store){
   B.S.tx.push({id:"sgc1",acc:"#ccc333",bank:"x",date:"2026-12-07",vdate:"",amount:-23.13,currency:"EUR",label:"CARTE X4685 06/12 CINELOUXOR",cp:""});B.payReconcile();
   ok(!B.S.tx.some(x=>x.id==="pay:91")&&B.S.settings.cardAcc&&B.S.settings.cardAcc["MA VISA PREMIER"]==="#ccc333","guessed card replaced by the SG line, and the card remembered");
   B.S.tx.push(B.payTx({id:92,payload:{amount:"5 €",merchant:"Kiosque",card:"Ma Visa Premier",at:"2026-12-07T08:00:00Z"}}));
-  ok(B.S.tx[B.S.tx.length-1].acc==="#ccc333","next payment with that card goes to SG");B.S.tx.splice(n0);delete B.S.settings.cardAcc}
+  ok(B.S.tx[B.S.tx.length-1].acc==="#ccc333","next payment with that card goes to SG");
+  B.S.tx.push(B.payTx({id:93,payload:{amount:"13,13 €",merchant:"Bk Barbes",card:"Autre carte",at:"2026-12-06T19:00:00Z"}}),{id:"sgc2",acc:"#ccc333",bank:"x",date:"",vdate:"2026-12-07",amount:-13.2,currency:"EUR",label:"CARTE X4685 06/12 BK BARBES comptabilisé le 04/01/2027",cp:""});B.payReconcile();
+  ok(!B.S.tx.some(x=>x.id==="pay:93"),"same merchant a few cents apart: the bank line replaces the Apple Pay one");B.S.tx.splice(n0);delete B.S.settings.cardAcc}
  window.__ECH_FAKE_SB=null;
  // h2) a note misread by an older version (no date -> today, day heading and withdrawal counted) is put right from the last note received
  await clean();{const V=JSON.parse(JSON.stringify(V1));V.accounts.liquide={name:"Liquide",type:"cash",bank:"cash"};
