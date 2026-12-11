@@ -647,11 +647,12 @@ function checks(){
   if(ops.length)out.push({t:`${ops.length} opération${ops.length>1?"s":""} de ce mois à classer ou à confirmer`,go:"ops",filter:"check"});
   /* things that look wrong, found by the app itself */
   for(const t of S.tx.filter(t=>t.src==="applepay"&&t.pending&&diffDays(t.date,TODAY)>=5))out.push({t:`« ${t.label} » (Apple Pay du ${dLong(t.date)}) : toujours pas vu par la banque. Vérifie depuis quel compte tu l'as payé.`,op:t.id});
-  const TR=treasuryNow(),BB=S.settings.bankBal;if(TR&&TR.bank&&TR.revolut<0){const k=Object.keys(BB.by).find(k=>S.accounts[k]&&S.accounts[k].type==="main"&&S.accounts[k].bank==="revolut");const real=k?BB.by[k]:null;
+  const TR=treasuryNow(),BB=S.settings.bankBal;if(TR&&TR.bank&&TR.revolut<0&&!syncStale(BB.at)){const k=Object.keys(BB.by).find(k=>S.accounts[k]&&S.accounts[k].type==="main"&&S.accounts[k].bank==="revolut");const real=k?BB.by[k]:null;
     const late=S.tx.filter(t=>t.src==="applepay"&&t.pending&&t.at>BB.at&&(accOf(t)||{}).bank==="revolut"&&(accOf(t)||{}).type==="main");
     if(real!=null&&real>=0&&late.length)out.push({t:`Revolut affiché à ${money(TR.revolut)} alors que la banque dit ${money(real)} : « ${late[late.length-1].label} » a peut-être été payé depuis une poche. Vérifie le compte.`,op:late[late.length-1].id})}
   const unnamed=Object.values(S.accounts).filter(a=>a.auto&&!a.ignore&&/^Poche #/.test(a.name));if(unnamed.length)out.push({t:`${plural(unnamed.length,"poche Revolut sans nom","poches Revolut sans nom")} : donne-leur un nom une fois`,go:"settings"});
   const si=salaryInfo();if(si.late)out.push({t:`Ton salaire n'est pas encore arrivé (attendu le ${dLong(si.due)})`,go:"ops"});
+  {const at=(BB||{}).at;if(at&&syncStale(at)&&!(lastSync()&&diffDays(lastSync(),TODAY)>2))out.push({t:`Ton Mac n'a rien envoyé depuis ${hm(at)} : il est sans doute en veille ou éteint. Les soldes ne bougent qu'avec tes paiements Apple Pay en attendant (un virement depuis une poche n'est pas vu). Branche-le et ouvre-le, ça se rattrape à la synchro suivante.`,go:"settings"})}
   const ls=lastSync();if(ls&&diffDays(ls,TODAY)>2)out.push({t:`Dernières opérations reçues le ${dLong(ls)} : la synchro bancaire est peut-être en panne (Mac éteint ou accord bancaire expiré)`,go:"settings"});
   for(const p of S.projects){const pl=projectPlan(p);if(pl.date&&!pl.done&&diffDays(TODAY,pl.date)<=21&&diffDays(TODAY,pl.date)>=0)out.push({t:`${p.kind==="cadeau"?"Cadeau":"Projet"} bientôt : ${p.label}${p.person?" pour "+p.person:""}, le ${dLong(pl.date)}`,go:"projects"})}
   return out;
@@ -670,7 +671,7 @@ function renderToday(){
   </div>
   <div class="cards">
     <div class="card" id="cSG"><span class="eyebrow">Reste sur SG</span><span class="v">${tr?money(tr.sg):"—"}</span><span class="hint">${tr&&tr.card?`Carte à débiter : ${money(tr.card)}, soit ${money(tr.sg-tr.card)} après.`:""}${si.due?` Paie le ${esc(dLong(si.due))}${si.late?` <b class="bad">en retard</b>`:""}.`:""}</span></div>
-    <div class="card" id="cRev"><span class="eyebrow">Reste sur Revolut</span><span class="v">${tr?money(tr.revolut):"—"}</span><span class="hint">${tr?`Compte courant. Poches : ${money(tr.poches)}.`:""}</span></div>
+    <div class="card" id="cRev"><span class="eyebrow">Reste sur Revolut</span><span class="v">${tr?money(tr.revolut):"—"}</span><span class="hint">${tr?`Compte courant. Poches : ${money(tr.poches)}.`:""}${tr&&syncStale(tr.asOf)?` <b class="bad">Banque pas relue depuis ${esc(hm(tr.asOf))}</b> : un virement depuis une poche fait depuis n'est pas encore compté, tes paiements Apple Pay oui.`:""}</span></div>
     <div class="card" id="cFixes"><span class="eyebrow">Charges fixes du mois</span><span class="v">${money(T.fixes.reel)}</span><span class="hint">sur ${money(T.fixes.budget)} prévus</span></div>
   </div>
   ${(()=>{const pt=prepTarget();return pt?`<section class="panel" id="prepCall"><div class="top"><h2>Prépare ton budget de ${esc(monthLbl(pt).split(" ")[0].toLowerCase())}</h2><button class="primary" data-prep="${pt}">Préparer</button></div><p class="hint" style="margin:0">Deux minutes : l'appli propose les montants d'après tes 3 derniers mois et vérifie que ton salaire couvre tout.</p></section>`:""})()}
@@ -1473,6 +1474,9 @@ async function macSync(){
 /* on opening, once per part of the day, once the function has worked */
 function autoSync(){const b=S.settings.bankSync;if(!b||!b.at||slotTaken())return;requestSync(true)}
 const hm=d=>new Date(d).toLocaleString("fr-FR",{weekday:"short",hour:"2-digit",minute:"2-digit"});
+/* the Mac reads the banks at about 8, 12, 16 and 20 h: past 5 h without news in the daytime (13 h at night) it missed a run,
+   usually because it is asleep or off. Balances then only move with Apple Pay, so money coming in (a pocket move) is missing. */
+function syncStale(at){if(!at)return false;const t=Date.parse(at);if(isNaN(t))return false;const g=(Date.now()-t)/36e5,h=new Date().getHours();return g>13||(g>5&&h>=9&&h<23)}
 function bankWarn(){const b=S.settings.bankSync;if(!b)return "";const w=[];
   for(const l of b.links||[]){if(l.status==="expired")w.push(`L'accès ${l.bank} a expiré : il faut le renouveler.`);
     else if(l.valid_until&&Date.parse(l.valid_until)-Date.now()<30*864e5)w.push(`L'accès ${l.bank} expire le ${dLong(String(l.valid_until).slice(0,10))} : pense à le renouveler.`)}
@@ -1549,7 +1553,7 @@ if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceW
   get().then(t=>{mine=t});
   const check=async()=>{if(!mine||document.querySelector("dialog[open]"))return;const t=await get();if(t&&t!==mine){mine=null;location.reload()}};
   setInterval(check,600000);document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")check()})})();
-window.__budget={savAsk,bilanOf,liveMonths,monthFlow,flowOf,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,autoPockets,isUpcoming,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
+window.__budget={syncStale,savAsk,bilanOf,liveMonths,monthFlow,flowOf,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,autoPockets,isUpcoming,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
 })();
 </script>
 </body>
