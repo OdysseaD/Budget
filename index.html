@@ -679,6 +679,7 @@ function renderToday(){
   ${+TODAY.slice(8,10)<=5?bilanHtml(addMonths(TODAY.slice(0,7),-1),true):""}
   ${savCard()}
   ${(()=>{const O=overs();return O.length?`<section class="panel" id="overs"><div class="top"><h2>Au-dessus du budget</h2><button class="ghost" data-go="budget">Voir le budget</button></div><div class="list">${O.map(o=>`<div class="row"><div class="l"><div class="t">${esc(o.name)}</div><div class="s">${o.risk?`Au rythme actuel : ${money(o.proj)} pour ${money(o.budget)} prévus`:`${money(o.reel)} dépensés pour ${money(o.budget)} prévus`}</div></div><span class="n l${Math.max(1,o.niv)}">+${money(o.gap)}</span></div>`).join("")}</div></section>`:""})()}
+  ${splitHtml()}
   ${pocketPanel()}
   <section class="panel" id="toCheck"><h2>À faire</h2>${ck.length?`<div class="list">${ck.map((c,i)=>`<div class="row click" data-ck="${i}"><div class="l"><div>${esc(c.t)}</div></div><span class="muted">›</span></div>`).join("")}</div>`:`<p class="hint">Rien à faire.</p>`}</section>
   <section class="panel sec" style="gap:10px" id="cashPanel"><div class="top"><h2>Liquide</h2><button class="primary" id="cashAdd">+ Dépense en liquide</button></div>
@@ -693,9 +694,41 @@ function renderToday(){
   const sn=$("syncNow");if(sn){sn.onclick=()=>requestSync(false);loadSyncStatus()}
   el.querySelectorAll("[data-lk]").forEach(x=>x.onclick=()=>linkCover(x.dataset.lk,x.dataset.lko));
   el.querySelectorAll("[data-pn]").forEach(x=>x.onclick=()=>{const w=S.tx.find(t=>t.id===x.dataset.pn);if(w){w.coverDone=true;commit()}});
-  bindPrep(el);bindSavAsk();
+  bindPrep(el);bindSavAsk();bindSplit();
   $("cashAdd").onclick=openCash;$("noteRead").onclick=()=>planNote($("noteText").value);renderNotePlan();
 }
+/* ================= splitting the salary transfer into the Revolut pockets =================
+   After the salary arrives and you send money from SG to Revolut, the app gives the exact amount for each pocket
+   (this month's plan, plus projects decided for a pocket) and what stays on the main account for everyday life, to the
+   cent, so the total falls exactly on what you received. Plain arithmetic, no AI. A pocket counts as done when you tick it,
+   or when the bank shows the top-up on that pocket. */
+function splitInfo(){const si=salaryInfo(),sal=si.last;if(!sal||diffDays(sal.d,TODAY)>12)return null;
+  const ym=+sal.d.slice(8,10)>=20?addMonths(sal.d.slice(0,7),1):sal.d.slice(0,7),from=addDays(sal.d,-1),key=sal.d;
+  const st=((S.settings.split||{})[key])||{},inRange=t=>{const d=t.date||t.vdate||"";return d>=from&&d<=TODAY};
+  const got=r2(S.tx.filter(t=>{const a=accOf(t)||{};return a.type==="main"&&a.bank==="revolut"&&t.amount>0&&inRange(t)&&/OBA TOPUP/i.test(norm(t.label))}).reduce((x,t)=>x+num(t.amount),0));
+  const dec=decidedProj(ym)||{},lines=S.categories.filter(c=>c.group==="poches").map(c=>{const pj=S.projects.filter(p=>p.pocket===c.name&&num(dec[p.id])>0);
+    return {name:c.name,plan:budgetOf(ym,c.name),proj:r2(pj.reduce((x,p)=>x+num(dec[p.id]),0)),projNames:pj.map(p=>p.label)}}).map(l=>({...l,amount:r2(l.plan+l.proj)})).filter(l=>l.amount>0);
+  for(const l of lines){const acc=Object.entries(S.accounts).find(([k,a])=>(a.type==="pocket"||a.type==="shared")&&norm(a.name).replace(/^POCHE /,"")===norm(l.name).replace(/^POCHE /,""));
+    const inBank=acc?r2(S.tx.filter(t=>t.acc===acc[0]&&t.amount>0&&inRange(t)).reduce((x,t)=>x+num(t.amount),0)):0;
+    l.bank=inBank>=l.amount-0.01;l.done=l.bank||!!(st.done||{})[l.name]}
+  const amount=st.amount!=null?num(st.amount):got,pockets=r2(lines.reduce((x,l)=>x+l.amount,0));
+  return {key,ym,sal,got,amount,lines,pockets,left:r2(amount-pockets),allDone:lines.length>0&&lines.every(l=>l.done),hidden:!!st.hidden}}
+function splitHtml(){const X=splitInfo();if(!X||X.hidden||!X.lines.length)return "";
+  const todo=X.lines.filter(l=>!l.done);
+  return `<section class="panel sec" style="gap:8px" id="split"><h2>Répartir dans tes poches</h2>
+    <p class="hint" style="margin:0">Ton salaire est arrivé le ${esc(dLong(X.sal.d))}. Voici quoi mettre dans chaque poche Revolut pour ${esc(monthLbl(X.ym).split(" ")[0].toLowerCase())}. Coche au fur et à mesure.</p>
+    <div class="field"><label for="spAmt">Arrivé sur ton compte Revolut</label><input id="spAmt" type="text" inputmode="decimal" autocomplete="off" value="${X.amount?String(X.amount).replace(".",","):""}" placeholder="ex. 1 650"></div>
+    ${X.got>0&&Math.abs(X.got-X.amount)>.01?`<p class="hint" style="margin:0">La banque montre ${money(X.got)} reçus depuis SG. <a href="#" id="spBank">Utiliser ce montant</a></p>`:""}
+    <div class="list">${X.lines.map(l=>`<label class="row" style="cursor:pointer"><span class="l"><span class="t">${esc(l.name)}</span>${l.proj>0?`<span class="s"><br>dont ${money(l.proj)} pour ${esc(l.projNames.join(", "))}</span>`:""}${l.bank?`<span class="s"><br>vu sur la poche ✓</span>`:""}</span><span class="n">${money(l.amount,true)}</span><input type="checkbox" data-sp="${esc(l.name)}"${l.done?" checked":""}${l.bank?" disabled":""} aria-label="${esc(l.name)} fait" style="margin-left:10px;width:22px;height:22px"></label>`).join("")}
+      <div class="row"><span class="l"><b>Reste sur le compte Revolut</b><span class="s"><br>pour ta vie courante</span></span><b class="n ${X.left<0?"bad":""}">${X.amount?money(X.left,true):"—"}</b></div></div>
+    ${X.amount&&X.left<0?`<p class="hint" style="margin:0"><b class="bad">Il manque ${money(-X.left,true)}</b> pour remplir toutes les poches : vire-les en plus depuis SG, ou mets moins dans une poche.</p>`:""}
+    <p class="hint" style="margin:0">Total des poches : ${money(X.pockets,true)}${X.amount?` · avec le reste, ça tombe pile sur ${money(X.amount,true)}`:""}.${todo.length?"":" Tout est fait."}</p>
+    ${X.allDone?`<div class="toolbar"><button class="ghost" id="spHide">C'est fait, masquer</button></div>`:""}</section>`}
+function bindSplit(){const X=splitInfo();if(!X||!$("split"))return;const st=()=>{const a=S.settings.split||(S.settings.split={});return a[X.key]||(a[X.key]={done:{}})};
+  $("spAmt").onchange=e=>{const v=$("spAmt").value.trim();const o=st();if(v)o.amount=num(v);else delete o.amount;commit()};
+  const b=$("spBank");if(b)b.onclick=e=>{e.preventDefault();delete st().amount;commit()};
+  document.querySelectorAll("#split [data-sp]").forEach(x=>x.onchange=()=>{const o=st();(o.done||(o.done={}))[x.dataset.sp]=x.checked;commit()});
+  const h=$("spHide");if(h)h.onclick=()=>{st().hidden=true;commit()}}
 function savCard(){const sv=[...S.savings].sort((a,b)=>a.date<b.date?-1:1);if(!sv.length)return "";const tot=x=>r2(num(x.assurance_vie)+num(x.livret_a)+num(x.ldd)+num(x.poches_epargne)),l=sv[sv.length-1],p=sv.length>1?sv[sv.length-2]:null;
   return `<div class="card" id="cSav" style="cursor:pointer" data-go="history"><span class="eyebrow">Ton épargne au ${esc(dLong(l.date))}</span><span class="v">${money(tot(l))}</span><span class="hint">Assurance vie ${money(num(l.assurance_vie))} · Livret A ${money(num(l.livret_a))} · LDD ${money(num(l.ldd))} · poches ${money(num(l.poches_epargne))}${p?` · ${tot(l)-tot(p)>=0?"+":""}${money(tot(l)-tot(p))} depuis le ${esc(dShort(p.date))}`:""}</span></div>`}
 function monthPicker(id,ym,list){return `<select id="${id}" aria-label="Mois">${list.map(m=>`<option value="${m}"${m===ym?" selected":""}>${esc(monthLbl(m))}</option>`).join("")}</select>`}
@@ -1553,7 +1586,7 @@ if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceW
   get().then(t=>{mine=t});
   const check=async()=>{if(!mine||document.querySelector("dialog[open]"))return;const t=await get();if(t&&t!==mine){mine=null;location.reload()}};
   setInterval(check,600000);document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")check()})})();
-window.__budget={syncStale,savAsk,bilanOf,liveMonths,monthFlow,flowOf,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,autoPockets,isUpcoming,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
+window.__budget={splitInfo,syncStale,savAsk,bilanOf,liveMonths,monthFlow,flowOf,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,autoPockets,isUpcoming,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
 })();
 </script>
 </body>
