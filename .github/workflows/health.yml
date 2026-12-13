@@ -1,0 +1,20 @@
+# Once a day, after the server's morning bank sync: asks the Supabase function "Bank" whether it delivered.
+# The answer (times, row count, which banks answered; no amounts) is printed in the run log, where the
+# morning check reads it. Needs no secret, and works even when the Mac is off.
+name: Bank sync health
+on:
+  schedule:
+    - cron: "35 7 * * *"   # 08:35 Paris in winter, after the 08:00 server sync
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  health:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ask the server
+        run: |
+          curl -sS -m 60 -X POST -H 'Content-Type: application/json' -d '{"action":"health"}' \
+            https://gqoeiacahpcikjetlokr.supabase.co/functions/v1/Bank | tee health.json
+          echo
+          echo '```json' >> "$GITHUB_STEP_SUMMARY"; cat health.json >> "$GITHUB_STEP_SUMMARY"; echo '```' >> "$GITHUB_STEP_SUMMARY"
