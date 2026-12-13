@@ -12,6 +12,10 @@ revoke all on public.budget_cron from anon, authenticated;
 grant select on public.budget_cron to service_role;
 insert into public.budget_cron(id, secret) values (1, encode(extensions.gen_random_bytes(24), 'hex')) on conflict (id) do nothing;
 
+-- La fonction écrit les relevés dans la boîte aux lettres de l'appli : il lui faut ce droit.
+grant select, insert on public.budget_inbox to service_role;
+grant usage on sequence public.budget_inbox_id_seq to service_role;
+
 -- SG est en panne chez l'intermédiaire bancaire : on ne l'interroge pas tant qu'elle n'est pas reconnectée.
 update public.bank_links set status = 'paused' where aspsp = 'Société Générale' and status = 'ok';
 
@@ -19,14 +23,14 @@ update public.bank_links set status = 'paused' where aspsp = 'Société Généra
 select cron.unschedule(jobname) from cron.job where jobname like 'budget-banque-%';
 select cron.schedule('budget-banque-matin', '0 7 * * *', $$
   select net.http_post(
-    url := 'https://gqoeiacahpcikjetlokr.supabase.co/functions/v1/bank',
+    url := 'https://gqoeiacahpcikjetlokr.supabase.co/functions/v1/Bank',
     headers := jsonb_build_object('Content-Type', 'application/json', 'x-cron-secret', (select secret from public.budget_cron where id = 1)),
     body := '{"action":"cron"}'::jsonb,
     timeout_milliseconds := 120000)
 $$);
 select cron.schedule('budget-banque-soir', '0 16 * * *', $$
   select net.http_post(
-    url := 'https://gqoeiacahpcikjetlokr.supabase.co/functions/v1/bank',
+    url := 'https://gqoeiacahpcikjetlokr.supabase.co/functions/v1/Bank',
     headers := jsonb_build_object('Content-Type', 'application/json', 'x-cron-secret', (select secret from public.budget_cron where id = 1)),
     body := '{"action":"cron"}'::jsonb,
     timeout_milliseconds := 120000)
