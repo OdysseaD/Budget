@@ -1449,6 +1449,13 @@ function payTx(row){const p=row.payload||{},raw=String(p.amount||"");const a=num
   return {id:"pay:"+row.id,acc:payAcc(p.card),bank:"applepay",date:iso(at),vdate:"",amount:-r2(a*fxRate(cur)),currency:"EUR",
     label:String(p.merchant||"Apple Pay").trim(),cp:"",src:"applepay",pending:true,at:at.toISOString(),...(p.card?{card:String(p.card)}:{}),...(cur!=="EUR"?{fx:{cur,amount:a}}:{})}}
 function payReconcile(){const P=S.tx.filter(t=>t.src==="applepay"&&t.pending);if(!P.length)return 0;
+  /* a payment abroad: whatever the Shortcut wrote, the bank line in the shop's currency (Revolut's DKK account…) gives the
+     real amount. Same figure, same merchant, a few days apart: the payment becomes that amount turned into euros. */
+  let nfx=0;const fxUsed=new Set(P.filter(p=>p.fx&&p.fx.line).map(p=>p.fx.line));
+  for(const p of P){if(p.fx)continue;const w=norm(p.label).split(/[^A-Z0-9]+/).filter(w=>w.length>=4);if(!w.length)continue;
+    const lo=iso(new Date(parse(p.date).getTime()-2*864e5)),hi=iso(new Date(parse(p.date).getTime()+8*864e5));
+    const f=S.tx.find(b=>b.src!=="applepay"&&b.currency&&b.currency!=="EUR"&&!fxUsed.has(b.id)&&num(b.amount)<0&&Math.abs(num(b.amount)-p.amount)<0.005&&(b.date||b.vdate)>=lo&&(b.date||b.vdate)<=hi&&w.some(x=>norm(b.label+" "+(b.cp||"")).includes(x)));
+    if(f){fxUsed.add(f.id);p.fx={cur:f.currency,amount:-num(f.amount),line:f.id};p.amount=-r2(-num(f.amount)*fxRate(f.currency));nfx++}}
   const used=new Set(),drop=new Set();const bank=S.tx.filter(t=>t.src!=="applepay"&&t.acc!==CASH&&t.amount<0&&accOf(t)&&(accOf(t).type==="shared"||!BASE_HORS.includes(classify(t).cat)));
   for(const p of P){const lo=iso(new Date(parse(p.date).getTime()-2*864e5)),hi=iso(new Date(parse(p.date).getTime()+8*864e5)),pa=accOf(p);
     const near=b=>!used.has(b.id)&&Math.abs(b.amount-p.amount)<0.005&&(b.date||b.vdate)>=lo&&(b.date||b.vdate)<=hi;
@@ -1461,7 +1468,7 @@ function payReconcile(){const P=S.tx.filter(t=>t.src==="applepay"&&t.pending);if
       if(p.card&&m.acc!==p.acc)(S.settings.cardAcc||(S.settings.cardAcc={}))[norm(p.card)]=m.acc;const pc=classify(p);if(!m.cat&&(pc.src==="toi"||pc.src==="appris")&&pc.cat!==classify(m).cat)m.cat=pc.cat;
       if(p.note&&!m.note)m.note=p.note;if(p.checked)m.checked=true;
       if(p.pocketCover&&!m.pocketCover){m.pocketCover=p.pocketCover;const w=S.tx.find(t=>t.id===p.pocketCover.from);if(w&&w.coverFor)w.coverFor=w.coverFor.map(x=>x===p.id?m.id:x)}}}
-  if(drop.size)S.tx=S.tx.filter(t=>!drop.has(t.id));return drop.size}
+  if(drop.size)S.tx=S.tx.filter(t=>!drop.has(t.id));return drop.size+nfx}
 async function sha256hex(t){const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(t));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("")}
 async function linkMac(){
   const bytes=new Uint8Array(24);crypto.getRandomValues(bytes);const token=[...bytes].map(x=>x.toString(16).padStart(2,"0")).join("");
