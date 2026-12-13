@@ -412,7 +412,11 @@ let opsCache=null;
 function invalidate(){opsCache=null;ruleCache=null}
 function allOps(){
   if(opsCache)return opsCache;
-  let known=S.tx.filter(t=>{const a=accOf(t);return a&&!a.ignore});
+  /* a line in another currency (Revolut's DKK or USD account while travelling) is spending in that currency: it never
+     touches a euro balance, and counts in the budget turned into euros, as paid from Revolut. Exchanges are internal. */
+  const rv=revMain();
+  let known=S.tx.filter(t=>{if(!isEur(t))return !!rv&&(t.date||t.vdate)>=FX_FROM;const a=accOf(t);return a&&!a.ignore})
+    .map(t=>isEur(t)?t:{...t,acc:rv,amount:r2(num(t.amount)*fxRate(t.currency)),fx:{cur:t.currency,amount:-num(t.amount)},note:t.note||`${String(Math.abs(num(t.amount))).replace(".",",")} ${t.currency}, environ ${String(Math.abs(r2(num(t.amount)*fxRate(t.currency)))).replace(".",",")} €`});
   /* SG announces a direct debit a few days ahead (no value date, id built from date|amount|label). Once the real line is
      booked (other id and wording), the announcement is dropped: same account, same amount, within 6 days. */
   const booked=known.filter(t=>!isUpcoming(t));
@@ -513,11 +517,11 @@ function adjustments(T){
 /* ================= model: money available today ================= */
 function treasuryNow(){
   const base=[...S.balances].filter(b=>!b.estimate).sort((a,b)=>a.date<b.date?-1:1),ref=base[base.length-1];if(!ref)return null;
-  const after=t=>(t.date||t.vdate)>ref.date,afterV=t=>(t.vdate||t.date)>ref.date,s=f=>S.tx.filter(t=>!(accOf(t)||{}).ignore&&f(t)).reduce((x,t)=>x+num(t.amount),0),A=t=>accOf(t)||{};
+  const after=t=>(t.date||t.vdate)>ref.date,afterV=t=>(t.vdate||t.date)>ref.date,s=f=>S.tx.filter(t=>!(accOf(t)||{}).ignore&&isEur(t)&&f(t)).reduce((x,t)=>x+num(t.amount),0),A=t=>accOf(t)||{};
   const sg=num(ref.sg)+s(t=>A(t).type==="main"&&A(t).bank==="sg"&&afterV(t));
   const rev=num(ref.revolut)+s(t=>A(t).type==="main"&&A(t).bank==="revolut"&&after(t));
   /* pockets = their own lines; a move seen only on the main account (the pocket's line missing) is added from that side */
-  const pk=S.tx.filter(t=>{const a=A(t);return !a.ignore&&(a.type==="pocket"||a.type==="shared")&&after(t)}),seen=new Map();
+  const pk=S.tx.filter(t=>{const a=A(t);return !a.ignore&&isEur(t)&&(a.type==="pocket"||a.type==="shared")&&after(t)}),seen=new Map();
   for(const t of pk){const key=(t.date||t.vdate)+"|"+r2(num(t.amount));seen.set(key,(seen.get(key)||0)+1)}
   const lone=S.tx.filter(t=>{const a=A(t);if(a.ignore||a.type!=="main"||a.bank!=="revolut"||!after(t)||!/^To EUR/i.test(t.label))return false;
     const key=(t.date||t.vdate)+"|"+r2(-num(t.amount)),n=seen.get(key)||0;if(n>0){seen.set(key,n-1);return false}return true});
@@ -529,7 +533,7 @@ function treasuryNow(){
     /* a balance read earlier (SG: once a week) is brought up to date with the bank lines booked since the day it was read
        (SG gives the previous evening's balance: lines of that day count; Revolut gives the live balance: they don't) */
     const D=BB.dates||{},atDay=iso(new Date(BB.at)),old=k=>D[k]&&D[k]<atDay,from=k=>S.accounts[k].bank==="sg"?D[k]:iso(new Date(parse(D[k]).getTime()+864e5));
-    const upd=k=>old(k)?S.tx.filter(t=>t.acc===k&&t.src!=="applepay"&&!isUpcoming(t)&&(t.vdate||t.date)>=from(k)).reduce((x,t)=>x+num(t.amount),0):0;
+    const upd=k=>old(k)?S.tx.filter(t=>t.acc===k&&isEur(t)&&t.src!=="applepay"&&!isUpcoming(t)&&(t.vdate||t.date)>=from(k)).reduce((x,t)=>x+num(t.amount),0):0;
     const bal=f=>E.filter(([k])=>f(S.accounts[k])).reduce((x,[k,v])=>x+num(v)+upd(k),0);
     const since=f=>S.tx.filter(t=>{if(!(t.src==="applepay"&&t.pending&&!t.fx&&f(A(t))))return false;const k=t.acc;return old(k)?t.date>=from(k):!!t.at&&t.at>BB.at}).reduce((x,t)=>x+num(t.amount),0);
     const isRev=a=>a.type==="main"&&a.bank==="revolut",isSg=a=>a.type==="main"&&a.bank==="sg",isPk=a=>a.type==="pocket"||a.type==="shared";
@@ -1441,6 +1445,9 @@ function payAcc(card){const c=norm(card),A=Object.entries(S.accounts).filter(([k
 /* Apple Pay abroad: the Shortcut gives the amount in the shop's currency ("25,00 kr."). It is turned into euros at an
    approximate rate. Revolut takes it from the account in that currency, filled beforehand by an exchange ("Exchanged to DKK"),
    so it never comes off the euro balance a second time. */
+const isEur=t=>!t.currency||t.currency==="EUR";
+const FX_FROM="2026-12-01"; /* earlier trips are already in the months imported from the Excel file */
+const revMain=()=>Object.keys(S.accounts).find(k=>{const a=S.accounts[k];return a.type==="main"&&a.bank==="revolut"&&!a.ignore})||null;
 const FX={USD:0.86,DKK:0.134,GBP:1.16,SEK:0.087,NOK:0.083,CHF:1.07};
 function curOf(raw){raw=String(raw);return /\$|USD/i.test(raw)?"USD":/£|GBP/i.test(raw)?"GBP":/CHF/i.test(raw)?"CHF":/SEK/i.test(raw)?"SEK":/NOK/i.test(raw)?"NOK":/DKK|\bkr\b|kr\.?$/i.test(raw)?"DKK":"EUR"}
 const fxRate=c=>c==="USD"?(+S.settings.usdRate||FX.USD):(+((S.settings.fx||{})[c])||FX[c]||1);
@@ -1452,12 +1459,13 @@ function payReconcile(){const P=S.tx.filter(t=>t.src==="applepay"&&t.pending);if
   /* a payment abroad: whatever the Shortcut wrote, the bank line in the shop's currency (Revolut's DKK account…) gives the
      real amount. Same figure, same merchant, a few days apart: the payment becomes that amount turned into euros. */
   let nfx=0;const fxUsed=new Set(P.filter(p=>p.fx&&p.fx.line).map(p=>p.fx.line));
-  for(const p of P){if(p.fx)continue;const w=norm(p.label).split(/[^A-Z0-9]+/).filter(w=>w.length>=4);if(!w.length)continue;
+  for(const p of P){if(p.fx&&p.fx.line)continue;const want=p.fx?p.fx.amount:-p.amount;const w=norm(p.label).split(/[^A-Z0-9]+/).filter(w=>w.length>=4);if(!w.length)continue;
     const lo=iso(new Date(parse(p.date).getTime()-2*864e5)),hi=iso(new Date(parse(p.date).getTime()+8*864e5));
-    const f=S.tx.find(b=>b.src!=="applepay"&&b.currency&&b.currency!=="EUR"&&!fxUsed.has(b.id)&&num(b.amount)<0&&Math.abs(num(b.amount)-p.amount)<0.005&&(b.date||b.vdate)>=lo&&(b.date||b.vdate)<=hi&&w.some(x=>norm(b.label+" "+(b.cp||"")).includes(x)));
-    if(f){fxUsed.add(f.id);p.fx={cur:f.currency,amount:-num(f.amount),line:f.id};p.amount=-r2(-num(f.amount)*fxRate(f.currency));nfx++}}
-  const used=new Set(),drop=new Set();const bank=S.tx.filter(t=>t.src!=="applepay"&&t.acc!==CASH&&t.amount<0&&accOf(t)&&(accOf(t).type==="shared"||!BASE_HORS.includes(classify(t).cat)));
-  for(const p of P){const lo=iso(new Date(parse(p.date).getTime()-2*864e5)),hi=iso(new Date(parse(p.date).getTime()+8*864e5)),pa=accOf(p);
+    const f=S.tx.find(b=>b.src!=="applepay"&&b.currency&&b.currency!=="EUR"&&!fxUsed.has(b.id)&&num(b.amount)<0&&(!p.fx||b.currency===p.fx.cur)&&Math.abs(-num(b.amount)-want)<0.005&&(b.date||b.vdate)>=lo&&(b.date||b.vdate)<=hi&&w.some(x=>norm(b.label+" "+(b.cp||"")).includes(x)));
+    if(f){fxUsed.add(f.id);p.fx={cur:f.currency,amount:-num(f.amount),line:f.id};p.amount=-r2(-num(f.amount)*fxRate(f.currency));p.pending=false;p.gone=true;nfx++}}
+  if(nfx)S.tx=S.tx.filter(t=>!t.gone);
+  const used=new Set(),drop=new Set();const bank=S.tx.filter(t=>t.src!=="applepay"&&t.acc!==CASH&&t.amount<0&&isEur(t)&&accOf(t)&&(accOf(t).type==="shared"||!BASE_HORS.includes(classify(t).cat)));
+  for(const p of P){if(p.gone)continue;const lo=iso(new Date(parse(p.date).getTime()-2*864e5)),hi=iso(new Date(parse(p.date).getTime()+8*864e5)),pa=accOf(p);
     const near=b=>!used.has(b.id)&&Math.abs(b.amount-p.amount)<0.005&&(b.date||b.vdate)>=lo&&(b.date||b.vdate)<=hi;
     /* same bank first; if the card was guessed wrong (Wallet name not recognised), the same merchant on the other bank */
     const words=norm(p.label).split(/[^A-Z0-9]+/).filter(w=>w.length>=4);
