@@ -64,6 +64,10 @@ Deno.serve(async (req) => {
       if (!data?.secret || data.secret !== cronCode) return json({ error: "forbidden" }, 403);
       return json(await scheduled(admin));
     }
+    /* Public health check, read by a GitHub Action once a day so the morning check works with the Mac off.
+       Says only WHEN the last scheduled run delivered and which banks answered; never amounts, labels or operations. */
+    const peek = await req.clone().json().catch(() => ({}));
+    if (peek?.action === "health") return json(await health(admin));
     const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
     const { data: { user } } = await admin.auth.getUser(token);
     if (!user) return json({ error: "not_signed_in" }, 401);
@@ -196,4 +200,21 @@ async function scheduled(admin: any) {
   if (Object.keys(soldes).length) { payload.soldes = soldes; payload.dates = dates; }
   must(await admin.from("budget_inbox").insert({ user_id: user, kind: "operations", payload }));
   return { ok: true, rows: rows.length, errors: errors.length, balances: Object.keys(soldes).length };
+}
+
+async function health(admin: any) {
+  const user = ALLOWED[0];
+  if (!user) return { error: "not_configured" };
+  const { data: last } = must(await admin.from("budget_inbox").select("created_at,done_at,payload").eq("user_id", user)
+    .eq("kind", "operations").eq("payload->>source", "serveur").order("id", { ascending: false }).limit(1));
+  const r = (last ?? [])[0];
+  const { data: links } = must(await admin.from("bank_links").select("aspsp,status,valid_until").eq("user_id", user));
+  return {
+    now: new Date().toISOString(),
+    last_run: r?.created_at ?? null,                 // when the server last delivered operations
+    read_by_app: r?.done_at ?? null,                 // when the app picked them up (null: not opened since)
+    rows: r ? (r.payload?.rows ?? []).length : null,
+    errors: r ? (r.payload?.errors ?? []).map((e: any) => ({ bank: e.bank, status: e.status })) : null,
+    banks: (links ?? []).map((l: any) => ({ bank: l.aspsp, status: l.status, valid_until: l.valid_until })),
+  };
 }
