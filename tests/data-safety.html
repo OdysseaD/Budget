@@ -400,6 +400,9 @@ function fakeSB(store){
   ok(t1.revolut===t0.revolut,"payment abroad does not come off the Revolut euro balance");
   const ex={id:"ex1",acc:"#bbb222",bank:"Revolut",date:"2026-12-12",vdate:"2026-12-12",amount:19.99,currency:"EUR",label:"Exchanged to EUR",cp:""};
   ok(B.classify(ex).cat==="Interne","currency exchange back to euros is a move between your accounts, not income");
+  // the Shortcut gave "25" with no currency: the 7-Eleven line on the crowns account shows it was 25 DKK
+  const g=B.payTx({id:97,payload:{amount:"25",merchant:"7-Eleven 089",card:"Revolut",at:"2026-12-10T18:00:00Z"}});B.S.tx.push(g,{id:"dk1",acc:"#a9428e",bank:"Revolut",date:"2026-12-10",vdate:"2026-12-11",amount:-25,currency:"DKK",label:"7-Eleven 089",cp:""});
+  B.payReconcile();B.invalidate();ok(g.fx&&g.fx.cur==="DKK"&&g.amount===-3.35&&B.treasuryNow().revolut===t0.revolut,"payment matched with the crowns account line: turned into euros, off no euro balance (got "+g.amount+")");
   delete B.S.settings.bankBal;B.S.tx.splice(n0);B.invalidate()}
  window.__ECH_FAKE_SB=null;
  // h2) a note misread by an older version (no date -> today, day heading and withdrawal counted) is put right from the last note received
