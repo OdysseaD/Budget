@@ -408,6 +408,12 @@ function fakeSB(store){
   B.S.tx.push({id:"dk2",acc:"#bbb222",bank:"Revolut",date:"2026-12-11",vdate:"2026-12-11",amount:-25,currency:"DKK",label:"7-Eleven 089",cp:""});B.invalidate();
   ok(B.treasuryNow().revolut===t0.revolut,"a line in crowns never comes off the euro balance");
   delete B.S.settings.bankBal;B.S.tx.splice(n0);B.invalidate()}
+ // rows fetched by the server are filed like the Mac: account from the "#xxxxxx" label, the other side of a move keeps its own id
+ {const B=w.__budget,n0=B.S.tx.length;const R=(id,uid,compte,m,l)=>({id,uid,banque:"Revolut",compte,date:"2026-12-12",date_valeur:"2026-12-12",montant:String(m),devise:"EUR",libelle:l,contrepartie:"",recupere_le:"2026-12-13"});
+  const out=B.ebTx([R("Revolut|ref1","uid-main-aaaaaa","Ulysse Demonio EUR #bbb222",2,"To EUR"),R("Revolut|ref1","uid-pock-ae3eda","Ulysse Demonio EUR #ddd444",-2,"To EUR"),R("Revolut|ref2","uid-main-aaaaaa","Ulysse Demonio EUR #bbb222",-5,"Cafe")]);
+  ok(out.length===3&&out[0].id==="Revolut|ref1"&&out[0].acc==="#bbb222"&&out[1].id==="Revolut|ref1|ae3eda"&&out[1].acc==="#ddd444","server rows: same ids and accounts as the Mac (got "+out.map(t=>t.id+" "+t.acc).join(", ")+")");
+  B.S.tx.push(...out);ok(B.ebTx([R("Revolut|ref1","uid-main-aaaaaa","Ulysse Demonio EUR #bbb222",2,"To EUR"),R("Revolut|ref1","uid-pock-ae3eda","Ulysse Demonio EUR #ddd444",-2,"To EUR")]).length===0,"fetched again: nothing added twice");
+  B.S.tx.splice(n0);B.invalidate()}
  window.__ECH_FAKE_SB=null;
  // h2) a note misread by an older version (no date -> today, day heading and withdrawal counted) is put right from the last note received
  await clean();{const V=JSON.parse(JSON.stringify(V1));V.accounts.liquide={name:"Liquide",type:"cash",bank:"cash"};

@@ -111,9 +111,16 @@ def deposer(cfg, etat, note=True):
     if ops and os.path.exists(ops):
         with open(ops, encoding="utf-8") as f:
             csv = f.read()
-        h = empreinte(csv)
+        payload = {"csv": csv}
+        # Soldes donnes par la banque a l'heure de la recuperation (ecrits par budget_sync.py).
+        soldes = lire(os.path.join(DOSSIER, "soldes.json"), {})
+        if soldes.get("at") and isinstance(soldes.get("soldes"), dict):
+            payload["at"] = soldes["at"]
+            payload["soldes"] = soldes["soldes"]
+            payload["dates"] = soldes.get("dates", {})  # etiquette -> jour ou ce solde a ete lu
+        h = empreinte(csv + json.dumps([payload.get("soldes"), payload.get("dates")], sort_keys=True) + str(payload.get("at")))
         if etat.get("operations") != h:
-            rpc(cfg, "budget_mac_push", {"p_token": cfg["token"], "p_kind": "operations", "p_payload": {"csv": csv}})
+            rpc(cfg, "budget_mac_push", {"p_token": cfg["token"], "p_kind": "operations", "p_payload": payload})
             etat["operations"] = h
             log(f"Opérations déposées ({csv.count(chr(10))} lignes).")
     if not note or (dt.datetime.now().timestamp() - etat.get("note_lue", 0)) < 24 * 3600:
@@ -267,9 +274,15 @@ def cmd_transferer_banques():
     if not cfg.get("token"):
         sys.exit("Mac pas encore relié : lance « relier ».")
     s = lire(os.path.join(DOSSIER, "sessions.json"), {})
+    # Libelles de comptes identiques a ceux du Mac (alias apres reconnexion), pour que le serveur range les operations pareil.
+    alias = lire(os.path.join(DOSSIER, "comptes_alias.json"), {})
+    f_pause = os.path.join(DOSSIER, "pause_banques.txt")
+    pause = {l.strip() for l in open(f_pause, encoding="utf-8") if l.strip()} if os.path.exists(f_pause) else set()
+    lib = lambda c: alias.get(c["uid"]) or c.get("etiquette") or f'{c.get("nom", "")} ...{c.get("iban_fin", "")}'
     banques = [{"aspsp": nom, "session_id": b.get("session_id"), "valid_until": b.get("valide_jusqua") or "",
-                "accounts": [{"uid": c["uid"], "name": c.get("nom", ""), "last4": c.get("iban_fin", "")} for c in b.get("comptes", [])]}
-               for nom, b in s.get("banques", {}).items() if b.get("session_id")]
+                "accounts": [{"uid": c["uid"], "name": c.get("nom", ""), "last4": c.get("iban_fin", ""), "label": lib(c),
+                              "currency": c.get("devise", ""), "type": c.get("type", "")} for c in b.get("comptes", [])]}
+               for nom, b in s.get("banques", {}).items() if b.get("session_id") and nom not in pause]
     if not banques:
         sys.exit("Aucun accès bancaire trouvé dans sessions.json.")
     n = rpc(cfg, "budget_mac_bank_import", {"p_token": cfg["token"], "p_banks": banques})
