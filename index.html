@@ -1424,7 +1424,10 @@ async function inboxCheck(force){
   for(const row of rows){const pl=row.payload||{};ids.push(row.id);
     if(row.kind==="operations"&&row.created_at&&!(S.settings.macSyncAt>row.created_at))S.settings.macSyncAt=row.created_at; /* the Mac's own fetch takes its part of the day too */
     /* balances as the bank gives them (Mac fetch): {at, soldes:{"<account label>":amount}, dates:{"<account label>":"YYYY-MM-DD" read on}} */
-    if(row.kind==="operations"&&pl.soldes&&pl.at&&!((S.settings.bankBal||{}).at>pl.at)){const by={};for(const [l,v] of Object.entries(pl.soldes))by[ebAcc("",l)]=r2(num(v));const dates={};for(const [l,v] of Object.entries(pl.dates||{}))dates[ebAcc("",l)]=String(v).slice(0,10);S.settings.bankBal={at:pl.at,by,dates}}
+    if(row.kind==="operations"&&pl.soldes&&pl.at&&!((S.settings.bankBal||{}).at>pl.at)){const O=S.settings.bankBal||{},by={...(O.by||{})},dates={...(O.dates||{})};for(const [l,v] of Object.entries(pl.soldes))by[ebAcc("",l)]=r2(num(v));for(const [l,v] of Object.entries(pl.dates||{}))dates[ebAcc("",l)]=String(v).slice(0,10);S.settings.bankBal={at:pl.at,by,dates}}
+    else if(row.kind==="operations"&&pl.at&&pl.source==="serveur"&&S.settings.bankBal&&!(S.settings.bankBal.at>pl.at))S.settings.bankBal.at=pl.at;
+    if(row.kind==="operations"&&Array.isArray(pl.rows)){const p=planMerge({tx:ebTx(pl.rows)});if(p.tx.length){S.tx.push(...p.tx);nOps+=p.tx.length}
+      S.settings.serverSync={at:row.created_at||pl.at,n:pl.rows.length,errors:(pl.errors||[]).map(e=>e.bank+" "+(e.account||""))}}
     if(row.kind==="operations"&&pl.csv){const tx=parseSyncCsv(String(pl.csv))||[];const p=planMerge({tx});if(p.tx.length){S.tx.push(...p.tx);nOps+=p.tx.length}}
     if(row.kind==="paiement"){const t=payTx(row);if(t&&!S.tx.some(x=>x.id===t.id)){S.tx.push(t);nPay++}}
     if(row.kind==="liquide"&&pl.text!=null){const P=noteDiff(String(pl.text));if(P.add.length){addNoteItems(P.add);nCash+=P.add.length}if(P.fixed)nFix+=P.fixed;S.settings.noteSeen=row.created_at}}
@@ -1493,11 +1496,22 @@ let syncPoll=null,syncing=false;
 /* the function gives the bank's account number (uid); the account it belongs to is learned from operations we already have
    (same ids as the Mac file), so SG, card and Revolut lines land in the right place */
 function ebAcc(uid,label){const M=S.settings.ebAcc||{};return M[uid]||M["l:"+label]||accKey(label)}
-function ebLearn(rows){const M=S.settings.ebAcc||(S.settings.ebAcc={}),by=new Map(S.tx.map(t=>[t.id,t.acc]));
-  for(const r of rows){const a=by.get(r.id);if(!a)continue;if(r.uid&&!M[r.uid])M[r.uid]=a;if(r.compte&&!/#[0-9a-z]{4,}\s*$/i.test(r.compte)&&!M["l:"+r.compte])M["l:"+r.compte]=a}}
-function ebTx(rows){ebLearn(rows);const day=iso(new Date());
-  return rows.map(r=>({id:String(r.id||""),acc:ebAcc(r.uid,r.compte),bank:r.banque||"",date:r.date||"",vdate:r.date_valeur||"",amount:r2(num(r.montant)),currency:r.devise||"EUR",label:r.libelle||"",cp:r.contrepartie||"",fetched:day}))
-    .filter(t=>t.id&&(t.date||t.vdate))}
+const hasTag=l=>/#[0-9a-z]{4,}\s*$/i.test(String(l||""));
+/* learnt only for accounts without a "#xxxxxx" label, and never from the other side of a transfer (same id, opposite sign):
+   that is how every Revolut pocket once ended up on the main account */
+function ebLearn(rows){const M=S.settings.ebAcc||(S.settings.ebAcc={}),by=new Map(S.tx.map(t=>[t.id,t]));
+  for(const r of rows){if(hasTag(r.compte))continue;const t=by.get(r.id);if(!t||Math.sign(num(t.amount))!==Math.sign(num(r.montant)))continue;
+    if(r.uid&&!M[r.uid])M[r.uid]=t.acc;if(r.compte&&!M["l:"+r.compte])M["l:"+r.compte]=t.acc}}
+/* rows fetched by the server, filed exactly like the Mac does it (budget_sync.py): the account comes from its label
+   ("… #af64f0"); Revolut gives both sides of a move between accounts the same reference, so a known id on another
+   account with the opposite sign is the other side: it keeps its own id "<id>|<last 6 of the account uid>". */
+function ebTx(rows){ebLearn(rows);const day=iso(new Date()),known=new Map(S.tx.map(t=>[t.id,t])),out=[];
+  for(const r of rows){let id=String(r.id||"");if(!id)continue;const acc=hasTag(r.compte)?accKey(r.compte):ebAcc(r.uid,r.compte),amount=r2(num(r.montant));
+    const k=known.get(id);if(k&&k.acc!==acc&&(num(k.amount)>=0?1:-1)===-(amount>=0?1:-1)&&r.uid)id=id+"|"+String(r.uid).slice(-6);
+    if(known.has(id))continue;
+    const t={id,acc,bank:r.banque||"",date:r.date||"",vdate:r.date_valeur||"",amount,currency:r.devise||"EUR",label:r.libelle||"",cp:r.contrepartie||"",fetched:r.recupere_le||day};
+    if(!(t.date||t.vdate))continue;known.set(id,t);out.push(t)}
+  return out}
 async function bankCall(action){if(!C.sb||!C.sb.functions)return {code:"absent"};
   let r;try{r=await C.sb.functions.invoke("bank",{body:{action}});
     /* the function may have been created as "Bank" in the dashboard: names are case-sensitive */
@@ -1613,7 +1627,7 @@ if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceW
   get().then(t=>{mine=t});
   const check=async()=>{if(!mine||document.querySelector("dialog[open]"))return;const t=await get();if(t&&t!==mine){mine=null;location.reload()}};
   setInterval(check,600000);document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")check()})})();
-window.__budget={splitInfo,syncStale,savAsk,bilanOf,liveMonths,monthFlow,flowOf,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,autoPockets,isUpcoming,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
+window.__budget={ebTx,splitInfo,syncStale,savAsk,bilanOf,liveMonths,monthFlow,flowOf,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,autoPockets,isUpcoming,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
 })();
 </script>
 </body>

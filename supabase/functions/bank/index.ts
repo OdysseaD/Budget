@@ -1,6 +1,8 @@
 // Supabase Edge Function "bank": the owner's bank accounts, read-only, via Enable Banking.
 // Adapted from github.com/annabalaguy/echeancier (with her OK).
 // Secrets (Supabase > Edge Functions > Secrets): EB_APP_ID, EB_PRIVATE_KEY (content of the .pem), ALLOWED_USER_ID.
+// The scheduled run (docs/supabase-cron.sql) proves itself with a random code kept in the table budget_cron, which only
+// the database and this function can read. The function checks every caller itself: "Enforce JWT verification" is off.
 // The private key never leaves Supabase; the app only receives the operations and balances of the signed-in owner.
 // Operation ids are built exactly like the Mac script (budget_sync.py), so nothing is ever counted twice.
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
@@ -10,6 +12,10 @@ const EB = "https://api.enablebanking.com";
 const APP_ID = Deno.env.get("EB_APP_ID") ?? "";
 const KEY_PEM = (Deno.env.get("EB_PRIVATE_KEY") ?? "").replace(/\\n/g, "\n");
 const ALLOWED = (Deno.env.get("ALLOWED_USER_ID") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+/* balances: read once a week only (the bank allows about 4 unattended accesses a day; the app follows the
+   balance between two reads with the operations), the same accounts as the Mac: SG current account, Revolut EUR */
+const BAL_TYPES = ["ITAV", "CLAV", "OPAV", "XPCD", "ITBD", "CLBD"];
+const BAL_DAYS = 7;
 const ORIGIN = "https://odyssead.github.io";
 const PER_DAY = 24; // fetches started by the owner (PSU present): a safety cap, not the bank background limit
 const cors = {
@@ -52,6 +58,12 @@ Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ error: "method" }, 405);
   try {
     const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+    const cronCode = req.headers.get("x-cron-secret");
+    if (cronCode) {
+      const { data } = await admin.from("budget_cron").select("secret").eq("id", 1).maybeSingle();
+      if (!data?.secret || data.secret !== cronCode) return json({ error: "forbidden" }, 403);
+      return json(await scheduled(admin));
+    }
     const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
     const { data: { user } } = await admin.auth.getUser(token);
     if (!user) return json({ error: "not_signed_in" }, 401);
@@ -77,7 +89,7 @@ Deno.serve(async (req) => {
       const { data: links } = must(await admin.from("bank_links").select("*").eq("user_id", user.id).eq("status", "ok"));
       const out: any = { accounts: [], transactions: [], errors: [], fetched: new Date().toISOString().slice(0, 10) };
       for (const l of links ?? []) for (const acc of l.accounts ?? []) {
-        const label = `${acc.name ?? ""} ...${acc.last4 ?? ""}`;
+        const label = acc.label || `${acc.name ?? ""} ...${acc.last4 ?? ""}`;
         try {
           let bal: number | null = null;
           try {
@@ -133,3 +145,55 @@ Deno.serve(async (req) => {
     return json({ error: "bank_error", status: e instanceof EbError ? e.status : 500, detail: e instanceof EbError ? e.body : String((e as Error).message ?? e) }, 502);
   }
 });
+
+/* The scheduled run (pg_cron, twice a day): what the Mac did. Operations of the last 10 days for every access marked "ok"
+   (an access set to "paused" is left alone), dropped into the app's mailbox exactly like the Mac's deposit, as rows the app
+   files itself (same ids, account labels and pocket rules as the Mac). No PSU headers: these are the unattended accesses. */
+async function scheduled(admin: any) {
+  psu = {};
+  if (!APP_ID || !KEY_PEM.includes("PRIVATE KEY") || !ALLOWED.length) return { error: "not_configured" };
+  const user = ALLOWED[0];
+  const today = new Date().toISOString().slice(0, 10);
+  const since = new Date(Date.now() - 10 * 864e5).toISOString().slice(0, 10);
+  const { data: links } = must(await admin.from("bank_links").select("*").eq("user_id", user).eq("status", "ok").order("id"));
+  const rows: any[] = [], errors: any[] = [], soldes: Record<string, number> = {}, dates: Record<string, string> = {};
+  let changed = false;
+  for (const l of links ?? []) for (const acc of l.accounts ?? []) {
+    const label = acc.label || `${acc.name ?? ""} ...${acc.last4 ?? ""}`;
+    try {
+      let ck: string | null = null, n = 0;
+      while (n++ < 40) {
+        const q = new URLSearchParams({ date_from: since });
+        if (ck) q.set("continuation_key", ck);
+        const t = await eb(`/accounts/${acc.uid}/transactions?` + q);
+        for (const x of t.transactions ?? []) {
+          if (x.status === "PDNG") continue;
+          const m = x.transaction_amount ?? {};
+          const amt = Number(m.amount ?? 0) * (x.credit_debit_indicator === "DBIT" ? -1 : 1);
+          rows.push({ id: ident(l.aspsp, acc.uid, x), uid: acc.uid, banque: l.aspsp, compte: label,
+            date: x.booking_date ?? x.transaction_date ?? "", date_valeur: x.value_date ?? "", montant: amt.toFixed(2),
+            devise: m.currency ?? "", statut: x.status ?? "", libelle: (x.remittance_information ?? []).join(" "),
+            contrepartie: (amt < 0 ? x.creditor?.name : x.debtor?.name) ?? "", recupere_le: today });
+        }
+        ck = t.continuation_key ?? null;
+        if (!ck) break;
+      }
+      const wants = (l.aspsp === "Revolut" && (acc.currency ?? "EUR") === "EUR") || (l.aspsp !== "Revolut" && (acc.type ?? "CACC") === "CACC");
+      if (wants && (!acc.bal_on || (Date.parse(today) - Date.parse(acc.bal_on)) / 864e5 >= BAL_DAYS)) {
+        try {
+          const b = await eb(`/accounts/${acc.uid}/balances`);
+          const x = BAL_TYPES.map((t) => (b.balances ?? []).find((y: any) => y.balance_type === t)).find(Boolean) ?? (b.balances ?? [])[0];
+          if (x) { soldes[label] = Math.round(Number(x.balance_amount.amount) * 100) / 100; dates[label] = today; acc.bal_on = today; changed = true; }
+        } catch (_) { /* no balance this time: the operations still came */ }
+      }
+    } catch (e) {
+      const st = e instanceof EbError ? e.status : 0;
+      errors.push({ bank: l.aspsp, account: label, status: st, detail: e instanceof EbError ? e.body : String(e) });
+    }
+  }
+  if (changed) for (const l of links ?? []) must(await admin.from("bank_links").update({ accounts: l.accounts }).eq("id", l.id));
+  const payload: any = { rows, at: new Date().toISOString(), source: "serveur", errors };
+  if (Object.keys(soldes).length) { payload.soldes = soldes; payload.dates = dates; }
+  must(await admin.from("budget_inbox").insert({ user_id: user, kind: "operations", payload }));
+  return { ok: true, rows: rows.length, errors: errors.length, balances: Object.keys(soldes).length };
+}
