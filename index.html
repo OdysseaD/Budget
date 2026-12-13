@@ -393,10 +393,11 @@ function classify(t){
     if(S.settings.salaryMatch&&t.amount>500&&new RegExp(S.settings.salaryMatch,"i").test(L)){cat="Salaire";note="Salaire (finance le mois suivant)"}
     /* "To EUR <pocket>" is money moved to one of your pockets: a merchant rule that happens to match the pocket's name
        (a pocket called "Pressing et coiffeur") must not turn it into spending */
-    const toPocket=/^(TO|FROM) EUR\b/.test(L);
+    const toPocket=/^(TO|FROM) EUR\b|^EXCHANGED TO\b/.test(L);
     if(!cat)for(const {re,r} of compiledRules())if(re.test(L)&&!(toPocket&&["fixes","vie"].includes(catGroup(r.cat)))){cat=r.cat;note=r.note||"";check=!!r.check;src="règle";break}
     if(!cat){const sr=selfRe();
       if((sr&&sr.test(L))||/^TO EUR\b|^FROM EUR\b|OBA TOPUP|COUVERTURE DU PR|BALANCE MIGRATION/.test(L)){cat="Interne";note="Mouvement entre tes comptes ou poches (pas une dépense)"}
+      else if(/^EXCHANGED TO\b/.test(L)){cat="Interne";note="Change de devise entre tes comptes Revolut (pas une dépense : tes achats sur place comptent un par un)"}
       else if(/RETRAIT DAB/.test(L)){cat="Interne";note="Retrait d'espèces (pas une dépense tant qu'on ne sait pas ce qui a été acheté)"}}
     if(!cat){cat=t.amount>0?"Autres revenus":"Autres";note="Pas reconnu : classe-la une fois, l'appli s'en souviendra";check=true}
   }
@@ -530,7 +531,7 @@ function treasuryNow(){
     const D=BB.dates||{},atDay=iso(new Date(BB.at)),old=k=>D[k]&&D[k]<atDay,from=k=>S.accounts[k].bank==="sg"?D[k]:iso(new Date(parse(D[k]).getTime()+864e5));
     const upd=k=>old(k)?S.tx.filter(t=>t.acc===k&&t.src!=="applepay"&&!isUpcoming(t)&&(t.vdate||t.date)>=from(k)).reduce((x,t)=>x+num(t.amount),0):0;
     const bal=f=>E.filter(([k])=>f(S.accounts[k])).reduce((x,[k,v])=>x+num(v)+upd(k),0);
-    const since=f=>S.tx.filter(t=>{if(!(t.src==="applepay"&&t.pending&&f(A(t))))return false;const k=t.acc;return old(k)?t.date>=from(k):!!t.at&&t.at>BB.at}).reduce((x,t)=>x+num(t.amount),0);
+    const since=f=>S.tx.filter(t=>{if(!(t.src==="applepay"&&t.pending&&!t.fx&&f(A(t))))return false;const k=t.acc;return old(k)?t.date>=from(k):!!t.at&&t.at>BB.at}).reduce((x,t)=>x+num(t.amount),0);
     const isRev=a=>a.type==="main"&&a.bank==="revolut",isSg=a=>a.type==="main"&&a.bank==="sg",isPk=a=>a.type==="pocket"||a.type==="shared";
     if(E.some(([k])=>isRev(S.accounts[k]))&&E.some(([k])=>isSg(S.accounts[k]))){const ann=allOps().filter(o=>isUpcoming(o)&&isSg(A(o))).reduce((x,o)=>x+num(o.amount),0); /* direct debits SG has announced: not in its balance yet */
       const sg2=bal(isSg)+since(isSg)+ann,rev2=bal(isRev)+since(isRev),pk2=E.some(([k])=>isPk(S.accounts[k]))?bal(isPk):poches;
@@ -646,9 +647,9 @@ function checks(){
   /* overspending is shown apart (overs()); this list is only what needs an action from you */
   if(ops.length)out.push({t:`${ops.length} opération${ops.length>1?"s":""} de ce mois à classer ou à confirmer`,go:"ops",filter:"check"});
   /* things that look wrong, found by the app itself */
-  for(const t of S.tx.filter(t=>t.src==="applepay"&&t.pending&&diffDays(t.date,TODAY)>=5))out.push({t:`« ${t.label} » (Apple Pay du ${dLong(t.date)}) : toujours pas vu par la banque. Vérifie depuis quel compte tu l'as payé.`,op:t.id});
+  for(const t of S.tx.filter(t=>t.src==="applepay"&&t.pending&&!t.fx&&diffDays(t.date,TODAY)>=5))out.push({t:`« ${t.label} » (Apple Pay du ${dLong(t.date)}) : toujours pas vu par la banque. Vérifie depuis quel compte tu l'as payé.`,op:t.id});
   const TR=treasuryNow(),BB=S.settings.bankBal;if(TR&&TR.bank&&TR.revolut<0&&!syncStale(BB.at)){const k=Object.keys(BB.by).find(k=>S.accounts[k]&&S.accounts[k].type==="main"&&S.accounts[k].bank==="revolut");const real=k?BB.by[k]:null;
-    const late=S.tx.filter(t=>t.src==="applepay"&&t.pending&&t.at>BB.at&&(accOf(t)||{}).bank==="revolut"&&(accOf(t)||{}).type==="main");
+    const late=S.tx.filter(t=>t.src==="applepay"&&t.pending&&!t.fx&&t.at>BB.at&&(accOf(t)||{}).bank==="revolut"&&(accOf(t)||{}).type==="main");
     if(real!=null&&real>=0&&late.length)out.push({t:`Revolut affiché à ${money(TR.revolut)} alors que la banque dit ${money(real)} : « ${late[late.length-1].label} » a peut-être été payé depuis une poche. Vérifie le compte.`,op:late[late.length-1].id})}
   const unnamed=Object.values(S.accounts).filter(a=>a.auto&&!a.ignore&&/^Poche #/.test(a.name));if(unnamed.length)out.push({t:`${plural(unnamed.length,"poche Revolut sans nom","poches Revolut sans nom")} : donne-leur un nom une fois`,go:"settings"});
   const si=salaryInfo();if(si.late)out.push({t:`Ton salaire n'est pas encore arrivé (attendu le ${dLong(si.due)})`,go:"ops"});
@@ -1410,6 +1411,11 @@ async function inboxCheck(force){
   if(S.settings.noteFix!==2&&!rows.some(r=>r.kind==="liquide")){try{const r=await C.sb.from("budget_inbox").select("payload,created_at").eq("kind","liquide").order("id",{ascending:false}).limit(1);
     const x=r&&!r.error&&(r.data||[])[0];if(x&&x.payload&&x.payload.text!=null){const P=noteDiff(String(x.payload.text));if(P.add.length){addNoteItems(P.add);nCash+=P.add.length}nFix+=P.fixed}S.settings.noteFix=2}catch(e){}}
   if(rows.some(r=>r.kind==="liquide"))S.settings.noteFix=2;
+  /* once: Apple Pay payments made abroad before amounts in other currencies were understood (25 kr. read as 25 €) */
+  if(S.settings.fxFix!==1){try{const P=S.tx.filter(t=>t.src==="applepay"&&t.pending&&!t.fx&&/^pay:\d+$/.test(t.id));let n=0;
+    if(P.length){const r=await C.sb.from("budget_inbox").select("id,payload,created_at").eq("kind","paiement").in("id",P.map(t=>+t.id.slice(4)));
+      if(r.error)throw r.error;for(const row of r.data||[]){const f=payTx(row),t=f&&f.fx&&P.find(x=>x.id===f.id);if(t){t.amount=f.amount;t.fx=f.fx;n++}}}
+    S.settings.fxFix=1;if(n){commit();toast(plural(n,"paiement à l'étranger remis en euros","paiements à l'étranger remis en euros"))}}catch(e){}}
   if(!rows.length){if(nFix||nCash){commit();toast("Note liquide relue : "+(nFix?plural(nFix,"ligne corrigée","lignes corrigées"):"")+(nFix&&nCash?", ":"")+(nCash?plural(nCash,"ligne ajoutée","lignes ajoutées"):""))}return}
   for(const row of rows){const pl=row.payload||{};ids.push(row.id);
     if(row.kind==="operations"&&row.created_at&&!(S.settings.macSyncAt>row.created_at))S.settings.macSyncAt=row.created_at; /* the Mac's own fetch takes its part of the day too */
@@ -1432,10 +1438,16 @@ function payAcc(card){const c=norm(card),A=Object.entries(S.accounts).filter(([k
   const pk=A.find(([k,a])=>(a.type==="pocket"||a.type==="shared")&&norm(a.name).replace(/^POCHE /,"").split(" ").filter(w=>w.length>3).some(w=>new RegExp("\\b"+w+"\\b").test(c)));
   if(pk)return pk[0];
   return (/REVOLUT/.test(c)&&f("revolut","main"))||(/\bSG\b|SOCIETE|GENERALE|\bCB\b/.test(c)&&(f("sg","card")||f("sg","main")))||f("revolut","main")||"applepay"}
+/* Apple Pay abroad: the Shortcut gives the amount in the shop's currency ("25,00 kr."). It is turned into euros at an
+   approximate rate. Revolut takes it from the account in that currency, filled beforehand by an exchange ("Exchanged to DKK"),
+   so it never comes off the euro balance a second time. */
+const FX={USD:0.86,DKK:0.134,GBP:1.16,SEK:0.087,NOK:0.083,CHF:1.07};
+function curOf(raw){raw=String(raw);return /\$|USD/i.test(raw)?"USD":/£|GBP/i.test(raw)?"GBP":/CHF/i.test(raw)?"CHF":/SEK/i.test(raw)?"SEK":/NOK/i.test(raw)?"NOK":/DKK|\bkr\b|kr\.?$/i.test(raw)?"DKK":"EUR"}
+const fxRate=c=>c==="USD"?(+S.settings.usdRate||FX.USD):(+((S.settings.fx||{})[c])||FX[c]||1);
 function payTx(row){const p=row.payload||{},raw=String(p.amount||"");const a=num(raw.replace(/[^\d,.\-]/g,""));if(!(a>0))return null;
-  const at=new Date(p.at||row.created_at||Date.now()),usd=/\$|USD/i.test(raw);
-  return {id:"pay:"+row.id,acc:payAcc(p.card),bank:"applepay",date:iso(at),vdate:"",amount:-r2(usd?a*(+S.settings.usdRate||0.86):a),currency:"EUR",
-    label:String(p.merchant||"Apple Pay").trim(),cp:"",src:"applepay",pending:true,at:at.toISOString(),...(p.card?{card:String(p.card)}:{})}}
+  const at=new Date(p.at||row.created_at||Date.now()),cur=curOf(raw);
+  return {id:"pay:"+row.id,acc:payAcc(p.card),bank:"applepay",date:iso(at),vdate:"",amount:-r2(a*fxRate(cur)),currency:"EUR",
+    label:String(p.merchant||"Apple Pay").trim(),cp:"",src:"applepay",pending:true,at:at.toISOString(),...(p.card?{card:String(p.card)}:{}),...(cur!=="EUR"?{fx:{cur,amount:a}}:{})}}
 function payReconcile(){const P=S.tx.filter(t=>t.src==="applepay"&&t.pending);if(!P.length)return 0;
   const used=new Set(),drop=new Set();const bank=S.tx.filter(t=>t.src!=="applepay"&&t.acc!==CASH&&t.amount<0&&accOf(t)&&(accOf(t).type==="shared"||!BASE_HORS.includes(classify(t).cat)));
   for(const p of P){const lo=iso(new Date(parse(p.date).getTime()-2*864e5)),hi=iso(new Date(parse(p.date).getTime()+8*864e5)),pa=accOf(p);
@@ -1443,7 +1455,7 @@ function payReconcile(){const P=S.tx.filter(t=>t.src==="applepay"&&t.pending);if
     /* same bank first; if the card was guessed wrong (Wallet name not recognised), the same merchant on the other bank */
     const words=norm(p.label).split(/[^A-Z0-9]+/).filter(w=>w.length>=4);
     /* same merchant name: the amount typed by the Shortcut can differ by a few cents from the bank's (tip, rounding) */
-    const close=b=>!used.has(b.id)&&Math.abs(b.amount-p.amount)<=Math.max(0.5,Math.abs(p.amount)*0.03)&&(b.date||b.vdate)>=lo&&(b.date||b.vdate)<=hi&&words.some(w=>norm(b.label).includes(w));
+    const close=b=>!used.has(b.id)&&Math.abs(b.amount-p.amount)<=Math.max(0.5,Math.abs(p.amount)*(p.fx?0.08:0.03))&&(b.date||b.vdate)>=lo&&(b.date||b.vdate)<=hi&&words.some(w=>norm(b.label).includes(w));
     const m=bank.find(b=>near(b)&&(!pa||!accOf(b)||accOf(b).bank===pa.bank))||bank.find(b=>near(b)&&words.some(w=>norm(b.label).includes(w)))||bank.find(close);
     if(m){used.add(m.id);drop.add(p.id);if((accOf(m)||{}).type==="shared")m.mine=true;
       if(p.card&&m.acc!==p.acc)(S.settings.cardAcc||(S.settings.cardAcc={}))[norm(p.card)]=m.acc;const pc=classify(p);if(!m.cat&&(pc.src==="toi"||pc.src==="appris")&&pc.cat!==classify(m).cat)m.cat=pc.cat;
