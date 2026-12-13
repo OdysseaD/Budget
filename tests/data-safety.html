@@ -153,6 +153,9 @@ function fakeSB(store){
  const tr=B.treasuryNow();
  ok(tr&&tr.sg===1000-50-200-450&&tr.revolut===100-100-12&&tr.poches===500+100-450-20,"money today = reference balances + operations since");
  ok(tr&&tr.card===30,"card purchases still to be debited");
+ {const n0=B.S.tx.length;B.S.tx.push({id:"pay:cd1",acc:"#ccc333",bank:"applepay",date:"2026-11-21",vdate:"",amount:-12.5,currency:"EUR",label:"MONOPRIX",cp:"",src:"applepay",pending:true,at:"2026-11-21T17:00:00Z"});B.invalidate();
+  const t2=B.treasuryNow();ok(t2.card===42.5&&t2.cardPay===12.5&&t2.sg===tr.sg,"Apple Pay with the deferred card adds to the card to be debited, not to the account (got "+t2.card+")");
+  B.S.tx.splice(n0);B.invalidate()}
  // a top-up seen on both sides (main account and pocket) counts once in the pockets; a new Revolut account becomes a named pocket
  {const n0=B.S.tx.length,p0=tr.poches;B.S.tx.push({id:"tp1",acc:"#bbb222",bank:"Revolut",date:"2026-11-21",vdate:"",amount:-70,currency:"EUR",label:"To EUR Casa Fond",cp:""},
    {id:"tp1|c04c7b",acc:"#c04c7b",bank:"Revolut",date:"2026-11-21",vdate:"",amount:70,currency:"EUR",label:"To EUR Casa Fond",cp:""},
