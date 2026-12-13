@@ -392,6 +392,15 @@ function fakeSB(store){
   ok(B.S.tx[B.S.tx.length-1].acc==="#ccc333","next payment with that card goes to SG");
   B.S.tx.push(B.payTx({id:93,payload:{amount:"13,13 €",merchant:"Bk Barbes",card:"Autre carte",at:"2026-12-06T19:00:00Z"}}),{id:"sgc2",acc:"#ccc333",bank:"x",date:"",vdate:"2026-12-07",amount:-13.2,currency:"EUR",label:"CARTE X4685 06/12 BK BARBES comptabilisé le 04/01/2027",cp:""});B.payReconcile();
   ok(!B.S.tx.some(x=>x.id==="pay:93"),"same merchant a few cents apart: the bank line replaces the Apple Pay one");B.S.tx.splice(n0);delete B.S.settings.cardAcc}
+ // Apple Pay abroad: "25,00 kr." is about 3,35 €, not 25 €, and does not come off the euro balance; a currency exchange is not income or spending
+ {const B=w.__budget,n0=B.S.tx.length;const f=B.payTx({id:94,payload:{amount:"25,00 kr.",merchant:"7-Eleven 089",card:"Revolut",at:"2026-12-10T18:00:00Z"}});
+  ok(f.fx&&f.fx.cur==="DKK"&&f.amount===-3.35,"payment in Danish crowns turned into euros (got "+f.amount+")");
+  ok(B.payTx({id:95,payload:{amount:"12 €"}}).fx===undefined&&B.payTx({id:96,payload:{amount:"£4.50"}}).fx.cur==="GBP","euros stay euros, pounds are recognised");
+  B.S.settings.bankBal={at:"2026-12-09T07:17:00Z",by:{"#aaa111":365.5,"#bbb222":0.8}};const t0=B.treasuryNow();B.S.tx.push(f);B.invalidate();const t1=B.treasuryNow();
+  ok(t1.revolut===t0.revolut,"payment abroad does not come off the Revolut euro balance");
+  const ex={id:"ex1",acc:"#bbb222",bank:"Revolut",date:"2026-12-12",vdate:"2026-12-12",amount:19.99,currency:"EUR",label:"Exchanged to EUR",cp:""};
+  ok(B.classify(ex).cat==="Interne","currency exchange back to euros is a move between your accounts, not income");
+  delete B.S.settings.bankBal;B.S.tx.splice(n0);B.invalidate()}
  window.__ECH_FAKE_SB=null;
  // h2) a note misread by an older version (no date -> today, day heading and withdrawal counted) is put right from the last note received
  await clean();{const V=JSON.parse(JSON.stringify(V1));V.accounts.liquide={name:"Liquide",type:"cash",bank:"cash"};
