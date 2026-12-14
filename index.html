@@ -459,10 +459,11 @@ function linkCover(wid,sid){const w=S.tx.find(t=>t.id===wid),x=S.tx.find(t=>t.id
   x.pocketCover={acc:w.acc,amount:r2(Math.min(left,-x.amount)),from:w.id};(w.coverFor||(w.coverFor=[])).push(x.id);
   commit();toast(money(x.pocketCover.amount)+" couverts par "+((accOf(w)||{}).name||"la poche"))}
 /* the obvious cases are linked alone: money taken out of a pocket, then within a few days ONE purchase that fits it
-   (the exact amount, or the pocket's own category, e.g. pocket Boulangerie -> a Boulangerie purchase). Anything unsure stays on the card. */
+   (the exact amount, the pocket's own category, e.g. pocket Boulangerie -> a Boulangerie purchase, or a close amount). Anything unsure stays on the card. */
 function autoCover(){let n=0;for(const w of pocketOuts()){const left=r2(-w.amount-coverUsed(w)),pn=norm(((accOf(w)||{}).name||"").replace(/\b(pocket|poche)\b/ig,"")).trim();
-  const C=coverCands(w).filter(o=>-o.amount<=left+0.01);const ex=C.filter(o=>Math.abs(-o.amount-left)<0.01),ct=pn?C.filter(o=>norm(o.cat)===pn):[];
-  const pick=ex.length===1?ex[0]:ct.length===1?ct[0]:null;if(!pick)continue;const x=S.tx.find(t=>t.id===pick.id);if(!x||x.pocketCover)continue;
+  /* you often take a bit more or less than the price: the pocket covers at most what you took out, the rest stays on your budget */
+  const C=coverCands(w),gap=o=>Math.abs(-o.amount-left),ex=C.filter(o=>gap(o)<0.01),ct=pn?C.filter(o=>norm(o.cat)===pn&&gap(o)<=Math.max(5,left*.5)):[],cl=C.filter(o=>gap(o)<=Math.max(2,left*.1));
+  const pick=ex.length===1?ex[0]:ct.length===1?ct[0]:cl.length===1?cl[0]:null;if(!pick)continue;const x=S.tx.find(t=>t.id===pick.id);if(!x||x.pocketCover)continue;
   x.pocketCover={acc:w.acc,amount:r2(Math.min(left,-x.amount)),from:w.id,auto:true};(w.coverFor||(w.coverFor=[])).push(x.id);n++;invalidate()}return n}
 function pocketPanel(){const W=pocketOuts();if(!W.length)return "";
   return `<section class="panel" id="pocketOuts"><h2>Sorties de poches : pour quoi ?</h2><p class="hint">Tu as sorti de l'argent d'une poche vers ton compte. Touche l'achat qu'il a payé : cette part ne comptera pas sur ton budget du mois.</p><div class="list">${W.map(w=>{const left=r2(-w.amount-coverUsed(w)),C=coverCands(w);

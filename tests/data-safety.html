@@ -143,7 +143,9 @@ function fakeSB(store){
   B.autoCover();const g=id=>B.S.tx.find(t=>t.id===id);
   ok(g("ap1").pocketCover&&g("ap1").pocketCover.from==="aw1"&&g("ap1").pocketCover.amount===3.9&&!g("ap2").pocketCover,"pocket withdrawal linked alone to the purchase of the pocket's category");
   ok(g("ap3").pocketCover&&g("ap3").pocketCover.from==="aw2","pocket withdrawal linked alone to the purchase of exactly that amount");
-  B.S.tx.splice(B.S.tx.length-5,5);delete B.S.accounts["#hhh888"];B.invalidate();
+  B.S.tx.push({id:"aw3",acc:"#hhh888",bank:"x",date:"2026-12-16",vdate:"",amount:-4,currency:"EUR",label:"To EUR",cp:""},{id:"ap4",acc:"#bbb222",bank:"x",date:"2026-12-16",vdate:"",amount:-4.6,currency:"EUR",label:"PAUL",cp:"",cat:"Courses"});B.invalidate();
+  B.autoCover();ok(g("ap4").pocketCover&&g("ap4").pocketCover.amount===4,"took a bit less than the price: linked, the pocket covers what was taken, the rest stays on the budget");
+  B.S.tx.splice(B.S.tx.length-7,7);delete B.S.accounts["#hhh888"];B.invalidate();
   B.S.tx.splice(n0,2);delete B.S.accounts["#ggg777"];B.invalidate()}
  ok(!B.allOps().some(o=>o.id==="t11"),"ignored account left out");
  {const n0=B.S.tx.length;B.S.tx.push({id:"pay:sh1",acc:"#eee555",bank:"applepay",date:"2026-11-21",vdate:"",amount:-60,currency:"EUR",label:"SUPERMARCHE LEROY",cp:"",src:"applepay",pending:true,at:"2026-11-21T17:00:00Z"});B.invalidate();
