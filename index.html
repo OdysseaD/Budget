@@ -282,7 +282,7 @@ function applyData(d){
   for(const k of KEYS){const v=d[k];S[k]=v==null?JSON.parse(JSON.stringify(EMPTY[k])):v}
   /* a purchase once linked to a migration line was never paid by a pocket: undo that link */
   for(const t of S.tx)if(t.pocketCover&&t.pocketCover.from){const w=S.tx.find(x=>x.id===t.pocketCover.from);if(w&&isMigration(w)){delete t.pocketCover;delete w.coverFor}}
-  if(S.settings.cardAcc)for(const k of Object.keys(S.settings.cardAcc))if(!cardOk(k))delete S.settings.cardAcc[k];autoPockets();payReconcile(); /* a fix to the matching applies at once, not only at the next change */
+  if(S.settings.cardAcc)for(const k of Object.keys(S.settings.cardAcc))if(!cardOk(k)||/^REVOLUT/.test(k)&&!["main","card"].includes((S.accounts[S.settings.cardAcc[k]]||{}).type))delete S.settings.cardAcc[k];autoPockets();payReconcile();autoCover(); /* a fix to the matching applies at once, not only at the next change */
   S.lastBackup=d.lastBackup||null;S._extra={};for(const k of Object.keys(d))if(!["app","version","savedAt","settings","lastBackup",...KEYS].includes(k))S._extra[k]=d[k];
   invalidate();
 }
@@ -320,7 +320,7 @@ function autoPockets(){let ch=false;
     const ym=(t.date||t.vdate).slice(0,7),C=S.categories.filter(c=>!BASE_HORS.includes(c.name)&&Math.abs(budgetOf(ym,c.name)-t.amount)<0.005);
     if(C.length===1&&!taken.has(norm(C[0].name))){a.name=C[0].name;a.fromPlan=true;taken.add(norm(a.name));ch=true}}
   if(ch)invalidate();return ch}
-function commit(){autoPockets();payReconcile();persist();render()}
+function commit(){autoPockets();payReconcile();autoCover();persist();render()}
 window.addEventListener("storage",e=>{
   if(e.key!==STORE_KEY||!e.newValue)return;
   try{const d=JSON.parse(e.newValue);if((d.version||1)>DATA_VERSION)S.readOnly="newer";else applyData(migrate(d))}catch(err){return}
@@ -458,6 +458,12 @@ function linkCover(wid,sid){const w=S.tx.find(t=>t.id===wid),x=S.tx.find(t=>t.id
   const left=r2(-w.amount-coverUsed(w));if(left<=0)return;
   x.pocketCover={acc:w.acc,amount:r2(Math.min(left,-x.amount)),from:w.id};(w.coverFor||(w.coverFor=[])).push(x.id);
   commit();toast(money(x.pocketCover.amount)+" couverts par "+((accOf(w)||{}).name||"la poche"))}
+/* the obvious cases are linked alone: money taken out of a pocket, then within a few days ONE purchase that fits it
+   (the exact amount, or the pocket's own category, e.g. pocket Boulangerie -> a Boulangerie purchase). Anything unsure stays on the card. */
+function autoCover(){let n=0;for(const w of pocketOuts()){const left=r2(-w.amount-coverUsed(w)),pn=norm(((accOf(w)||{}).name||"").replace(/\b(pocket|poche)\b/ig,"")).trim();
+  const C=coverCands(w).filter(o=>-o.amount<=left+0.01);const ex=C.filter(o=>Math.abs(-o.amount-left)<0.01),ct=pn?C.filter(o=>norm(o.cat)===pn):[];
+  const pick=ex.length===1?ex[0]:ct.length===1?ct[0]:null;if(!pick)continue;const x=S.tx.find(t=>t.id===pick.id);if(!x||x.pocketCover)continue;
+  x.pocketCover={acc:w.acc,amount:r2(Math.min(left,-x.amount)),from:w.id,auto:true};(w.coverFor||(w.coverFor=[])).push(x.id);n++;invalidate()}return n}
 function pocketPanel(){const W=pocketOuts();if(!W.length)return "";
   return `<section class="panel" id="pocketOuts"><h2>Sorties de poches : pour quoi ?</h2><p class="hint">Tu as sorti de l'argent d'une poche vers ton compte. Touche l'achat qu'il a payé : cette part ne comptera pas sur ton budget du mois.</p><div class="list">${W.map(w=>{const left=r2(-w.amount-coverUsed(w)),C=coverCands(w);
     return `<div class="row" style="flex-direction:column;align-items:stretch;gap:6px"><div><b>${money(left)}</b> sortis de ${esc((accOf(w)||{}).name||"ta poche")} le ${esc(dShort(w.date||w.vdate))}${left< -w.amount-0.01?` (reste de ${money(-w.amount)})`:""}</div>
@@ -1139,7 +1145,7 @@ $("opDlg").addEventListener("close",()=>{if($("opDlg").returnValue!=="save"||!S.
   if($("opAlways").checked&&o&&goodMerch(o.merchant)){S.learned[o.merchant]=cat;delete t.cat}else t.cat=cat;
   t.note=$("opNote").value.trim()||undefined;t.checked=true;
   /* Apple Pay paid from another account than guessed: move it, and remember that card for next time */
-  if(t.src==="applepay"&&!$("opAccF").hidden){const na=$("opAcc").value;if(na&&na!==t.acc&&S.accounts[na]){t.acc=na;if(cardOk(t.card))(S.settings.cardAcc||(S.settings.cardAcc={}))[norm(t.card)]=na}}
+  if(t.src==="applepay"&&!$("opAccF").hidden){const na=$("opAcc").value;if(na&&na!==t.acc&&S.accounts[na]){t.acc=na;/* a pocket picked by hand is a one-off (money moved there first): the card itself stays tied to its account */if(cardOk(t.card)&&["main","card"].includes(S.accounts[na].type))(S.settings.cardAcc||(S.settings.cardAcc={}))[norm(t.card)]=na}}
   if(!$("opPocket").disabled){const pa=$("opPocket").value,old=t.pocketCover;
     if(old&&old.from&&(!pa||pa!==old.acc)){const w=S.tx.find(x=>x.id===old.from);if(w&&w.coverFor)w.coverFor=w.coverFor.filter(x=>x!==t.id)}
     if(pa){const v=num($("opPocketAmt").value);t.pocketCover={acc:pa,amount:r2(v>0?Math.min(v,-t.amount):-t.amount),...(old&&old.acc===pa&&old.from?{from:old.from}:{})}}else delete t.pocketCover}
@@ -1632,7 +1638,7 @@ if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceW
   get().then(t=>{mine=t});
   const check=async()=>{if(!mine||document.querySelector("dialog[open]"))return;const t=await get();if(t&&t!==mine){mine=null;location.reload()}};
   setInterval(check,600000);document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")check()})})();
-window.__budget={dLong,ebTx,splitInfo,syncStale,savAsk,bilanOf,liveMonths,monthFlow,flowOf,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,autoPockets,isUpcoming,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
+window.__budget={autoCover,dLong,ebTx,splitInfo,syncStale,savAsk,bilanOf,liveMonths,monthFlow,flowOf,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,autoPockets,isUpcoming,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
 })();
 </script>
 </body>

@@ -135,6 +135,15 @@ function fakeSB(store){
   ok(!B.pocketOuts().some(t=>t.id==="pw2"),"a pocket that pays its own category (copro) is not asked about");B.S.tx.pop();
   B.S.tx.push({id:"pw3",acc:"#ggg777",bank:"x",date:"2026-12-02",vdate:"",amount:-1383.32,currency:"EUR",label:"Balance migration to another region or legal entity",cp:"Ulysse Demonio"});B.invalidate();
   ok(!B.pocketOuts().some(t=>t.id==="pw3"),"Revolut's account migration is not a pocket withdrawal");B.S.tx.pop();
+  // found alone: 5 out of pocket "Courses pocket", then a 3,90 Courses purchase; 20 out of Poche Maison, then exactly 20 spent
+  B.S.accounts["#hhh888"]={name:"Courses pocket",type:"pocket",bank:"revolut"};
+  B.S.tx.push({id:"aw1",acc:"#hhh888",bank:"x",date:"2026-12-14",vdate:"",amount:-5,currency:"EUR",label:"To EUR",cp:""},{id:"ap1",acc:"#bbb222",bank:"x",date:"2026-12-14",vdate:"",amount:-3.9,currency:"EUR",label:"PAUL",cp:"",cat:"Courses"},
+   {id:"ap2",acc:"#bbb222",bank:"x",date:"2026-12-14",vdate:"",amount:-12,currency:"EUR",label:"CINEMA",cp:"",cat:"Culture"},
+   {id:"aw2",acc:"#ggg777",bank:"x",date:"2026-12-15",vdate:"",amount:-20,currency:"EUR",label:"To EUR",cp:""},{id:"ap3",acc:"#bbb222",bank:"x",date:"2026-12-15",vdate:"",amount:-20,currency:"EUR",label:"BRICO",cp:"",cat:"Culture"});B.invalidate();
+  B.autoCover();const g=id=>B.S.tx.find(t=>t.id===id);
+  ok(g("ap1").pocketCover&&g("ap1").pocketCover.from==="aw1"&&g("ap1").pocketCover.amount===3.9&&!g("ap2").pocketCover,"pocket withdrawal linked alone to the purchase of the pocket's category");
+  ok(g("ap3").pocketCover&&g("ap3").pocketCover.from==="aw2","pocket withdrawal linked alone to the purchase of exactly that amount");
+  B.S.tx.splice(B.S.tx.length-5,5);delete B.S.accounts["#hhh888"];B.invalidate();
   B.S.tx.splice(n0,2);delete B.S.accounts["#ggg777"];B.invalidate()}
  ok(!B.allOps().some(o=>o.id==="t11"),"ignored account left out");
  {const n0=B.S.tx.length;B.S.tx.push({id:"pay:sh1",acc:"#eee555",bank:"applepay",date:"2026-11-21",vdate:"",amount:-60,currency:"EUR",label:"SUPERMARCHE LEROY",cp:"",src:"applepay",pending:true,at:"2026-11-21T17:00:00Z"});B.invalidate();
