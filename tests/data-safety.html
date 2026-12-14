@@ -451,6 +451,7 @@ function fakeSB(store){
  ok(store.fnCalls===2,"bank function: the button is not held back by the part-of-day rule (you are there)");
  fnMode="limit";d.getElementById("syncNow").click();await wait(400);
  ok(!store.inbox.some(r=>r.kind==="sync")&&txt(d.getElementById("toast")||d.body).includes("Limite de sécurité"),"bank function: the safety limit is explained, not sent to the Mac");
+ ok(/^14 /.test(w.__budget.dLong("2026-12-14T07:01:02.440432+00:00"))&&/^13 /.test(w.__budget.dLong("2026-12-13T15:05:17Z"))&&/^9 /.test(w.__budget.dLong("2026-12-09")),"dates: a server timestamp shows its own day (not the 1st of the month)");
  window.__ECH_FAKE_SB=null;
  await clean();
 }catch(e){ok(false,"exception: "+(e&&e.stack||e))}
