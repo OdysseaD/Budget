@@ -246,7 +246,8 @@ const $=id=>document.getElementById(id);
 /* ================= dates & money ================= */
 const pad=n=>String(n).padStart(2,"0");
 const iso=d=>d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());
-const parse=s=>{const[y,m,d]=s.split("-").map(Number);return new Date(y,m-1,d||1)};
+const parse=s=>{if(/T/.test(s)){const x=new Date(s);if(!isNaN(x))return new Date(x.getFullYear(),x.getMonth(),x.getDate())} /* a full timestamp: its local day */
+  const[y,m,d]=s.split("-").map(Number);return new Date(y,m-1,d||1)};
 const addDays=(s,n)=>{const d=parse(s);d.setDate(d.getDate()+n);return iso(d)};
 const addMonths=(ym,n)=>{const d=parse(ym+"-01");d.setMonth(d.getMonth()+n);return iso(d).slice(0,7)};
 const daysIn=ym=>new Date(+ym.slice(0,4),+ym.slice(5,7),0).getDate();
@@ -1631,7 +1632,7 @@ if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceW
   get().then(t=>{mine=t});
   const check=async()=>{if(!mine||document.querySelector("dialog[open]"))return;const t=await get();if(t&&t!==mine){mine=null;location.reload()}};
   setInterval(check,600000);document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")check()})})();
-window.__budget={ebTx,splitInfo,syncStale,savAsk,bilanOf,liveMonths,monthFlow,flowOf,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,autoPockets,isUpcoming,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
+window.__budget={dLong,ebTx,splitInfo,syncStale,savAsk,bilanOf,liveMonths,monthFlow,flowOf,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,autoPockets,isUpcoming,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
 })();
 </script>
 </body>
