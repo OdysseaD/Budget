@@ -1508,10 +1508,10 @@ function payReconcile(){const P=S.tx.filter(t=>t.src==="applepay"&&t.pending);if
       if(p.pocketCover&&!m.pocketCover){m.pocketCover=p.pocketCover;const w=S.tx.find(t=>t.id===p.pocketCover.from);if(w&&w.coverFor)w.coverFor=w.coverFor.map(x=>x===p.id?m.id:x)}}}
   if(drop.size)S.tx=S.tx.filter(t=>!drop.has(t.id));
   /* sent without a card name (the Shortcut sent "0" before 14/12), guessed on Revolut, and Revolut has booked lines
-     3 days later without it: it was the SG card. It moves there and counts in the card to be debited. */
+     2 days later without it: it was the SG card (if Revolut books it later after all, its line still replaces it). It moves there and counts in the card to be debited. */
   const sc=sgCard(),rv=revMain();let nmv=0;
   if(sc&&rv){const last=S.tx.filter(t=>t.src!=="applepay"&&(accOf(t)||{}).bank==="revolut").reduce((m,t)=>(t.date||t.vdate||"")>m?(t.date||t.vdate):m,"");
-    for(const p of S.tx)if(p.src==="applepay"&&p.pending&&p.acc===rv&&!cardOk(p.card)&&last&&diffDays(p.date,last)>=3){p.acc=sc;p.toSg=true;nmv++}}
+    for(const p of S.tx)if(p.src==="applepay"&&p.pending&&p.acc===rv&&!cardOk(p.card)&&last&&diffDays(p.date,last)>=2){p.acc=sc;p.toSg=true;nmv++}}
   return drop.size+nfx+nmv}
 async function sha256hex(t){const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(t));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("")}
 async function linkMac(){
