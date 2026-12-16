@@ -167,6 +167,8 @@ function fakeSB(store){
  {const n0=B.S.tx.length;B.S.tx.push({id:"pay:cd1",acc:"#ccc333",bank:"applepay",date:"2026-11-21",vdate:"",amount:-12.5,currency:"EUR",label:"MONOPRIX",cp:"",src:"applepay",pending:true,at:"2026-11-21T17:00:00Z"});B.invalidate();
   const t2=B.treasuryNow();ok(t2.card===42.5&&t2.cardPay===12.5&&t2.sg===tr.sg,"Apple Pay with the deferred card adds to the card to be debited, not to the account (got "+t2.card+")");
   B.S.tx.splice(n0);B.invalidate()}
+ {const n0=B.S.tx.length;B.S.tx.push({id:"pay:cd2",acc:"#ccc333",bank:"applepay",date:"2026-11-21",vdate:"",amount:-7,currency:"EUR",label:"KIOSQUE",cp:"",src:"applepay",pending:true,at:"2026-11-21T17:00:00Z",card:"Visa SG"});B.invalidate();
+  ok(B.treasuryNow().cardPay===7,"SG Apple Pay counted in the card to be debited (got "+B.treasuryNow().cardPay+")");B.S.tx.splice(n0);B.invalidate()}
  // a top-up seen on both sides (main account and pocket) counts once in the pockets; a new Revolut account becomes a named pocket
  {const n0=B.S.tx.length,p0=tr.poches;B.S.tx.push({id:"tp1",acc:"#bbb222",bank:"Revolut",date:"2026-11-21",vdate:"",amount:-70,currency:"EUR",label:"To EUR Casa Fond",cp:""},
    {id:"tp1|c04c7b",acc:"#c04c7b",bank:"Revolut",date:"2026-11-21",vdate:"",amount:70,currency:"EUR",label:"To EUR Casa Fond",cp:""},
@@ -397,15 +399,21 @@ function fakeSB(store){
  w.__budget.planMerge;{const p=w.__budget.planMerge({tx:[{id:"b9",acc:"#bbb222",bank:"x",date:"2026-11-20",vdate:"",amount:-12.4,currency:"EUR",label:"BOULANGERIE TEST PARIS",cp:""}]});w.__budget.S.tx.push(...p.tx);
    w.__budget.payReconcile();}
  {const t=w.__budget.S.tx;ok(!t.some(x=>x.id==="pay:7")&&t.some(x=>x.id==="b9")&&t.some(x=>x.id==="pay:8"),"Apple Pay: replaced by the bank line (same amount, a day later), the other one kept")}
- // a card whose Wallet name is not recognised lands on Revolut; the SG line of the same purchase still replaces it, and the card is learnt
+ // only two cards: a real card name that is not Revolut's is the SG deferred card; the SG line of the same purchase replaces it, and the card is learnt
  {const B=w.__budget,n0=B.S.tx.length;B.S.tx.push(B.payTx({id:91,payload:{amount:"23,13 €",merchant:"Cinelouxor",card:"Ma Visa Premier",at:"2026-12-06T18:00:00Z"}}));
-  const g=B.S.tx[B.S.tx.length-1];ok(g.acc==="#bbb222","unknown card name: guessed on the Revolut account");
+  const g=B.S.tx[B.S.tx.length-1];ok(g.acc==="#ccc333","card name other than Revolut: on the SG deferred card (got "+g.acc+")");
+  ok(B.payTx({id:95,payload:{amount:"2 €",merchant:"X",card:"0",at:"2026-12-06T18:00:00Z"}}).acc==="#bbb222","no card name: Revolut");
+  {const k0=B.S.settings.cardAcc;B.S.settings.cardAcc={"CARTE PERSO":"#aaa111"};ok(B.payTx({id:96,payload:{amount:"2 €",merchant:"X",card:"Carte perso",at:"2026-12-06T18:00:00Z"}}).acc==="#ccc333","card learnt on the SG account: goes on the deferred card, to be debited later");B.S.settings.cardAcc=k0}
   B.S.tx.push({id:"sgc1",acc:"#ccc333",bank:"x",date:"2026-12-07",vdate:"",amount:-23.13,currency:"EUR",label:"CARTE X4685 06/12 CINELOUXOR",cp:""});B.payReconcile();
-  ok(!B.S.tx.some(x=>x.id==="pay:91")&&B.S.settings.cardAcc&&B.S.settings.cardAcc["MA VISA PREMIER"]==="#ccc333","guessed card replaced by the SG line, and the card remembered");
+  ok(!B.S.tx.some(x=>x.id==="pay:91"),"SG card payment replaced by the SG line");
   B.S.tx.push(B.payTx({id:92,payload:{amount:"5 €",merchant:"Kiosque",card:"Ma Visa Premier",at:"2026-12-07T08:00:00Z"}}));
   ok(B.S.tx[B.S.tx.length-1].acc==="#ccc333","next payment with that card goes to SG");
   B.S.tx.push(B.payTx({id:93,payload:{amount:"13,13 €",merchant:"Bk Barbes",card:"Autre carte",at:"2026-12-06T19:00:00Z"}}),{id:"sgc2",acc:"#ccc333",bank:"x",date:"",vdate:"2026-12-07",amount:-13.2,currency:"EUR",label:"CARTE X4685 06/12 BK BARBES comptabilisé le 04/01/2027",cp:""});B.payReconcile();
   ok(!B.S.tx.some(x=>x.id==="pay:93"),"same merchant a few cents apart: the bank line replaces the Apple Pay one");B.S.tx.splice(n0);delete B.S.settings.cardAcc}
+ // no card name ("0"), guessed on Revolut, still not on Revolut 3 days later while Revolut has newer lines: it was the SG card
+ {const B=w.__budget,n0=B.S.tx.length;B.S.tx.push(B.payTx({id:97,payload:{amount:"16,12 €",merchant:"7-Eleven",card:"0",at:"2026-12-12T10:00:00Z"}}),B.payTx({id:98,payload:{amount:"3 €",merchant:"Cafe",card:"0",at:"2026-12-15T10:00:00Z"}}),B.payTx({id:99,payload:{amount:"4 €",merchant:"Kiosk",card:"Revolut Visa",at:"2026-12-12T10:00:00Z"}}),
+   {id:"rv1",acc:"#bbb222",bank:"x",date:"2026-12-15",vdate:"2026-12-15",amount:-1,currency:"EUR",label:"Other shop",cp:""});B.payReconcile();
+  const g=id=>B.S.tx.find(x=>x.id===id).acc;ok(g("pay:97")==="#ccc333"&&g("pay:98")==="#bbb222"&&g("pay:99")==="#bbb222","unnamed card not seen by Revolut after 3 days moves to the SG card; recent or Revolut-named ones stay");B.S.tx.splice(n0)}
  // Apple Pay abroad: "25,00 kr." is about 3,35 €, not 25 €, and does not come off the euro balance; a currency exchange is not income or spending
  {const B=w.__budget,n0=B.S.tx.length;const f=B.payTx({id:94,payload:{amount:"25,00 kr.",merchant:"7-Eleven 089",card:"Revolut",at:"2026-12-10T18:00:00Z"}});
   ok(f.fx&&f.fx.cur==="DKK"&&f.amount===-3.35,"payment in Danish crowns turned into euros (got "+f.amount+")");
