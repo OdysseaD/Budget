@@ -6,8 +6,8 @@ Toutes les 10 minutes (LaunchAgent), sans rien faire si rien n'a changé :
   - dépose le texte de ta note « liquide » si elle a changé (relue une fois par jour) ;
   - traite le bouton « Synchroniser maintenant » quand la fonction « bank » de Supabase n'est pas là
     (une synchro au plus par tranche de la journée : nuit, matin, après-midi, soir ; la banque limite à 4 par jour) ;
-  - traite les demandes « Envoyer vers l'Excel » de l'appli : copie de sauvegarde du tracker,
-    puis nouvel onglet du mois rempli (opérations en H3, budgets en colonne C).
+  - traite les demandes « Envoyer vers l'Excel » de l'appli (envoyées seules le 5 de chaque mois) :
+    copie de sauvegarde du tracker, puis onglet « MMAA Appli » rempli (excel_tracker.py).
 
 Le Mac n'a qu'un code secret limité (créé dans l'appli : Réglages > Ton Mac). Avec lui, il peut
 seulement déposer ces deux choses et lire les demandes d'Excel. Il ne lit jamais tes données.
@@ -16,12 +16,13 @@ Usage :
   python3 budget_mac.py relier --tracker "chemin/du/tracker.xlsx" --sauvegardes "dossier"
         (lit le code dans le presse-papiers du Mac, sans l'afficher)
   python3 budget_mac.py tout          ce que fait le LaunchAgent toutes les 10 minutes
+  python3 budget_mac.py excel         seulement les demandes d'Excel (lancé par BudgetExcel.app)
   python3 budget_mac.py note          affiche ce que le script lit dans la note (pour vérifier)
   python3 budget_mac.py transferer-banques
         confie à la fonction « bank » de Supabase les accès SG et Revolut déjà validés sur ce Mac
         (sessions.json), pour que le bouton de l'appli interroge la banque sans le Mac
 """
-import datetime as dt, hashlib, json, os, re, shutil, subprocess, sys, tempfile, urllib.request
+import datetime as dt, hashlib, json, os, re, shlex, subprocess, sys, urllib.error, urllib.request
 
 DOSSIER = os.path.dirname(os.path.abspath(__file__))
 CONFIG = os.path.join(DOSSIER, "mac_link.json")
@@ -140,78 +141,44 @@ def deposer(cfg, etat, note=True):
 
 
 # ---------- Excel ----------
-def nombre(x):
-    try:
-        return float(str(x).replace(",", "."))
-    except ValueError:
-        return x
-
-
-def date_fr(s):
-    try:
-        return dt.datetime.strptime(s, "%d/%m/%Y")
-    except ValueError:
-        return s
+# L'écriture elle-même est dans excel_tracker.py (fichier modifié sur place : graphiques et notes gardés).
+# Lancé par la tâche automatique, Python n'a pas le droit d'écrire dans Google Drive (macOS le bloque) :
+# on passe alors par la petite appli BudgetExcel.app, créée ici une fois. Au premier passage, macOS demande
+# « BudgetExcel souhaite accéder aux fichiers de Google Drive » : il suffit de cliquer sur Autoriser.
+APPLI_EXCEL = os.path.join(DOSSIER, "BudgetExcel.app")
 
 
 def remplir_excel(cfg, demande):
-    import openpyxl  # installé une fois : python3 -m pip install --user openpyxl
-    tracker = cfg.get("tracker")
-    if not tracker or not os.path.exists(tracker):
-        return True, "Tracker introuvable sur le Mac : rien n'a été modifié."
-    dossier, nom = os.path.split(tracker)
-    if os.path.exists(os.path.join(dossier, "~$" + nom)):
-        return False, "Excel est ouvert : réessai à l'heure suivante."
-    p = demande["payload"]
-    mois = p["month"]                                   # "2026-11"
-    titre = mois[5:7] + mois[2:4] + " Appli"            # "1126 Appli", comme tes onglets « 1026 AI »
-    sauv = cfg.get("sauvegardes") or dossier
-    os.makedirs(sauv, exist_ok=True)
-    copie = os.path.join(sauv, f"{os.path.splitext(nom)[0]} - avant {titre} - {dt.datetime.now():%Y-%m-%d %H%M%S}.xlsx")
-    shutil.copy2(tracker, copie)
-    wb = openpyxl.load_workbook(tracker)
-    if titre in wb.sheetnames:
-        ws = wb[titre]
-    else:
-        modeles = sorted([n for n in wb.sheetnames if re.fullmatch(r"\d{4} (AI|Appli)", n)], key=lambda n: (n[2:4], n[0:2]))
-        if not modeles:
-            return True, "Aucun onglet mensuel modèle (« MMAA AI ») trouvé : rien n'a été modifié."
-        src = wb[modeles[-1]]
-        ws = wb.copy_worksheet(src)
-        ws.title = titre
-        wb._sheets.remove(ws)
-        wb._sheets.insert(wb._sheets.index(src) + 1, ws)
-    ops, budgets = p.get("ops", []), p.get("budgets", [])
-    derniere = max(ws.max_row, 3 + len(ops))
-    for r in range(3, derniere + 1):
-        for c in range(8, 14):
-            ws.cell(r, c).value = None
-    for i, (d, desc, cat, montant, source, via) in enumerate(ops):
-        r = 3 + i
-        ws.cell(r, 8).value = date_fr(d)
-        ws.cell(r, 8).number_format = "DD/MM/YYYY"
-        ws.cell(r, 9).value = desc
-        ws.cell(r, 10).value = cat
-        ws.cell(r, 11).value = nombre(montant)
-        ws.cell(r, 12).value = source
-        ws.cell(r, 13).value = via
-    fin = max(103, 2 + len(ops))
-    plage = re.compile(r"(\$[A-Z]{1,2}\$3:\$[A-Z]{1,2}\$)(\d+)")
-    for row in ws.iter_rows():
-        for cell in row:
-            if isinstance(cell.value, str) and cell.value.startswith("="):
-                cell.value = plage.sub(lambda m: m.group(1) + str(max(int(m.group(2)), fin)), cell.value)
-    prevu = {n: nombre(v) for n, v in budgets}
-    for r in range(1, ws.max_row + 1):
-        item = ws.cell(r, 2).value
-        if isinstance(item, str) and item in prevu and not str(ws.cell(r, 3).value or "").startswith("="):
-            ws.cell(r, 3).value = prevu[item]
-    ws.cell(1, 1).value = f"{p.get('label', mois)} - réel (envoyé depuis l'appli le {dt.datetime.now():%d/%m/%Y})"
-    fd, tmp = tempfile.mkstemp(suffix=".xlsx", dir=dossier)
-    os.close(fd)
-    wb.save(tmp)
-    os.replace(tmp, tracker)
-    return True, f"Onglet « {titre} » rempli ({len(ops)} opérations). Copie de sécurité faite avant."
+    from excel_tracker import ecrire_dans_tracker
+    return ecrire_dans_tracker(cfg.get("tracker"), cfg.get("sauvegardes"), demande["payload"])
+
+
+def drive_autorise(cfg):
+    try:
+        with open(cfg.get("tracker") or "", "rb") as f:
+            f.read(1)
+        return True
+    except PermissionError:
+        return False
+    except OSError:
+        return True  # tracker absent : remplir_excel le dira
+
+
+def appli_excel():
+    if not os.path.exists(APPLI_EXCEL):
+        cmd = f"cd {shlex.quote(DOSSIER)} && {shlex.quote(sys.executable)} budget_mac.py excel >> facteur.log 2>&1"
+        script = f'do shell script "{cmd.replace(chr(92), chr(92) * 2).replace(chr(34), chr(92) + chr(34))}"'
+        subprocess.run(["osacompile", "-o", APPLI_EXCEL, "-e", script], check=True, capture_output=True, timeout=60)
+        log("Appli BudgetExcel créée (autorisation Google Drive demandée au premier passage).")
+    return APPLI_EXCEL
+
+
+def excel_par_appli(cfg):
+    """Une seule fois pour toutes les demandes en attente : l'appli relance « budget_mac.py excel »."""
+    try:
+        subprocess.run(["/usr/bin/open", "-W", "-g", appli_excel()], timeout=900, check=True)
+    except Exception as e:  # noqa: BLE001
+        log(f"Excel : l'appli BudgetExcel n'a pas pu tourner ({e}). Réessai dans 10 minutes.")
 
 
 TRANCHES = ["cette nuit", "ce matin", "cet après-midi", "ce soir"]  # 0-6 h, 6-12 h, 12-18 h, 18-24 h
@@ -253,13 +220,19 @@ def synchroniser(cfg, etat):
     return True, "Comptes mis à jour."
 
 
-def traiter_demandes(cfg, etat):
+def traiter_demandes(cfg, etat, excel_seul=False):
     sync = None  # plusieurs appuis sur le bouton = une seule synchro
+    excel_attente = False
     for d in rpc(cfg, "budget_mac_requests", {"p_token": cfg["token"]}) or []:
         try:
             if d.get("kind") == "sync":
+                if excel_seul:
+                    continue
                 sync = sync or synchroniser(cfg, etat)
                 fini, resultat = sync
+            elif not excel_seul and not drive_autorise(cfg):
+                excel_attente = True
+                continue
             else:
                 fini, resultat = remplir_excel(cfg, d)
         except Exception as e:  # noqa: BLE001
@@ -267,6 +240,16 @@ def traiter_demandes(cfg, etat):
         log(resultat)
         if fini:
             rpc(cfg, "budget_mac_done", {"p_token": cfg["token"], "p_id": d["id"], "p_result": resultat})
+    if excel_attente:
+        excel_par_appli(cfg)
+
+
+def cmd_excel():
+    """Lancé par BudgetExcel.app (qui a le droit d'écrire dans Google Drive) : seulement les demandes d'Excel."""
+    cfg = lire(CONFIG, {})
+    if not cfg.get("token"):
+        sys.exit("Mac pas encore relié : lance « relier ».")
+    traiter_demandes(cfg, {}, excel_seul=True)
 
 
 def cmd_transferer_banques():
@@ -307,6 +290,8 @@ if __name__ == "__main__":
         cmd_relier(sys.argv[2:])
     elif c == "tout":
         cmd_tout()
+    elif c == "excel":
+        cmd_excel()
     elif c == "transferer-banques":
         cmd_transferer_banques()
     elif c == "note":

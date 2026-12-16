@@ -382,6 +382,9 @@ function fakeSB(store){
  ok(store.inbox[0].done_at&&store.inbox[1].done_at&&!store.inbox[2].done_at,"mailbox: items marked as read, export requests left for the Mac");
  await w.__budget.inboxCheck(true);await wait(100);
  ok(JSON.parse(localStorage.getItem(KEY)).tx.length===saved.tx.length,"mailbox: nothing added twice");
+ {const B=w.__budget,n=()=>store.inbox.filter(r=>r.kind==="export"&&r.payload.month==="2026-11").length;
+  await B.autoExcel("2026-12-03");const a=n();await B.autoExcel("2026-12-06");const b=n();await B.autoExcel("2026-12-07");const c=n();
+  ok(a===0&&b===1&&c===1&&B.S.settings.xlAuto["2026-11"],"Excel: last month sent to the Mac once, from the 5th");}
  d.querySelector('[data-tab="budget"]').click();await wait(200);
  d.getElementById("expMac").click();await wait(300);
  const er=store.inbox.find(r=>r.kind==="export"&&r.payload.month==="2026-11");
