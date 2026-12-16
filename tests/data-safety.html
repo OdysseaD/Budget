@@ -413,9 +413,9 @@ function fakeSB(store){
  // a pocket whose name shares a word with the Revolut card's ("Revolut", "Visa") does not catch Revolut payments
  {const B=w.__budget;B.S.accounts["#zz9"]={name:"Revolut Visa extra",type:"pocket",bank:"revolut"};ok(B.payTx({id:101,payload:{amount:"9 €",merchant:"X",card:"Revolut Visa",at:"2026-12-15T10:00:00Z"}}).acc==="#bbb222","Revolut card payment stays on the Revolut account, not in a pocket sharing its words");delete B.S.accounts["#zz9"]}
  // no card name ("0"), guessed on Revolut, still not on Revolut 3 days later while Revolut has newer lines: it was the SG card
- {const B=w.__budget,n0=B.S.tx.length;B.S.tx.push(B.payTx({id:97,payload:{amount:"16,12 €",merchant:"7-Eleven",card:"0",at:"2026-12-12T10:00:00Z"}}),B.payTx({id:98,payload:{amount:"3 €",merchant:"Cafe",card:"0",at:"2026-12-15T10:00:00Z"}}),B.payTx({id:99,payload:{amount:"4 €",merchant:"Kiosk",card:"Revolut Visa",at:"2026-12-12T10:00:00Z"}}),
+ {const B=w.__budget,n0=B.S.tx.length;B.S.tx.push(B.payTx({id:97,payload:{amount:"16,12 €",merchant:"7-Eleven",card:"0",at:"2026-12-12T10:00:00Z"}}),B.payTx({id:98,payload:{amount:"3 €",merchant:"Cafe",card:"0",at:"2026-12-14T10:00:00Z"}}),B.payTx({id:99,payload:{amount:"4 €",merchant:"Kiosk",card:"Revolut Visa",at:"2026-12-12T10:00:00Z"}}),
    {id:"rv1",acc:"#bbb222",bank:"x",date:"2026-12-15",vdate:"2026-12-15",amount:-1,currency:"EUR",label:"Other shop",cp:""});B.payReconcile();
-  const g=id=>B.S.tx.find(x=>x.id===id).acc;ok(g("pay:97")==="#ccc333"&&g("pay:98")==="#bbb222"&&g("pay:99")==="#bbb222","unnamed card not seen by Revolut after 3 days moves to the SG card; recent or Revolut-named ones stay");B.S.tx.splice(n0)}
+  const g=id=>B.S.tx.find(x=>x.id===id).acc;ok(g("pay:97")==="#ccc333"&&g("pay:98")==="#bbb222"&&g("pay:99")==="#bbb222","unnamed card not seen by Revolut after 2 days moves to the SG card; recent or Revolut-named ones stay");B.S.tx.splice(n0)}
  // Apple Pay abroad: "25,00 kr." is about 3,35 €, not 25 €, and does not come off the euro balance; a currency exchange is not income or spending
  {const B=w.__budget,n0=B.S.tx.length;const f=B.payTx({id:94,payload:{amount:"25,00 kr.",merchant:"7-Eleven 089",card:"Revolut",at:"2026-12-10T18:00:00Z"}});
   ok(f.fx&&f.fx.cur==="DKK"&&f.amount===-3.35,"payment in Danish crowns turned into euros (got "+f.amount+")");
