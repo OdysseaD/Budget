@@ -68,6 +68,7 @@ Deno.serve(async (req) => {
        Says only WHEN the last scheduled run delivered and which banks answered; never amounts, labels or operations. */
     const peek = await req.clone().json().catch(() => ({}));
     if (peek?.action === "health") return json(await health(admin));
+    if (peek?.action === "copie") return json(await copie(admin));
     const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
     const { data: { user } } = await admin.auth.getUser(token);
     if (!user) return json({ error: "not_signed_in" }, 401);
@@ -217,4 +218,27 @@ async function health(admin: any) {
     errors: r ? (r.payload?.errors ?? []).map((e: any) => ({ bank: e.bank, status: e.status })) : null,
     banks: (links ?? []).map((l: any) => ({ bank: l.aspsp, status: l.status, valid_until: l.valid_until })),
   };
+}
+
+/* Sealed copy for the morning check (GitHub Action "Bank sync health"): the app's data as the phone last saved it, plus what
+   still waits in the mailbox, so the check can open the app exactly as the owner will see it and spot a wrong figure alone.
+   Locked with a public key: only the private key, kept outside the repo and outside Supabase, can open it. Anyone may ask,
+   nobody else can read it. */
+const SEAL_KEY = "MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAqnpCXjVtzn145B+386AS+/687bQSHxUe3Z2iFERbgBzewBSxTP9W4UVpvFC/elYeLbi0wlkjY9+CansbtX7k/wtHkGFOC5qIHNFC2KboKqRd/wC2vCecAuyDyjcwNWohDkkAdN7GmKkN83p5TAMcvVk6OqR3rcHrnNwA31mzFp0ts72WycYIoldPv8+PYQ6bgx2X0WiqgyxGAhaXYE3JZHaO9VlY6/fpILGtI0+lWKA2sSanlNf8i2HVZ8fYN7oRMK82455xKVqdRkCPv5K0zOq9p6cwv9dCnZuEGlDgwGdOTMFUQsmjG77lCplKwKTGOIU5ZX6NN+xCg0PeekLceT33UzML4HNVFgHRb0fcrfwNpJ8V/GkygbBe+ry0vEwIjApIdNhieqfdmGz1o8u8jJV/jiYRzKGZHCXaPoz+7mJs0xbMfK9p7qfXwfJ3DnPJ+kVOaMJBUNbp/n9BiNZoa4ifefEmcfUBAKw9FacDXC+v4Gwo3ltE2J2MWwzFGoHXAgMBAAE=";
+async function copie(admin: any) {
+  const user = ALLOWED[0];
+  if (!user) return { error: "not_configured" };
+  const { data: row } = must(await admin.from("echeancier").select("data,rev,updated_at").eq("user_id", user).maybeSingle());
+  const { data: inbox } = must(await admin.from("budget_inbox").select("id,kind,payload,created_at").eq("user_id", user)
+    .is("done_at", null).in("kind", ["operations", "liquide", "paiement"]).order("id"));
+  const plain = new TextEncoder().encode(JSON.stringify({ at: new Date().toISOString(), rev: row?.rev ?? null,
+    updated_at: row?.updated_at ?? null, data: row?.data ?? null, inbox: inbox ?? [] }));
+  const zipped = new Uint8Array(await new Response(new Blob([plain]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer());
+  const b64 = (u: Uint8Array) => { let s = ""; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s); };
+  const pub = await crypto.subtle.importKey("spki", Uint8Array.from(atob(SEAL_KEY), (c) => c.charCodeAt(0)), { name: "RSA-OAEP", hash: "SHA-256" }, false, ["encrypt"]);
+  const aes = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, true, ["encrypt"]);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const box = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, aes, zipped));
+  const key = new Uint8Array(await crypto.subtle.encrypt({ name: "RSA-OAEP" }, pub, new Uint8Array(await crypto.subtle.exportKey("raw", aes))));
+  return { v: 1, at: new Date().toISOString(), key: b64(key), iv: b64(iv), data: b64(box) };
 }
