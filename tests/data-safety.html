@@ -41,14 +41,14 @@ function fakeSB(store){
     const run=async()=>{store.calls.push(table+":"+st.op);
       if(table==="echeancier_history")return {data:copy(store.hist).reverse(),error:null};
       if(table==="budget_mac_link"){store.link=copy(st.p);return {data:null,error:null}}
-      if(table==="budget_inbox"){store.inbox=store.inbox||[];const match=r=>(!st.isnull||r.done_at==null)&&(!st.in.kind||st.in.kind.includes(r.kind))&&(!st.f.kind||r.kind===st.f.kind)&&(!st.in.id||st.in.id.includes(r.id));
+      if(table==="budget_inbox"){store.inbox=store.inbox||[];const match=r=>(!st.isnull||r.done_at==null)&&(!st.notnull||r.done_at!=null)&&(!st.gte||r.created_at>=st.gte)&&(!st.in.kind||st.in.kind.includes(r.kind))&&(!st.f.kind||r.kind===st.f.kind)&&(!st.in.id||st.in.id.includes(r.id));
         if(st.op==="select")return {data:copy(store.inbox.filter(match)),error:null};
         if(st.op==="insert"){store.inbox.push({id:store.inbox.length+100,done_at:null,...copy(st.p)});return {data:null,error:null}}
         if(st.op==="update"){store.inbox.filter(match).forEach(r=>Object.assign(r,st.p));return {data:null,error:null}}}
       if(st.op==="select")return {data:store.row?copy(store.row):null,error:null};
       if(st.op==="insert"){if(store.row)return {data:null,error:{message:"duplicate"}};store.row=copy({data:st.p.data,rev:st.p.rev});return {data:{rev:store.row.rev},error:null}}
       if(st.op==="update"){if(!store.row||store.row.rev!==st.f.rev)return {data:[],error:null};store.hist.push({id:store.hist.length+1,rev:store.row.rev,saved_at:new Date().toISOString(),data:store.row.data});store.row=copy({data:st.p.data,rev:st.p.rev});return {data:[{rev:store.row.rev}],error:null}}};
-    const api={select(){if(!st.op)st.op="select";return api},eq(k,v){st.f[k]=v;return api},is(k,v){if(v===null)st.isnull=true;return api},in(k,v){st.in[k]=v;return api},upsert(p){st.op="upsert";st.p=p;return api},order(){return api},limit(){return api},
+    const api={select(){if(!st.op)st.op="select";return api},eq(k,v){st.f[k]=v;return api},is(k,v){if(v===null)st.isnull=true;return api},not(k,o,v){if(o==="is"&&v===null)st.notnull=true;return api},gte(k,v){st.gte=v;return api},in(k,v){st.in[k]=v;return api},upsert(p){st.op="upsert";st.p=p;return api},order(){return api},limit(){return api},
       insert(p){st.op="insert";st.p=p;return api},update(p){st.op="update";st.p=p;return api},maybeSingle:run,single:run,then(a,b){return run().then(a,b)}};
     return api};
   return {from,auth:{onAuthStateChange(){return {data:{subscription:{unsubscribe(){}}}}},getSession:async()=>({data:{session:store.user?{user:store.user}:null}}),signInWithOtp:async()=>({error:null}),signOut:async()=>{store.user=null;return {error:null}}},
@@ -481,6 +481,16 @@ function fakeSB(store){
  store.inbox.push({id:32,kind:"paiement",payload:{amount:"265 €",merchant:"Ditta Annibale",card:"Revolut Visa",at:"2026-12-16T12:16:00Z"},created_at:"2026-12-16T12:16:00Z",done_at:null});
  d.dispatchEvent(new Event("visibilitychange"));await wait(800);
  ok(JSON.parse(localStorage.getItem(KEY)).tx.some(t=>t.id==="pay:32"),"Apple Pay: a payment made while the app was in the background shows when it comes back");
+ // an Apple Pay payment read by another device whose save was lost is filed again; one already filed is not
+ {const now=new Date().toISOString(),V2=JSON.parse(JSON.stringify(V1));V2.settings.paySeen=["pay:42"];
+  await clean();localStorage.setItem(KEY,JSON.stringify(V2));localStorage.setItem("budget.cloud",JSON.stringify({uid:"u1",rev:3,dirty:false}));
+  store={row:{rev:3,data:V2},user:U,inbox:[{id:41,kind:"paiement",payload:{amount:"2,05 €",merchant:"Carrefour Express",card:"Revolut Visa",at:now},created_at:now,done_at:now},
+    {id:42,kind:"paiement",payload:{amount:"9 €",merchant:"Deja vu",card:"Revolut Visa",at:now},created_at:now,done_at:now}]};
+  window.__ECH_FAKE_SB=fakeSB(store);[w,d]=await open();await wait(800);
+  const sv=JSON.parse(localStorage.getItem(KEY));
+  ok(sv.tx.some(t=>t.id==="pay:41"),"Apple Pay: a payment marked read elsewhere but missing here is filed again");
+  ok(!sv.tx.some(t=>t.id==="pay:42"),"Apple Pay: a payment already filed (then replaced or removed) does not come back");
+  ok((sv.settings.paySeen||[]).includes("pay:41"),"Apple Pay: filed payments are remembered in the data");}
  {const B=w.__budget,n0=B.S.tx.length,row={id:9001,kind:"operations",created_at:"2026-12-16T07:00:00Z",payload:{source:"serveur",at:"2026-12-16T07:00:00Z",errors:[],rows:[{id:"Revolut|copie-test",uid:"u",banque:"Revolut",compte:"#af64f0",date:"2026-12-15",date_valeur:"",montant:"-4.20",devise:"EUR",statut:"BOOK",libelle:"Copie test",contrepartie:"",recupere_le:"2026-12-16"}]}};
   const a=B.applyInbox([row]),b=B.applyInbox([row]);
   ok(a.nOps===1&&b.nOps===0&&B.S.tx.length===n0+1&&B.S.settings.serverSync.n===1,"morning check copy: mailbox rows filed once, as the app does");}
