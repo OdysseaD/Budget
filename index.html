@@ -1126,7 +1126,7 @@ function bindTax(){const f=$("taxForm");if(!f)return;
   if(!taxCheck(S.settings.tax)){toast("Il manque le net imposable cumulé");return}if(!num(S.settings.tax.cumPas)&&!num(S.settings.tax.rate)){toast("Ajoute l'impôt prélevé cumulé, ou ton taux actuel");return}commit();setTimeout(()=>{const r=$("taxResult");if(r)r.scrollIntoView({block:"nearest"})},50)}}
 function exportHtml(ym){return `<section class="panel sec" style="gap:10px" id="exportPanel"><h2>Copier vers ton Excel</h2>
   <p class="hint" style="margin:0">L'appli est la référence. Pour archiver ${esc(monthLbl(ym).toLowerCase())} dans ton tracker : duplique ton dernier onglet mensuel, puis colle les opérations en <b>H3</b> (Date, Description, Category, Amount, Source, Finance par) et les budgets dans la colonne C. Les totaux de l'onglet se recalculent tout seuls.</p>
-  ${cloudOn()&&C.user?`<div class="toolbar"><button class="primary" id="expMac">Envoyer vers l'Excel</button></div><p class="hint" style="margin:0">Ton Mac crée l'onglet du mois dans ton tracker (une sauvegarde est faite avant), dans l'heure.</p><div id="expStatus"></div><details><summary>Ou copier à la main</summary>`:""}
+  ${cloudOn()&&C.user?`<div class="toolbar"><button class="primary" id="expMac">Envoyer vers l'Excel</button></div><p class="hint" style="margin:0">Le mois précédent part tout seul le 5. Ton Mac crée l'onglet « MMAA Appli » dans ton tracker (une sauvegarde est faite avant), en 10 minutes s'il est allumé.</p><div id="expStatus"></div><details><summary>Ou copier à la main</summary>`:""}
   <div class="toolbar"><button class="${cloudOn()&&C.user?"":"primary"}" id="expOps">Copier les opérations (${allOps().filter(o=>o.d.slice(0,7)===ym).length})</button><button id="expBud">Copier les budgets</button><button class="ghost" id="expCsv">Télécharger en fichier</button></div>${cloudOn()&&C.user?"</details>":""}</section>`}
 function bindExport(ym){const em=$("expMac");if(em){em.onclick=()=>requestExport(ym);loadExports()}$("expOps").onclick=()=>copyText(tsv(exportRows(ym)),"Opérations");$("expBud").onclick=()=>copyText(tsv(budgetRows(ym)),"Lignes de budget");
   $("expCsv").onclick=()=>{const q=x=>/[;"\n]/.test(x)?'"'+x.replace(/"/g,'""')+'"':x;download("budget-"+ym+".csv","\ufeff"+[["Date","Description","Category","Amount (EUR)","Source","Finance par"],...exportRows(ym)].map(r=>r.map(q).join(";")).join("\r\n"),"text/csv")}}
@@ -1414,7 +1414,7 @@ async function cloudPull(){
     else if(m.dirty&&hasData()){C.remote=row;C.state="conflict"}
     else takeRemote(row);
   }catch(e){console.error(e);C.state="offline"}
-  C.busy=false;render();if(push)cloudPush();else if(C.again){C.again=false;cloudPull()}else if(C.state==="ok"){inboxCheck();autoSync()}
+  C.busy=false;render();if(push)cloudPush();else if(C.again){C.again=false;cloudPull()}else if(C.state==="ok"){inboxCheck();autoSync();autoExcel()}
 }
 async function cloudPush(){
   if(!C.sb||!C.user||S.readOnly||C.state==="conflict"||C.state==="confirm")return;if(C.busy){C.again=true;return}
@@ -1549,10 +1549,16 @@ async function linkMac(){
   try{const r=await C.sb.from("budget_mac_link").upsert({user_id:C.user.id,token_hash:await sha256hex(token)});if(r.error)throw r.error}
   catch(e){toast("Liaison impossible : la boîte aux lettres n'est pas encore installée dans Supabase.");return}
   C.macToken=token;renderCloudZone();try{await navigator.clipboard.writeText(token);toast("Code du Mac copié")}catch(e){}}
-async function requestExport(ym){
+async function requestExport(ym,quiet){
   try{const r=await C.sb.from("budget_inbox").insert({user_id:C.user.id,kind:"export",payload:{month:ym,label:monthLbl(ym),requested_at:new Date().toISOString(),ops:exportRows(ym),budgets:budgetRows(ym)}});if(r.error)throw r.error;
-    toast("Demande envoyée : ton Mac remplit l'onglet dans l'heure");loadExports()}
-  catch(e){toast("Envoi impossible : "+(e&&e.message||"réessaie"))}}
+    if(!quiet)toast("Demande envoyée : ton Mac remplit l'onglet dans l'heure");loadExports();return true}
+  catch(e){if(!quiet)toast("Envoi impossible : "+(e&&e.message||"réessaie"));return false}}
+/* The Excel tracker is an archive fed by the app: from the 5th (late card debits are in by then), last month is sent
+   once on its own; the Mac writes it into the "MMAA Appli" tab. The button stays for sending a month again. */
+let xlAutoBusy=false;
+async function autoExcel(today=TODAY){if(S.readOnly||xlAutoBusy||+today.slice(8,10)<5)return;const ym=addMonths(today.slice(0,7),-1),x=S.settings.xlAuto||{};
+  if(ym<"2026-11"||x[ym]||!allOps().some(o=>o.d.slice(0,7)===ym))return;
+  xlAutoBusy=true;try{if(await requestExport(ym,true)){S.settings.xlAuto={...(S.settings.xlAuto||{}),[ym]:new Date().toISOString()};commit()}}finally{xlAutoBusy=false}}
 /* "Synchroniser maintenant": like Anna's app, a small Supabase function ("bank", supabase/functions/bank) asks the bank
    directly, read-only; its private key stays in Supabase. If the function is not installed yet, the Mac does it instead. */
 let syncPoll=null,syncing=false;
@@ -1698,7 +1704,7 @@ const newerOnline=t=>!!t&&ME.length>1000&&!t.includes(ME);
     const last=+(sessionStorage.getItem("budget.upd")||0);if(Date.now()-last<120000)return; /* never loop */
     sessionStorage.setItem("budget.upd",String(Date.now()));location.replace(location.pathname+"?v="+Date.now()+location.hash)};
   check();setInterval(check,600000);document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")check()})})();
-window.__budget={newerOnline,applyInbox,render,autoCover,dLong,ebTx,splitInfo,syncStale,savAsk,bilanOf,liveMonths,monthFlow,flowOf,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,autoPockets,isUpcoming,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
+window.__budget={newerOnline,applyInbox,autoExcel,render,autoCover,dLong,ebTx,splitInfo,syncStale,savAsk,bilanOf,liveMonths,monthFlow,flowOf,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,autoPockets,isUpcoming,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
 })();
 </script>
 </body>
