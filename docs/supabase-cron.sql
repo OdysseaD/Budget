@@ -39,3 +39,6 @@ $$);
 -- Pour vérifier : select * from cron.job_run_details order by start_time desc limit 5;
 -- Pour arrêter : select cron.unschedule('budget-banque-matin'); select cron.unschedule('budget-banque-soir');
 -- Quand SG sera reconnectée (sur le Mac puis « transferer-banques »), elle repasse toute seule en « ok ».
+
+-- Contrôle du matin (copie scellée, fonction Bank action « copie ») : le serveur lit les données de l'appli.
+grant select on public.echeancier to service_role;
