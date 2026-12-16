@@ -410,6 +410,8 @@ function fakeSB(store){
   ok(B.S.tx[B.S.tx.length-1].acc==="#ccc333","next payment with that card goes to SG");
   B.S.tx.push(B.payTx({id:93,payload:{amount:"13,13 €",merchant:"Bk Barbes",card:"Autre carte",at:"2026-12-06T19:00:00Z"}}),{id:"sgc2",acc:"#ccc333",bank:"x",date:"",vdate:"2026-12-07",amount:-13.2,currency:"EUR",label:"CARTE X4685 06/12 BK BARBES comptabilisé le 04/01/2027",cp:""});B.payReconcile();
   ok(!B.S.tx.some(x=>x.id==="pay:93"),"same merchant a few cents apart: the bank line replaces the Apple Pay one");B.S.tx.splice(n0);delete B.S.settings.cardAcc}
+ // a pocket whose name shares a word with the Revolut card's ("Revolut", "Visa") does not catch Revolut payments
+ {const B=w.__budget;B.S.accounts["#zz9"]={name:"Revolut Visa extra",type:"pocket",bank:"revolut"};ok(B.payTx({id:101,payload:{amount:"9 €",merchant:"X",card:"Revolut Visa",at:"2026-12-15T10:00:00Z"}}).acc==="#bbb222","Revolut card payment stays on the Revolut account, not in a pocket sharing its words");delete B.S.accounts["#zz9"]}
  // no card name ("0"), guessed on Revolut, still not on Revolut 3 days later while Revolut has newer lines: it was the SG card
  {const B=w.__budget,n0=B.S.tx.length;B.S.tx.push(B.payTx({id:97,payload:{amount:"16,12 €",merchant:"7-Eleven",card:"0",at:"2026-12-12T10:00:00Z"}}),B.payTx({id:98,payload:{amount:"3 €",merchant:"Cafe",card:"0",at:"2026-12-15T10:00:00Z"}}),B.payTx({id:99,payload:{amount:"4 €",merchant:"Kiosk",card:"Revolut Visa",at:"2026-12-12T10:00:00Z"}}),
    {id:"rv1",acc:"#bbb222",bank:"x",date:"2026-12-15",vdate:"2026-12-15",amount:-1,currency:"EUR",label:"Other shop",cp:""});B.payReconcile();
