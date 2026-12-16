@@ -473,6 +473,14 @@ function fakeSB(store){
  fnMode="limit";d.getElementById("syncNow").click();await wait(400);
  ok(!store.inbox.some(r=>r.kind==="sync")&&txt(d.getElementById("toast")||d.body).includes("Limite de sécurité"),"bank function: the safety limit is explained, not sent to the Mac");
  ok(/^14 /.test(w.__budget.dLong("2026-12-14T07:01:02.440432+00:00"))&&/^13 /.test(w.__budget.dLong("2026-12-13T15:05:17Z"))&&/^9 /.test(w.__budget.dLong("2026-12-09")),"dates: a server timestamp shows its own day (not the 1st of the month)");
+ // Apple Pay reaches the app when a local change is waiting to be sent, and when the app comes back from the background
+ await clean();localStorage.setItem(KEY,JSON.stringify(V1));localStorage.setItem("budget.cloud",JSON.stringify({uid:"u1",rev:3,dirty:true}));
+ store={row:{rev:3,data:V1},user:U,inbox:[{id:31,kind:"paiement",payload:{amount:"22,61 €",merchant:"Antico Forno",card:"Revolut Visa",at:"2026-12-16T12:00:00Z"},created_at:"2026-12-16T12:00:00Z",done_at:null}]};
+ window.__ECH_FAKE_SB=fakeSB(store);[w,d]=await open();await wait(800);
+ ok(JSON.parse(localStorage.getItem(KEY)).tx.some(t=>t.id==="pay:31"),"Apple Pay: read even when the app first had a change to send");
+ store.inbox.push({id:32,kind:"paiement",payload:{amount:"265 €",merchant:"Ditta Annibale",card:"Revolut Visa",at:"2026-12-16T12:16:00Z"},created_at:"2026-12-16T12:16:00Z",done_at:null});
+ d.dispatchEvent(new Event("visibilitychange"));await wait(800);
+ ok(JSON.parse(localStorage.getItem(KEY)).tx.some(t=>t.id==="pay:32"),"Apple Pay: a payment made while the app was in the background shows when it comes back");
  {const B=w.__budget,n0=B.S.tx.length,row={id:9001,kind:"operations",created_at:"2026-12-16T07:00:00Z",payload:{source:"serveur",at:"2026-12-16T07:00:00Z",errors:[],rows:[{id:"Revolut|copie-test",uid:"u",banque:"Revolut",compte:"#af64f0",date:"2026-12-15",date_valeur:"",montant:"-4.20",devise:"EUR",statut:"BOOK",libelle:"Copie test",contrepartie:"",recupere_le:"2026-12-16"}]}};
   const a=B.applyInbox([row]),b=B.applyInbox([row]);
   ok(a.nOps===1&&b.nOps===0&&B.S.tx.length===n0+1&&B.S.settings.serverSync.n===1,"morning check copy: mailbox rows filed once, as the app does");}
