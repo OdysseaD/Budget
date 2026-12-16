@@ -473,6 +473,9 @@ function fakeSB(store){
  fnMode="limit";d.getElementById("syncNow").click();await wait(400);
  ok(!store.inbox.some(r=>r.kind==="sync")&&txt(d.getElementById("toast")||d.body).includes("Limite de sécurité"),"bank function: the safety limit is explained, not sent to the Mac");
  ok(/^14 /.test(w.__budget.dLong("2026-12-14T07:01:02.440432+00:00"))&&/^13 /.test(w.__budget.dLong("2026-12-13T15:05:17Z"))&&/^9 /.test(w.__budget.dLong("2026-12-09")),"dates: a server timestamp shows its own day (not the 1st of the month)");
+ {const B=w.__budget,n0=B.S.tx.length,row={id:9001,kind:"operations",created_at:"2026-12-16T07:00:00Z",payload:{source:"serveur",at:"2026-12-16T07:00:00Z",errors:[],rows:[{id:"Revolut|copie-test",uid:"u",banque:"Revolut",compte:"#af64f0",date:"2026-12-15",date_valeur:"",montant:"-4.20",devise:"EUR",statut:"BOOK",libelle:"Copie test",contrepartie:"",recupere_le:"2026-12-16"}]}};
+  const a=B.applyInbox([row]),b=B.applyInbox([row]);
+  ok(a.nOps===1&&b.nOps===0&&B.S.tx.length===n0+1&&B.S.settings.serverSync.n===1,"morning check copy: mailbox rows filed once, as the app does");}
  window.__ECH_FAKE_SB=null;
  await clean();
 }catch(e){ok(false,"exception: "+(e&&e.stack||e))}

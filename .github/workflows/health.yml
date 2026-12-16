@@ -18,3 +18,14 @@ jobs:
             https://gqoeiacahpcikjetlokr.supabase.co/functions/v1/Bank | tee health.json
           echo
           echo '```json' >> "$GITHUB_STEP_SUMMARY"; cat health.json >> "$GITHUB_STEP_SUMMARY"; echo '```' >> "$GITHUB_STEP_SUMMARY"
+      - name: Sealed copy of the app's data for the morning check (unreadable without the private key, kept outside this repo)
+        run: |
+          curl -sS -m 90 -X POST -H 'Content-Type: application/json' -d '{"action":"copie"}' \
+            https://gqoeiacahpcikjetlokr.supabase.co/functions/v1/Bank -o copie.json
+          jq -e '.key and .iv and .data' copie.json >/dev/null && echo "copie scellée : $(wc -c < copie.json) octets" || { echo "pas de copie :"; head -c 300 copie.json; echo; }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: copie-scellee
+          path: copie.json
+          retention-days: 3
+          if-no-files-found: ignore

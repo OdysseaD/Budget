@@ -1429,6 +1429,19 @@ function renderCloudState(){const el=$("cloudState");const t={syncing:"Envoi…"
 /* ================= what the Mac drops in the mailbox ================= */
 /* The Mac never signs in: with its own secret it can only drop the bank file and the cash note (docs/supabase-mac.sql).
    Everything is merged here, merge-only, by the same rules as a file added by hand. */
+/* files the mailbox rows into the data (also used by the morning check, which opens a copy of the data headless) */
+function applyInbox(rows){let nOps=0,nCash=0,nFix=0,nPay=0;
+  for(const row of rows){const pl=row.payload||{};
+    if(row.kind==="operations"&&row.created_at&&!(S.settings.macSyncAt>row.created_at))S.settings.macSyncAt=row.created_at; /* the Mac's own fetch takes its part of the day too */
+    /* balances as the bank gives them (Mac fetch): {at, soldes:{"<account label>":amount}, dates:{"<account label>":"YYYY-MM-DD" read on}} */
+    if(row.kind==="operations"&&pl.soldes&&pl.at&&!((S.settings.bankBal||{}).at>pl.at)){const O=S.settings.bankBal||{},by={...(O.by||{})},dates={...(O.dates||{})};for(const [l,v] of Object.entries(pl.soldes))by[ebAcc("",l)]=r2(num(v));for(const [l,v] of Object.entries(pl.dates||{}))dates[ebAcc("",l)]=String(v).slice(0,10);S.settings.bankBal={at:pl.at,by,dates}}
+    else if(row.kind==="operations"&&pl.at&&pl.source==="serveur"&&S.settings.bankBal&&!(S.settings.bankBal.at>pl.at))S.settings.bankBal.at=pl.at;
+    if(row.kind==="operations"&&Array.isArray(pl.rows)){const p=planMerge({tx:ebTx(pl.rows)});if(p.tx.length){S.tx.push(...p.tx);nOps+=p.tx.length}
+      S.settings.serverSync={at:row.created_at||pl.at,n:pl.rows.length,errors:(pl.errors||[]).map(e=>e.bank+" "+(e.account||""))}}
+    if(row.kind==="operations"&&pl.csv){const tx=parseSyncCsv(String(pl.csv))||[];const p=planMerge({tx});if(p.tx.length){S.tx.push(...p.tx);nOps+=p.tx.length}}
+    if(row.kind==="paiement"){const t=payTx(row);if(t&&!S.tx.some(x=>x.id===t.id)){S.tx.push(t);nPay++}}
+    if(row.kind==="liquide"&&pl.text!=null){const P=noteDiff(String(pl.text));if(P.add.length){addNoteItems(P.add);nCash+=P.add.length}if(P.fixed)nFix+=P.fixed;S.settings.noteSeen=row.created_at}}
+  return {nOps,nCash,nFix,nPay}}
 let inboxAt=0;
 async function inboxCheck(force){
   if(!C.sb||!C.user||S.readOnly||C.state!=="ok"||C.busy)return;if(!force&&Date.now()-inboxAt<60000)return;inboxAt=Date.now();
@@ -1445,17 +1458,8 @@ async function inboxCheck(force){
       if(r.error)throw r.error;for(const row of r.data||[]){const f=payTx(row),t=f&&f.fx&&P.find(x=>x.id===f.id);if(t){t.amount=f.amount;t.fx=f.fx;n++}}}
     S.settings.fxFix=1;if(n){commit();toast(plural(n,"paiement à l'étranger remis en euros","paiements à l'étranger remis en euros"))}}catch(e){}}
   if(!rows.length){if(nFix||nCash){commit();toast("Note liquide relue : "+(nFix?plural(nFix,"ligne corrigée","lignes corrigées"):"")+(nFix&&nCash?", ":"")+(nCash?plural(nCash,"ligne ajoutée","lignes ajoutées"):""))}return}
-  const bbAt0=(S.settings.bankBal||{}).at;
-  for(const row of rows){const pl=row.payload||{};ids.push(row.id);
-    if(row.kind==="operations"&&row.created_at&&!(S.settings.macSyncAt>row.created_at))S.settings.macSyncAt=row.created_at; /* the Mac's own fetch takes its part of the day too */
-    /* balances as the bank gives them (Mac fetch): {at, soldes:{"<account label>":amount}, dates:{"<account label>":"YYYY-MM-DD" read on}} */
-    if(row.kind==="operations"&&pl.soldes&&pl.at&&!((S.settings.bankBal||{}).at>pl.at)){const O=S.settings.bankBal||{},by={...(O.by||{})},dates={...(O.dates||{})};for(const [l,v] of Object.entries(pl.soldes))by[ebAcc("",l)]=r2(num(v));for(const [l,v] of Object.entries(pl.dates||{}))dates[ebAcc("",l)]=String(v).slice(0,10);S.settings.bankBal={at:pl.at,by,dates}}
-    else if(row.kind==="operations"&&pl.at&&pl.source==="serveur"&&S.settings.bankBal&&!(S.settings.bankBal.at>pl.at))S.settings.bankBal.at=pl.at;
-    if(row.kind==="operations"&&Array.isArray(pl.rows)){const p=planMerge({tx:ebTx(pl.rows)});if(p.tx.length){S.tx.push(...p.tx);nOps+=p.tx.length}
-      S.settings.serverSync={at:row.created_at||pl.at,n:pl.rows.length,errors:(pl.errors||[]).map(e=>e.bank+" "+(e.account||""))}}
-    if(row.kind==="operations"&&pl.csv){const tx=parseSyncCsv(String(pl.csv))||[];const p=planMerge({tx});if(p.tx.length){S.tx.push(...p.tx);nOps+=p.tx.length}}
-    if(row.kind==="paiement"){const t=payTx(row);if(t&&!S.tx.some(x=>x.id===t.id)){S.tx.push(t);nPay++}}
-    if(row.kind==="liquide"&&pl.text!=null){const P=noteDiff(String(pl.text));if(P.add.length){addNoteItems(P.add);nCash+=P.add.length}if(P.fixed)nFix+=P.fixed;S.settings.noteSeen=row.created_at}}
+  const bbAt0=(S.settings.bankBal||{}).at;rows.forEach(r=>ids.push(r.id));
+  const n=applyInbox(rows);nOps+=n.nOps;nCash+=n.nCash;nFix+=n.nFix;nPay+=n.nPay;
   /* a bank reading with nothing new still changes "read at": the screen must show it (no more "pas relue" right after a sync) */
   if(nOps||nCash||nFix||nPay||(S.settings.bankBal||{}).at!==bbAt0)commit();else persist();
   try{await C.sb.from("budget_inbox").update({done_at:new Date().toISOString(),result:"lu par l'appli"}).in("id",ids)}catch(e){}
@@ -1670,7 +1674,7 @@ if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceW
   get().then(t=>{mine=t});
   const check=async()=>{if(!mine||document.querySelector("dialog[open]"))return;const t=await get();if(t&&t!==mine){mine=null;location.reload()}};
   setInterval(check,600000);document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")check()})})();
-window.__budget={autoCover,dLong,ebTx,splitInfo,syncStale,savAsk,bilanOf,liveMonths,monthFlow,flowOf,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,autoPockets,isUpcoming,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
+window.__budget={applyInbox,render,autoCover,dLong,ebTx,splitInfo,syncStale,savAsk,bilanOf,liveMonths,monthFlow,flowOf,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,autoPockets,isUpcoming,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
 })();
 </script>
 </body>
