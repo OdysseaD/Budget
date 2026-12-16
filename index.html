@@ -1692,11 +1692,19 @@ if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceW
 /* an app left open for hours keeps running its old code, and old code can undo what a newer version knows how to keep
    (e.g. a pocket marked on an Apple Pay line). So every 10 minutes and when you come back to it, the app checks whether a
    newer version is online and, if so, reloads itself (only when no window is open, so nothing you are typing is lost). */
-(()=>{if(location.protocol!=="https:")return;let mine=null;const get=()=>fetch("./index.html?check="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.text():null).catch(()=>null);
-  get().then(t=>{mine=t});
-  const check=async()=>{if(!mine||document.querySelector("dialog[open]"))return;const t=await get();if(t&&t!==mine){mine=null;location.reload()}};
-  setInterval(check,600000);document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")check()})})();
-window.__budget={applyInbox,autoExcel,render,autoCover,dLong,ebTx,splitInfo,syncStale,savAsk,bilanOf,liveMonths,monthFlow,flowOf,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,autoPockets,isUpcoming,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
+/* The comparison is made with the code actually running (this script's own text), not with a copy fetched after
+   loading: right after a deploy, GitHub's cache can still hand out the old page for a few minutes, and a plain reload
+   would then land on the old code while believing it is up to date. The reload asks for a fresh address to skip that cache. */
+const ME=(document.currentScript||{}).textContent||"";
+const newerOnline=t=>!!t&&ME.length>1000&&!t.includes(ME);
+(()=>{if(location.protocol!=="https:")return;
+  if(/[?&]v=\d/.test(location.search))history.replaceState(null,"",location.pathname+location.hash);
+  const get=()=>fetch("./index.html?check="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.text():null).catch(()=>null);
+  const check=async()=>{if(document.querySelector("dialog[open]"))return;const t=await get();if(!newerOnline(t))return;
+    const last=+(sessionStorage.getItem("budget.upd")||0);if(Date.now()-last<120000)return; /* never loop */
+    sessionStorage.setItem("budget.upd",String(Date.now()));location.replace(location.pathname+"?v="+Date.now()+location.hash)};
+  check();setInterval(check,600000);document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")check()})})();
+window.__budget={newerOnline,applyInbox,autoExcel,render,autoCover,dLong,ebTx,splitInfo,syncStale,savAsk,bilanOf,liveMonths,monthFlow,flowOf,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,autoPockets,isUpcoming,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
 })();
 </script>
 </body>
