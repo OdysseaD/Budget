@@ -1388,6 +1388,9 @@ async function cloudInit(){
     if(u){if(!C.user){C.user=u;await cloudPull()}}else{C.state="signedout";render()}}catch(e){console.error(e);C.state="offline";render()}
   const resync=()=>{if(!C.user||C.state==="conflict"||C.state==="confirm")return;if(cmeta().dirty)cloudPush();else cloudPull()};
   window.addEventListener("focus",resync);window.addEventListener("online",resync);
+  /* the phone app coming back from the background fires no "focus" on iPhone: without this, Apple Pay payments made
+     while it sat in the background only appeared once the app was fully closed and reopened */
+  document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){inboxAt=0;resync()}});
 }
 function takeRemote(row){if(hasData())snapshotForce(JSON.stringify(dataObj()));applyingRemote=true;
   try{applyData(migrate(row.data));if(S.readOnly==="corrupt")S.readOnly=false;persist()}finally{applyingRemote=false}
@@ -1419,6 +1422,8 @@ async function cloudPush(){
       if(r.error)throw r.error;if(!r.data||!r.data.length)stale=true;else{setCmeta({rev:m.rev+1,dirty:C.seq!==seq});C.state="ok";C.last=new Date().toISOString()}}
   }catch(e){console.error(e);C.state="offline"}
   C.busy=false;renderCloudState();if(stale||C.again){C.again=false;cloudPull()}else if(C.state==="ok"&&cmeta().dirty)cloudPush();
+  /* a change waiting to be sent took the place of the pull: the mailbox (Apple Pay, bank) is read here too */
+  else if(C.state==="ok")inboxCheck();
 }
 function confirmAccount(){if(!C.user)return;setCmeta({uid:C.user.id,rev:0,dirty:true});C.state="syncing";cloudPull()}
 async function refuseAccount(){try{await C.sb.auth.signOut()}catch(e){}C.user=null;C.state="signedout";render();toast("Déconnecté. Rien n'a été envoyé.")}
