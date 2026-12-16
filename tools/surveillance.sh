@@ -14,9 +14,9 @@ for _ in $(seq 1 40); do sleep 6
 echo "== Réponse « health » (run $1, $3) =="
 job=$(gh api "repos/$R/actions/runs/$1/jobs" -q '.jobs[0].id')
 gh api "repos/$R/actions/jobs/$job/logs" | sed -n '/"now"/{s/^[^{]*//;p;q}'
-art=$(gh api "repos/$R/actions/runs/$1/artifacts" -q '.artifacts[] | select(.name=="copie-scellee") | .id')
-[ -n "$art" ] || { echo "Pas de copie scellée dans ce run (fonction pas encore mise à jour ?)"; exit 1; }
-gh api "repos/$R/actions/artifacts/$art/zip" > "$D/c.zip"; (cd "$D" && unzip -q c.zip)
+# the sealed copy is printed in the log on one line (the artifact download host is not reachable from every machine)
+gh api "repos/$R/actions/jobs/$job/logs" | sed -n 's/^.*COPIE-SCELLEE //p' | head -1 > "$D/copie.json"
+[ -s "$D/copie.json" ] || { echo "Pas de copie scellée dans ce run (fonction pas encore mise à jour ?)"; exit 1; }
 echo "== Ce que l'appli affiche =="
 node tools/surveillance.mjs "$D/copie.json" "$KEY"
 rm -rf "$D"
