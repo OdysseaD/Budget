@@ -282,7 +282,11 @@ function applyData(d){
   for(const k of KEYS){const v=d[k];S[k]=v==null?JSON.parse(JSON.stringify(EMPTY[k])):v}
   /* a purchase once linked to a migration line was never paid by a pocket: undo that link */
   for(const t of S.tx)if(t.pocketCover&&t.pocketCover.from){const w=S.tx.find(x=>x.id===t.pocketCover.from);if(w&&isMigration(w)){delete t.pocketCover;delete w.coverFor}}
-  if(S.settings.cardAcc)for(const k of Object.keys(S.settings.cardAcc))if(!cardOk(k)||/^REVOLUT/.test(k)&&!["main","card"].includes((S.accounts[S.settings.cardAcc[k]]||{}).type))delete S.settings.cardAcc[k];autoPockets();payReconcile();autoCover(); /* a fix to the matching applies at once, not only at the next change */
+  if(S.settings.cardAcc)for(const k of Object.keys(S.settings.cardAcc))if(!cardOk(k)||/^REVOLUT/.test(k)&&!["main","card"].includes((S.accounts[S.settings.cardAcc[k]]||{}).type))delete S.settings.cardAcc[k];
+  /* Apple Pay put on the SG account itself (card learnt from its bank line): it is the deferred card, to be debited later */
+  for(const k of Object.keys(S.settings.cardAcc||{}))S.settings.cardAcc[k]=toSgCard(S.settings.cardAcc[k]);
+  for(const t of S.tx)if(t.src==="applepay"&&t.pending)t.acc=toSgCard(t.acc);
+  autoPockets();payReconcile();autoCover(); /* a fix to the matching applies at once, not only at the next change */
   S.lastBackup=d.lastBackup||null;S._extra={};for(const k of Object.keys(d))if(!["app","version","savedAt","settings","lastBackup",...KEYS].includes(k))S._extra[k]=d[k];
   invalidate();
 }
@@ -435,6 +439,8 @@ const isSpend=o=>{const g=catGroup(o.cat);return g!=="hors"&&g!=="poches"&&g!=="
 const monthsWithOps=()=>[...new Set(allOps().map(o=>o.d.slice(0,7)))].sort().reverse();
 /* the month you are in, even on the 1st before any operation of the month has arrived */
 const curMonth=()=>TODAY.slice(0,7);
+/* last day SG itself sent lines: past 2 days, card purchases made without Apple Pay (physical card) are missing */
+const sgLast=()=>S.tx.filter(t=>t.src!=="applepay"&&(accOf(t)||{}).bank==="sg").reduce((m,t)=>(t.date||t.vdate||"")>m?(t.date||t.vdate):m,"");
 const lastSync=()=>S.tx.reduce((m,t)=>(t.fetched||t.vdate||t.date||"")>m?(t.fetched||t.vdate||t.date):m,"");
 
 /* ================= pocket withdrawals =================
@@ -549,8 +555,8 @@ function treasuryNow(){
     const isRev=a=>a.type==="main"&&a.bank==="revolut",isSg=a=>a.type==="main"&&a.bank==="sg",isPk=a=>a.type==="pocket"||a.type==="shared";
     if(E.some(([k])=>isRev(S.accounts[k]))&&E.some(([k])=>isSg(S.accounts[k]))){const ann=allOps().filter(o=>isUpcoming(o)&&isSg(A(o))).reduce((x,o)=>x+num(o.amount),0); /* direct debits SG has announced: not in its balance yet */
       const sg2=bal(isSg)+since(isSg)+ann,rev2=bal(isRev)+since(isRev),pk2=E.some(([k])=>isPk(S.accounts[k]))?bal(isPk):poches;
-      return {ref,sg:r2(sg2),revolut:r2(rev2),poches:r2(pk2),card:r2(card),cardPay:r2(cardPay),total:r2(sg2+rev2+pk2),asOf:BB.at,bank:true}}}
-  return {ref,sg:r2(sg),revolut:r2(rev),poches:r2(poches),card:r2(card),cardPay:r2(cardPay),total:r2(sg+rev+poches),asOf:ls};
+      return {ref,sg:r2(sg2),revolut:r2(rev2),poches:r2(pk2),card:r2(card),cardPay:r2(cardPay),sgLast:sgLast(),total:r2(sg2+rev2+pk2),asOf:BB.at,bank:true}}}
+  return {ref,sg:r2(sg),revolut:r2(rev),poches:r2(poches),card:r2(card),cardPay:r2(cardPay),sgLast:sgLast(),total:r2(sg+rev+poches),asOf:ls};
 }
 /* months after the imported history, computed from the operations: the salary that paid the month (received from the
    15th of the month before), what everyday life and fixed costs took on it (what pockets paid left out), pocket top-ups
@@ -685,7 +691,7 @@ function renderToday(){
     <p>${T.isCur?(projGap>10?`Au rythme actuel, tu finirais le mois à ${money(T.vie.proj)} : ${money(projGap)} de plus que prévu.`:`Au rythme actuel, tu restes dans ton budget.`):""}</p>
   </div>
   <div class="cards">
-    <div class="card" id="cSG"><span class="eyebrow">Reste sur SG</span><span class="v">${tr?money(tr.sg):"—"}</span><span class="hint">${tr&&tr.card?`Carte à débiter : ${money(tr.card)}${tr.cardPay>=0.01?` (dont ${money(tr.cardPay)} d'Apple Pay pas encore vus par la banque)`:""}, soit ${money(tr.sg-tr.card)} après.`:""}${si.due?` Paie le ${esc(dLong(si.due))}${si.late?` <b class="bad">en retard</b>`:""}.`:""}</span></div>
+    <div class="card" id="cSG"><span class="eyebrow">Reste sur SG</span><span class="v">${tr?money(tr.sg):"—"}</span><span class="hint">${tr&&tr.card?`Carte à débiter : ${money(tr.card)}${tr.cardPay>=0.01?` (dont ${money(tr.cardPay)} d'Apple Pay pas encore vus par la banque)`:""}, soit ${money(tr.sg-tr.card)} après.`:""}${tr&&tr.sgLast&&diffDays(tr.sgLast,TODAY)>2?` <b class="bad">SG pas relue depuis le ${esc(dLong(tr.sgLast))}</b> : les achats faits avec la carte elle-même (sans Apple Pay) depuis ne sont pas comptés, vérifie le montant dans l'appli SG.`:""}${si.due?` Paie le ${esc(dLong(si.due))}${si.late?` <b class="bad">en retard</b>`:""}.`:""}</span></div>
     <div class="card" id="cRev"><span class="eyebrow">Reste sur Revolut</span><span class="v">${tr?money(tr.revolut):"—"}</span><span class="hint">${tr?`Compte courant. Poches : ${money(tr.poches)}.`:""}${tr&&syncStale(tr.asOf)?` <b class="bad">Banque pas relue depuis ${esc(hm(tr.asOf))}</b> : un virement depuis une poche fait depuis n'est pas encore compté, tes paiements Apple Pay oui.`:""}</span></div>
     <div class="card" id="cFixes"><span class="eyebrow">Charges fixes du mois</span><span class="v">${money(T.fixes.reel)}</span><span class="hint">sur ${money(T.fixes.budget)} prévus</span></div>
   </div>
@@ -1146,7 +1152,7 @@ $("opDlg").addEventListener("close",()=>{if($("opDlg").returnValue!=="save"||!S.
   if($("opAlways").checked&&o&&goodMerch(o.merchant)){S.learned[o.merchant]=cat;delete t.cat}else t.cat=cat;
   t.note=$("opNote").value.trim()||undefined;t.checked=true;
   /* Apple Pay paid from another account than guessed: move it, and remember that card for next time */
-  if(t.src==="applepay"&&!$("opAccF").hidden){const na=$("opAcc").value;if(na&&na!==t.acc&&S.accounts[na]){t.acc=na;/* a pocket picked by hand is a one-off (money moved there first): the card itself stays tied to its account */if(cardOk(t.card)&&["main","card"].includes(S.accounts[na].type))(S.settings.cardAcc||(S.settings.cardAcc={}))[norm(t.card)]=na}}
+  if(t.src==="applepay"&&!$("opAccF").hidden){const na=$("opAcc").value;if(na&&na!==t.acc&&S.accounts[na]){t.acc=na;/* a pocket picked by hand is a one-off (money moved there first): the card itself stays tied to its account */if(cardOk(t.card)&&["main","card"].includes(S.accounts[na].type))(S.settings.cardAcc||(S.settings.cardAcc={}))[norm(t.card)]=toSgCard(na)}}
   if(!$("opPocket").disabled){const pa=$("opPocket").value,old=t.pocketCover;
     if(old&&old.from&&(!pa||pa!==old.acc)){const w=S.tx.find(x=>x.id===old.from);if(w&&w.coverFor)w.coverFor=w.coverFor.filter(x=>x!==t.id)}
     if(pa){const v=num($("opPocketAmt").value);t.pocketCover={acc:pa,amount:r2(v>0?Math.min(v,-t.amount):-t.amount),...(old&&old.acc===pa&&old.from?{from:old.from}:{})}}else delete t.pocketCover}
@@ -1449,14 +1455,19 @@ async function inboxCheck(force){
    The expense counts at once; when the bank's own line arrives (same amount, same card, a few days later) it replaces it. */
 /* a card name the iPhone sent that says nothing ("0", digits, empty: shortcut field typed as a number) can't be learnt */
 const cardOk=c=>/[A-Z]/.test(norm(c||""));
+/* the SG card is a deferred-debit card: anything paid with it leaves the SG account only early next month.
+   An Apple Pay payment on the SG side therefore goes on that card, never straight on the SG account. */
+const sgCard=()=>Object.keys(S.accounts).find(k=>{const a=S.accounts[k];return a.type==="card"&&a.bank==="sg"&&!a.ignore})||null;
+const toSgCard=k=>{const a=S.accounts[k];return a&&a.type==="main"&&a.bank==="sg"&&sgCard()||k};
 function payAcc(card){const c=cardOk(card)?norm(card):"",A=Object.entries(S.accounts).filter(([k,a])=>!a.ignore);
   /* a card already matched once to its bank line: same account again */
-  const learnt=(S.settings.cardAcc||{})[c];if(c&&learnt&&S.accounts[learnt]&&!S.accounts[learnt].ignore)return learnt;
+  const learnt=(S.settings.cardAcc||{})[c];if(c&&learnt&&S.accounts[learnt]&&!S.accounts[learnt].ignore)return toSgCard(learnt);
   const f=(bank,type)=>(A.find(([k,a])=>a.bank===bank&&a.type===type)||[])[0];
   /* a card tied to a pocket carries its name in Wallet (e.g. "Casa"): the payment goes to that pocket */
   const pk=A.find(([k,a])=>(a.type==="pocket"||a.type==="shared")&&norm(a.name).replace(/^POCHE /,"").split(" ").filter(w=>w.length>3).some(w=>new RegExp("\\b"+w+"\\b").test(c)));
   if(pk)return pk[0];
-  return (/REVOLUT/.test(c)&&f("revolut","main"))||(/\bSG\b|SOCIETE|GENERALE|\bCB\b/.test(c)&&(f("sg","card")||f("sg","main")))||f("revolut","main")||"applepay"}
+  /* only two cards in Wallet: Revolut's says "Revolut"; any other real card name is the SG card */
+  return (/REVOLUT/.test(c)&&f("revolut","main"))||(c&&(f("sg","card")||f("sg","main")))||f("revolut","main")||"applepay"}
 /* Apple Pay abroad: the Shortcut gives the amount in the shop's currency ("25,00 kr."). It is turned into euros at an
    approximate rate. Revolut takes it from the account in that currency, filled beforehand by an exchange ("Exchanged to DKK"),
    so it never comes off the euro balance a second time. */
@@ -1488,10 +1499,16 @@ function payReconcile(){const P=S.tx.filter(t=>t.src==="applepay"&&t.pending);if
     const close=b=>!used.has(b.id)&&Math.abs(b.amount-p.amount)<=Math.max(0.5,Math.abs(p.amount)*(p.fx?0.08:0.03))&&(b.date||b.vdate)>=lo&&(b.date||b.vdate)<=hi&&words.some(w=>norm(b.label).includes(w));
     const m=bank.find(b=>near(b)&&(!pa||!accOf(b)||accOf(b).bank===pa.bank))||bank.find(b=>near(b)&&words.some(w=>norm(b.label).includes(w)))||bank.find(close);
     if(m){used.add(m.id);drop.add(p.id);if((accOf(m)||{}).type==="shared")m.mine=true;
-      if(cardOk(p.card)&&m.acc!==p.acc)(S.settings.cardAcc||(S.settings.cardAcc={}))[norm(p.card)]=m.acc;const pc=classify(p);if(!m.cat&&(pc.src==="toi"||pc.src==="appris")&&pc.cat!==classify(m).cat)m.cat=pc.cat;
+      if(cardOk(p.card)&&toSgCard(m.acc)!==p.acc)(S.settings.cardAcc||(S.settings.cardAcc={}))[norm(p.card)]=toSgCard(m.acc);const pc=classify(p);if(!m.cat&&(pc.src==="toi"||pc.src==="appris")&&pc.cat!==classify(m).cat)m.cat=pc.cat;
       if(p.note&&!m.note)m.note=p.note;if(p.checked)m.checked=true;
       if(p.pocketCover&&!m.pocketCover){m.pocketCover=p.pocketCover;const w=S.tx.find(t=>t.id===p.pocketCover.from);if(w&&w.coverFor)w.coverFor=w.coverFor.map(x=>x===p.id?m.id:x)}}}
-  if(drop.size)S.tx=S.tx.filter(t=>!drop.has(t.id));return drop.size+nfx}
+  if(drop.size)S.tx=S.tx.filter(t=>!drop.has(t.id));
+  /* sent without a card name (the Shortcut sent "0" before 14/12), guessed on Revolut, and Revolut has booked lines
+     3 days later without it: it was the SG card. It moves there and counts in the card to be debited. */
+  const sc=sgCard(),rv=revMain();let nmv=0;
+  if(sc&&rv){const last=S.tx.filter(t=>t.src!=="applepay"&&(accOf(t)||{}).bank==="revolut").reduce((m,t)=>(t.date||t.vdate||"")>m?(t.date||t.vdate):m,"");
+    for(const p of S.tx)if(p.src==="applepay"&&p.pending&&p.acc===rv&&!cardOk(p.card)&&last&&diffDays(p.date,last)>=3){p.acc=sc;p.toSg=true;nmv++}}
+  return drop.size+nfx+nmv}
 async function sha256hex(t){const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(t));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("")}
 async function linkMac(){
   const bytes=new Uint8Array(24);crypto.getRandomValues(bytes);const token=[...bytes].map(x=>x.toString(16).padStart(2,"0")).join("");
