@@ -521,6 +521,8 @@ function monthTrack(ym){
     return {name,group:c.group||"vie",budget,reel,total,covered,proj,reste:r2(budget-reel),pocket:pk,statut,niv,pace:!!c.pace}});
   const sum=(g,k)=>r2(rows.filter(r=>r.group===g).reduce((s,r)=>s+r[k],0));
   const vie={budget:sum("vie","budget"),reel:sum("vie","reel"),proj:sum("vie","proj"),covered:sum("vie","covered"),pocket:sum("vie","pocket")};
+  /* where the everyday spending was paid from: SG, Revolut (pockets included), cash. Full amounts, refunds deducted. */
+  vie.bank={sg:0,revolut:0,cash:0};for(const o of ops)if(catGroup(o.cat)==="vie"){const k=o.acc===CASH?"cash":(accOf(o)||{}).bank;if(k in vie.bank)vie.bank[k]=r2(vie.bank[k]-o.amount)}
   /* the whole month: same scale, the early-month guess spread over the categories that follow a pace */
   vie.niv=levelOf(vie.reel,vie.proj,vie.budget,day,days,isCur);
   return {ym,rows,day,days,isCur,vie,fixes:{budget:sum("fixes","budget"),reel:sum("fixes","reel"),covered:sum("fixes","covered")}};
@@ -696,6 +698,7 @@ function renderToday(){
     <span class="eyebrow">Vie courante · ${LEVEL_TXT[T.vie.niv]} · reste jusqu'au ${esc(dLong(ym+"-"+daysIn(ym)))}</span>
     <span class="big ${left<0?"neg":""}">${money(left)}</span>
     <p>${money(T.vie.reel)} dépensés sur ${money(T.vie.budget)} prévus${T.isCur&&left>0?`, soit <b>${money(left/rest)} par jour</b> sur ${rest} jour${rest>1?"s":""}`:""}.${T.vie.pocket>0?` Tes poches ont payé ${money(T.vie.pocket)}${T.vie.covered>0&&T.vie.covered<T.vie.pocket-0.01?` : ${money(r2(T.vie.pocket-T.vie.covered))} entrent dans ce qui était prévu pour leurs catégories, et ${money(T.vie.covered)} en plus, hors budget du mois`:T.vie.covered>0?`, hors budget du mois`:`, dans ce qui était prévu pour leurs catégories`}.`:""}</p>
+    ${(()=>{const B=T.vie.bank,parts=[["SG",B.sg],["Revolut",B.revolut],["liquide",B.cash]].filter(x=>Math.abs(x[1])>=0.01);return parts.length>1?`<p id="vieBanks" style="font-size:.8rem;opacity:.8">Payé avec ${parts.map(([n,v])=>`${n==="liquide"?"du liquide":n} ${money(v)}`).join(" · ")}${T.vie.covered>0?" (poches comprises)":""}.</p>`:""})()}
     <p>${T.isCur?(projGap>10?`Au rythme actuel, tu finirais le mois à ${money(T.vie.proj)} : ${money(projGap)} de plus que prévu.`:`Au rythme actuel, tu restes dans ton budget.`):""}</p>
   </div>
   <div class="cards">
