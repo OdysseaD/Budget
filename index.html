@@ -284,7 +284,10 @@ function applyData(d){
   for(const t of S.tx)if(t.pocketCover&&t.pocketCover.from){const w=S.tx.find(x=>x.id===t.pocketCover.from);if(w&&isMigration(w)){delete t.pocketCover;delete w.coverFor}}
   delete S.settings.cardAcc; /* cards learnt from past matches: no longer used, one wrong match sent SG payments to Revolut */
   /* payments still waiting for the bank: account given again by the card name (unless you chose it by hand) */
-  for(const t of S.tx)if(t.src==="applepay"&&t.pending){if(!t.accSet&&cardOk(t.card)){const a=payAcc(t.card);if(a!=="applepay")t.acc=a}t.acc=toSgCard(t.acc)}
+  /* never into a pocket here (only when the payment arrives): a pocket can share a word with the card's name. A Revolut
+     card payment that was put in a pocket that way goes back to the Revolut account. */
+  for(const t of S.tx)if(t.src==="applepay"&&t.pending){if(!t.accSet&&cardOk(t.card)){const cur=S.accounts[t.acc]||{},pk=cur.type==="pocket"||cur.type==="shared";
+    if(!pk||/REVOLUT/.test(norm(t.card))){const a=payAcc(t.card,true);if(a!=="applepay")t.acc=a}}t.acc=toSgCard(t.acc)}
   autoPockets();payReconcile();autoCover(); /* a fix to the matching applies at once, not only at the next change */
   S.lastBackup=d.lastBackup||null;S._extra={};for(const k of Object.keys(d))if(!["app","version","savedAt","settings","lastBackup",...KEYS].includes(k))S._extra[k]=d[k];
   invalidate();
@@ -1458,14 +1461,15 @@ const cardOk=c=>/[A-Z]/.test(norm(c||""));
    An Apple Pay payment on the SG side therefore goes on that card, never straight on the SG account. */
 const sgCard=()=>Object.keys(S.accounts).find(k=>{const a=S.accounts[k];return a.type==="card"&&a.bank==="sg"&&!a.ignore})||null;
 const toSgCard=k=>{const a=S.accounts[k];return a&&a.type==="main"&&a.bank==="sg"&&sgCard()||k};
-function payAcc(card){const c=cardOk(card)?norm(card):"",A=Object.entries(S.accounts).filter(([k,a])=>!a.ignore);
-  /* a card already matched once to its bank line: same account again */
+/* words found in any card's name: a pocket called "Revolut …" or "… Visa" must not catch every Revolut payment */
+const CARD_WORDS=["REVOLUT","VISA","MASTERCARD","CARTE","CARD","DEBIT","CREDIT","METAL","PREMIUM","STANDARD","PLUS","ULTRA","POCKET","POCHE"];
+function payAcc(card,noPocket){const c=cardOk(card)?norm(card):"",A=Object.entries(S.accounts).filter(([k,a])=>!a.ignore);
   /* no learning from past matches any more: one wrong match (a Revolut line of the same amount) sent every later SG
      payment to Revolut. The card name alone decides. */
   const f=(bank,type)=>(A.find(([k,a])=>a.bank===bank&&a.type===type)||[])[0];
   /* a card tied to a pocket carries its name in Wallet (e.g. "Casa"): the payment goes to that pocket */
-  const pk=A.find(([k,a])=>(a.type==="pocket"||a.type==="shared")&&norm(a.name).replace(/^POCHE /,"").split(" ").filter(w=>w.length>3).some(w=>new RegExp("\\b"+w+"\\b").test(c)));
-  if(pk)return pk[0];
+  const pk=A.find(([k,a])=>(a.type==="pocket"||a.type==="shared")&&norm(a.name).replace(/^POCHE /,"").split(" ").filter(w=>w.length>3&&!CARD_WORDS.includes(w)).some(w=>new RegExp("\\b"+w+"\\b").test(c)));
+  if(pk&&!noPocket)return pk[0];
   /* only two cards in Wallet: Revolut's says "Revolut"; any other real card name is the SG card */
   return (/REVOLUT/.test(c)&&f("revolut","main"))||(c&&(f("sg","card")||f("sg","main")))||f("revolut","main")||"applepay"}
 /* Apple Pay abroad: the Shortcut gives the amount in the shop's currency ("25,00 kr."). It is turned into euros at an
