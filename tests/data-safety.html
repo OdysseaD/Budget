@@ -403,7 +403,7 @@ function fakeSB(store){
  {const B=w.__budget,n0=B.S.tx.length;B.S.tx.push(B.payTx({id:91,payload:{amount:"23,13 €",merchant:"Cinelouxor",card:"Ma Visa Premier",at:"2026-12-06T18:00:00Z"}}));
   const g=B.S.tx[B.S.tx.length-1];ok(g.acc==="#ccc333","card name other than Revolut: on the SG deferred card (got "+g.acc+")");
   ok(B.payTx({id:95,payload:{amount:"2 €",merchant:"X",card:"0",at:"2026-12-06T18:00:00Z"}}).acc==="#bbb222","no card name: Revolut");
-  {const k0=B.S.settings.cardAcc;B.S.settings.cardAcc={"CARTE PERSO":"#aaa111"};ok(B.payTx({id:96,payload:{amount:"2 €",merchant:"X",card:"Carte perso",at:"2026-12-06T18:00:00Z"}}).acc==="#ccc333","card learnt on the SG account: goes on the deferred card, to be debited later");B.S.settings.cardAcc=k0}
+  {B.S.settings.cardAcc={"SG":"#bbb222"};ok(B.payTx({id:96,payload:{amount:"2 €",merchant:"X",card:"SG",at:"2026-12-06T18:00:00Z"}}).acc==="#ccc333","card named SG goes on the deferred card, even if an old match had tied it to Revolut");delete B.S.settings.cardAcc}
   B.S.tx.push({id:"sgc1",acc:"#ccc333",bank:"x",date:"2026-12-07",vdate:"",amount:-23.13,currency:"EUR",label:"CARTE X4685 06/12 CINELOUXOR",cp:""});B.payReconcile();
   ok(!B.S.tx.some(x=>x.id==="pay:91"),"SG card payment replaced by the SG line");
   B.S.tx.push(B.payTx({id:92,payload:{amount:"5 €",merchant:"Kiosque",card:"Ma Visa Premier",at:"2026-12-07T08:00:00Z"}}));
