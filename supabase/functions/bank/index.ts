@@ -184,9 +184,9 @@ async function scheduled(admin: any) {
         if (!ck) break;
       }
       const wants = (l.aspsp === "Revolut" && (acc.currency ?? "EUR") === "EUR") || (l.aspsp !== "Revolut" && (acc.type ?? "CACC") === "CACC");
-      /* Revolut: read every morning (the morning check compares the app with it; 2 fetches + 1 balance stay under the
-         bank's ~4 background accesses a day). SG: once a week, its quota is tighter. */
-      const balDays = l.aspsp === "Revolut" && new Date().getUTCHours() < 12 ? 1 : BAL_DAYS;
+      /* every bank: balance read on the morning run (the morning check compares the app with it). Per account that is
+         2 fetches + 1 balance a day, under the ~4 background accesses a bank allows. Evening run: no balance read. */
+      const balDays = new Date().getUTCHours() < 12 ? 1 : BAL_DAYS;
       if (wants && (!acc.bal_on || (Date.parse(today) - Date.parse(acc.bal_on)) / 864e5 >= balDays)) {
         try {
           const b = await eb(`/accounts/${acc.uid}/balances`);
