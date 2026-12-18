@@ -683,8 +683,8 @@ function checks(){
     if(real!=null&&real>=0&&late.length)out.push({t:`Revolut affiché à ${money(TR.revolut)} alors que la banque dit ${money(real)} : « ${late[late.length-1].label} » a peut-être été payé depuis une poche. Vérifie le compte.`,op:late[late.length-1].id})}
   const unnamed=Object.values(S.accounts).filter(a=>a.auto&&!a.ignore&&/^Poche #/.test(a.name));if(unnamed.length)out.push({t:`${plural(unnamed.length,"poche Revolut sans nom","poches Revolut sans nom")} : donne-leur un nom une fois`,go:"settings"});
   const si=salaryInfo();if(si.late)out.push({t:`Ton salaire n'est pas encore arrivé (attendu le ${dLong(si.due)})`,go:"ops"});
-  {const at=(BB||{}).at;if(at&&syncStale(at)&&!(lastSync()&&diffDays(lastSync(),TODAY)>2))out.push({t:`Ton Mac n'a rien envoyé depuis ${hm(at)} : il est sans doute en veille ou éteint. Les soldes ne bougent qu'avec tes paiements Apple Pay en attendant (un virement depuis une poche n'est pas vu). Branche-le et ouvre-le, ça se rattrape à la synchro suivante.`,go:"settings"})}
-  const ls=lastSync();if(ls&&diffDays(ls,TODAY)>2)out.push({t:`Dernières opérations reçues le ${dLong(ls)} : la synchro bancaire est peut-être en panne (Mac éteint ou accord bancaire expiré)`,go:"settings"});
+  {const at=(BB||{}).at;if(at&&syncStale(at)&&!(lastSync()&&diffDays(lastSync(),TODAY)>2))out.push({t:`La synchro bancaire (8 h et 17 h) n'a rien apporté depuis ${hm(at)}. Les soldes ne bougent qu'avec tes paiements Apple Pay en attendant (un virement depuis une poche n'est pas vu). Rien à faire : le contrôle du matin s'en occupe.`,go:"settings"})}
+  const ls=lastSync();if(ls&&diffDays(ls,TODAY)>2)out.push({t:`Dernières opérations reçues le ${dLong(ls)} : la synchro bancaire est peut-être en panne (serveur ou accord bancaire expiré)`,go:"settings"});
   for(const p of S.projects){const pl=projectPlan(p);if(pl.date&&!pl.done&&diffDays(TODAY,pl.date)<=21&&diffDays(TODAY,pl.date)>=0)out.push({t:`${p.kind==="cadeau"?"Cadeau":"Projet"} bientôt : ${p.label}${p.person?" pour "+p.person:""}, le ${dLong(pl.date)}`,go:"projects"})}
   return out;
 }
@@ -1617,9 +1617,9 @@ async function macSync(){
 /* on opening, once per part of the day, once the function has worked */
 function autoSync(){const b=S.settings.bankSync;if(!b||!b.at||slotTaken())return;requestSync(true)}
 const hm=d=>new Date(d).toLocaleString("fr-FR",{weekday:"short",hour:"2-digit",minute:"2-digit"});
-/* the Mac reads the banks at about 8, 12, 16 and 20 h: past 5 h without news in the daytime (13 h at night) it missed a run,
-   usually because it is asleep or off. Balances then only move with Apple Pay, so money coming in (a pocket move) is missing. */
-function syncStale(at){if(!at)return false;const t=Date.parse(at);if(isNaN(t))return false;const g=(Date.now()-t)/36e5,h=new Date().getHours();return g>13||(g>5&&h>=9&&h<23)}
+/* the server reads the banks at 8 h and 17 h (Paris): the longest normal gap is 17 h → 8 h, 15 h. Past 16.5 h without news
+   a run was missed. Balances then only move with Apple Pay, so money coming in (a pocket move) is missing. */
+function syncStale(at){if(!at)return false;const t=Date.parse(at);if(isNaN(t))return false;return (Date.now()-t)/36e5>16.5}
 function bankWarn(){const b=S.settings.bankSync;if(!b)return "";const w=[];
   for(const l of b.links||[]){if(l.status==="expired")w.push(`L'accès ${l.bank} a expiré : il faut le renouveler.`);
     else if(l.valid_until&&Date.parse(l.valid_until)-Date.now()<30*864e5)w.push(`L'accès ${l.bank} expire le ${dLong(String(l.valid_until).slice(0,10))} : pense à le renouveler.`)}
