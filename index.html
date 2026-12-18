@@ -1369,7 +1369,9 @@ $("mergeFile").onchange=async e=>{const f=e.target.files[0];e.target.value="";if
    The local copy stays the working copy; nothing is overwritten silently: if both sides changed, the user chooses,
    and the other version goes into the local snapshots. */
 const CLOUD={url:"https://gqoeiacahpcikjetlokr.supabase.co",key:"sb_publishable_wS7OukaEcNAtDHGBSeot6w_cf93vzBB"};
-const SB_SRC="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js",SB_SRI="sha384-0w2KAL2YHP6wKOkUDzkCDGgVvfmHnj02DHeQ6XcHOgTfFsGyonKOpShMH1x6nk9o";
+/* the sign-in library ships WITH the app (same file as the CDN copy, same fingerprint): the phone and Dock apps no longer
+   depend on a third-party site to let you sign in. The CDN copy is only a fallback. */
+const SB_SRCS=["vendor/supabase-2.45.4.js","https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"],SB_SRI="sha384-0w2KAL2YHP6wKOkUDzkCDGgVvfmHnj02DHeQ6XcHOgTfFsGyonKOpShMH1x6nk9o";
 const FAKE_SB=(()=>{try{return window.parent!==window&&window.parent.__ECH_FAKE_SB||null}catch(e){return null}})();
 const IN_TEST=(()=>{try{return window.parent!==window&&"__ECH_FAKE_SB" in window.parent}catch(e){return false}})();
 const C={sb:null,user:null,state:"off",remote:null,seq:0,pushT:null,busy:false,again:false,sent:null,hist:null,last:null};
@@ -1377,25 +1379,42 @@ let applyingRemote=false;
 const cloudOn=()=>!!(FAKE_SB||(!IN_TEST&&CLOUD.url&&CLOUD.key));
 function cmeta(){try{return JSON.parse(localStorage.getItem(CLOUD_KEY)||"{}")||{}}catch(e){return {}}}
 function setCmeta(o){try{localStorage.setItem(CLOUD_KEY,JSON.stringify({...cmeta(),...o}))}catch(e){}}
-function loadSb(){return new Promise((res,rej)=>{if(window.supabase)return res(window.supabase);const s=document.createElement("script");
-  s.src=SB_SRC;s.integrity=SB_SRI;s.crossOrigin="anonymous";s.onload=()=>window.supabase?res(window.supabase):rej(new Error("supabase"));s.onerror=rej;document.head.appendChild(s)})}
+function loadSb1(src){return new Promise((res,rej)=>{if(window.supabase)return res(window.supabase);const s=document.createElement("script");
+  s.src=src;s.integrity=SB_SRI;s.crossOrigin="anonymous";s.onload=()=>window.supabase?res(window.supabase):rej(new Error("bibliothèque de connexion illisible"));
+  s.onerror=()=>{s.remove();rej(new Error("bibliothèque de connexion non chargée"))};document.head.appendChild(s)})}
+async function loadSb(){let last;for(const src of SB_SRCS){try{return await loadSb1(src)}catch(e){last=e}}throw last}
 function cloudDirty(){if(!cloudOn())return;C.seq++;setCmeta({dirty:true});if(C.user&&C.state!=="confirm"){clearTimeout(C.pushT);C.pushT=setTimeout(cloudPush,1500)}}
 async function cloudInit(){
   if(!cloudOn())return;
   /* a sign-in link that failed (expired, already used) comes back with an error in the address: say it, never stay silent */
   try{const q=new URLSearchParams((location.hash||"").replace(/^#/,"")+"&"+(location.search||"").replace(/^\?/,""));const er=q.get("error_description")||q.get("error");
-    if(er){setTimeout(()=>toast(/expired|invalid/i.test(er)?"Ce lien a expiré ou a déjà servi. Demande un nouveau lien dans Réglages.":"Connexion impossible : "+er),600);history.replaceState(null,"",location.pathname)}}catch(e){}C.state="connecting";render();
-  try{C.sb=FAKE_SB||(await loadSb()).createClient(CLOUD.url,CLOUD.key,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,flowType:"implicit"}})}
-  catch(e){console.error(e);C.state="offline";render();return}
-  C.sb.auth.onAuthStateChange((ev,session)=>{const u=session&&session.user||null;
-    if(u&&(!C.user||C.user.id!==u.id)){C.user=u;cloudPull()}else if(!u&&C.user){C.user=null;C.state="signedout";render()}});
-  try{const {data}=await C.sb.auth.getSession();const u=data&&data.session&&data.session.user;
-    if(u){if(!C.user){C.user=u;await cloudPull()}}else{C.state="signedout";render()}}catch(e){console.error(e);C.state="offline";render()}
-  const resync=()=>{if(!C.user||C.state==="conflict"||C.state==="confirm")return;if(cmeta().dirty)cloudPush();else cloudPull()};
+    if(er){setTimeout(()=>toast(/expired|invalid/i.test(er)?"Ce lien a expiré ou a déjà servi. Demande un nouveau lien dans Réglages.":"Connexion impossible : "+er),600);history.replaceState(null,"",location.pathname)}}catch(e){}
+  const resync=()=>{if(!C.sb||(!C.user&&C.state==="offline")){cloudStart();return}
+    if(!C.user||C.state==="conflict"||C.state==="confirm")return;if(cmeta().dirty)cloudPush();else cloudPull()};
   window.addEventListener("focus",resync);window.addEventListener("online",resync);
   /* the phone app coming back from the background fires no "focus" on iPhone: without this, Apple Pay payments made
      while it sat in the background only appeared once the app was fully closed and reopened */
   document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){inboxAt=0;resync()}});
+  await cloudStart();
+}
+/* Starting the online account can fail for a moment: the Dock app or the phone app opening before the network is up
+   (Mac waking, phone on the metro). It used to give up for good ("Service en ligne injoignable") until the app was
+   fully closed. Now it tries again by itself (after 5 s, 15 s, 1 min, then every 5 min), when the network comes back,
+   when you come back to the app, and when you press a sign-in button. */
+let cloudRetryT=null,cloudTries=0,cloudStarting=null;
+function cloudStart(){if(cloudStarting)return cloudStarting;clearTimeout(cloudRetryT);cloudStarting=cloudStart1().finally(()=>{cloudStarting=null});return cloudStarting}
+async function cloudStart1(){
+  if(!C.user&&!cloudTries){C.state="connecting";render()}
+  try{if(!C.sb){C.sb=FAKE_SB||(await loadSb()).createClient(CLOUD.url,CLOUD.key,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,flowType:"implicit"}});
+      C.sb.auth.onAuthStateChange((ev,session)=>{const u=session&&session.user||null;
+        if(u&&(!C.user||C.user.id!==u.id)){C.user=u;cloudPull()}else if(!u&&C.user){C.user=null;C.state="signedout";render()}})}
+    const {data,error}=await C.sb.auth.getSession();
+    /* a network failure is worth retrying; an expired session simply means "signed out" */
+    if(error&&!(data&&data.session)&&/fetch|network|retryable|load failed/i.test(String(error.name)+" "+String(error.message)))throw error;const u=data&&data.session&&data.session.user;
+    C.err=null;cloudTries=0;
+    if(u){if(!C.user){C.user=u;await cloudPull()}}else if(!C.user){C.state="signedout";render()}}
+  catch(e){console.error(e);C.err=String(e&&e.message||e||"");if(!C.user){C.state="offline";render()}
+    const wait=[5e3,15e3,6e4][cloudTries]||3e5;cloudTries++;if(!IN_TEST)cloudRetryT=setTimeout(cloudStart,wait)}
 }
 function takeRemote(row){if(hasData())snapshotForce(JSON.stringify(dataObj()));applyingRemote=true;
   try{applyData(migrate(row.data));if(S.readOnly==="corrupt")S.readOnly=false;persist()}finally{applyingRemote=false}
@@ -1639,6 +1658,8 @@ async function loadExports(){const z=$("expStatus");if(!z||!C.sb||!C.user)return
   try{const r=await C.sb.from("budget_inbox").select("id,payload,created_at,done_at,result").eq("kind","export").order("id",{ascending:false}).limit(3);if(r.error)throw r.error;
     z.innerHTML=(r.data||[]).map(x=>`<div class="s">${esc((x.payload||{}).label||"")} : ${x.done_at?esc(x.result||"fait")+" ("+esc(new Date(x.done_at).toLocaleString("fr-FR",{dateStyle:"short",timeStyle:"short"}))+")":"en attente de ton Mac"}</div>`).join("")}catch(e){}}
 
+/* a sign-in button pressed while the service was unreachable tries to reach it first, instead of failing silently */
+async function sbReady(){if(!C.sb){cloudTries=0;await cloudStart()}if(!C.sb)throw new Error("service en ligne injoignable, vérifie ta connexion internet")}
 function renderCloudZone(){
   const z=$("cloudZone");if(!z)return;
   if(!cloudOn()){z.innerHTML=`<p class="hint" style="margin:0">Pas configuré sur cette page.</p>`;return}
@@ -1647,18 +1668,19 @@ function renderCloudZone(){
     z.innerHTML=C.sent?`<p style="margin:0;font-size:.9rem">E-mail envoyé à <b>${esc(C.sent)}</b> (regarde aussi les indésirables). Tape le code à 6 chiffres qu'il contient, ou ouvre le lien <b>sur cet appareil et dans ce navigateur</b>.</p>
        <form id="clCode" class="toolbar"><input id="clTok" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,10}" required placeholder="code reçu" style="width:9rem"><button class="primary" type="submit">Valider</button></form>
        <div><button class="ghost" id="clAgain">Changer d'adresse</button></div>`
-      :`<p class="hint" style="margin:0">Connecte-toi pour mettre tes données à l'abri et les retrouver sur ton téléphone et ton ordinateur. Tu reçois un lien par e-mail, pas de mot de passe.</p>${C.state==="offline"?`<p class="hint warnc" style="margin:0">Service en ligne injoignable pour l'instant.</p>`:""}
+      :`<p class="hint" style="margin:0">Connecte-toi pour mettre tes données à l'abri et les retrouver sur ton téléphone et ton ordinateur. Avec ton mot de passe, ou avec un code reçu par e-mail.</p>${C.state==="offline"?`<p class="hint warnc" style="margin:0">Service en ligne injoignable pour l'instant${C.err?` (${esc(C.err)})`:""}. L'appli réessaie toute seule. <button class="ghost" id="clRetry">Réessayer maintenant</button></p>`:""}
        <form id="clPw" class="sec" style="gap:8px"><input id="pwEmail" type="email" required placeholder="ton e-mail" autocomplete="username"><input id="pwPass" type="password" required placeholder="ton mot de passe" autocomplete="current-password"><div><button class="primary" type="submit">Se connecter</button></div></form>
        <details><summary>Pas encore de mot de passe ? Recevoir un lien par e-mail</summary><form id="clForm" class="toolbar" style="margin-top:8px"><input id="clEmail" type="email" required placeholder="ton e-mail" autocomplete="email" style="flex:1;min-width:12rem"><button type="submit">Recevoir le lien</button></form>
-       <p class="hint">Ouvre le lien dans ton navigateur, puis crée ton mot de passe dans Réglages : il servira partout, y compris dans l'appli sur l'écran d'accueil.</p></details>`;
+       <p class="hint">Tu reçois un e-mail avec un code à 6 chiffres : tape-le ici, ça marche aussi dans l'appli du Dock ou de l'écran d'accueil. Une fois connecté, crée ton mot de passe dans Réglages pour ne plus avoir besoin d'e-mail.</p></details>`;
+    const rb=$("clRetry");if(rb)rb.onclick=()=>{cloudTries=0;cloudStart()};
     const pf=$("clPw");if(pf)pf.onsubmit=async e=>{e.preventDefault();
-      try{const r=await C.sb.auth.signInWithPassword({email:$("pwEmail").value.trim(),password:$("pwPass").value});if(r.error)throw r.error;const u=r.data&&r.data.user;if(u&&(!C.user||C.user.id!==u.id)){C.user=u;cloudPull()}render();toast("Connecté")}
-      catch(err){toast(/invalid/i.test(String(err&&err.message))?"E-mail ou mot de passe incorrect. Pas encore de mot de passe ? Crée-le depuis un navigateur où tu es connecté.":"Connexion impossible : "+(err&&err.message||"réessaie"))}};
+      try{await sbReady();const r=await C.sb.auth.signInWithPassword({email:$("pwEmail").value.trim(),password:$("pwPass").value});if(r.error)throw r.error;const u=r.data&&r.data.user;if(u&&(!C.user||C.user.id!==u.id)){C.user=u;cloudPull()}render();toast("Connecté")}
+      catch(err){toast(/invalid/i.test(String(err&&err.message))?"E-mail ou mot de passe incorrect. Pas encore de mot de passe ? Crée-le depuis un navigateur où tu es connecté.":(/fetch|network|load failed/i.test(String(err&&err.message))?"Service en ligne injoignable : vérifie ta connexion internet et réessaie.":"Connexion impossible : "+(err&&err.message||"réessaie")))}};
     const f=$("clForm");if(f)f.onsubmit=async e=>{e.preventDefault();const email=$("clEmail").value.trim();if(!email)return;
-      try{const r=await C.sb.auth.signInWithOtp({email,options:{emailRedirectTo:location.origin+location.pathname}});if(r.error)throw r.error;C.sent=email;render()}
+      try{await sbReady();const r=await C.sb.auth.signInWithOtp({email,options:{emailRedirectTo:location.origin+location.pathname}});if(r.error)throw r.error;C.sent=email;render()}
       catch(err){const m=String(err&&err.message||"");toast(/rate limit/i.test(m)?"Trop d'e-mails envoyés : le service gratuit en permet 2 par heure. Utilise le dernier e-mail reçu, ou réessaie dans une heure.":"Envoi impossible : "+(m||"réessaie plus tard"))}};
     const cf=$("clCode");if(cf)cf.onsubmit=async e=>{e.preventDefault();const token=$("clTok").value.trim();if(!token)return;
-      try{const r=await C.sb.auth.verifyOtp({email:C.sent,token,type:"email"});if(r.error)throw r.error;C.sent=null;const u=r.data&&(r.data.user||(r.data.session&&r.data.session.user));if(u&&(!C.user||C.user.id!==u.id)){C.user=u;cloudPull()}render();toast("Connecté")}
+      try{await sbReady();const r=await C.sb.auth.verifyOtp({email:C.sent,token,type:"email"});if(r.error)throw r.error;C.sent=null;const u=r.data&&(r.data.user||(r.data.session&&r.data.session.user));if(u&&(!C.user||C.user.id!==u.id)){C.user=u;cloudPull()}render();toast("Connecté")}
       catch(err){toast("Code refusé : "+(err&&err.message||"réessaie"))}};
     const a=$("clAgain");if(a)a.onclick=()=>{C.sent=null;render()};return}
   const st={ok:"<b class=\"ok\">✓ À jour.</b> Chaque modification est envoyée en ligne.",syncing:"Envoi en cours…",offline:"<b class=\"warnc\">Hors ligne.</b> Tes modifications partiront au retour de la connexion.",conflict:"<b class=\"bad\">À vérifier :</b> choisis une version dans le bandeau en haut.",confirm:"<b class=\"warnc\">En attente :</b> confirme ton compte dans le bandeau en haut."}[C.state]||"";
