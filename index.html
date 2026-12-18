@@ -384,17 +384,19 @@ function effDate(t){const base=t.date||t.vdate;const m=String(t.label).match(CAR
   const ref=t.vdate||t.date;let d=ref.slice(0,4)+"-"+m[3]+"-"+m[2];if(d>ref)d=(+ref.slice(0,4)-1)+d.slice(4);return d}
 /* merchant key: what "always for this merchant" remembers */
 function merchant(t){let s=t.cp||t.label||"";
-  s=s.replace(CARD_RE,"").replace(/^(PRELEVEMENT EUROPEEN \d+ (DE: |POUR CPTE DE:)?|VIR INST RE \d+ (WERO )?DE: |VIR RECU +\S+ DE: |000001 VIR INSTANTANE EMIS (LOGITEL|WERO) POUR: |RETRAIT DAB (ETRANGER )?)/,"")
+  s=s.replace(CARD_RE,"").replace(/^(PRELEVEMENT EUROPEEN (\d+ )?(DE: ?|POUR CPTE DE: ?)?|VIR INST RE \d+ (WERO )?DE: |VIR RECU +\S+ DE: |000001 VIR INSTANTANE EMIS (LOGITEL|WERO) POUR: |RETRAIT DAB (ETRANGER )?)/,"")
    .replace(/ (ID|REF|DATE|MOTIF|IBAN):.*$/,"").replace(/ comptabilisé le .*$/i,"").replace(/ \d+,\d\d (EUR|USD).*$/,"").replace(/[*#].*$/,"").replace(/\d{4,}/g,"");
   return norm(s).split(" ").filter(Boolean).slice(0,3).join(" ")}
-const cleanLabel=t=>{let s=t.cp||t.label||"";s=s.replace(CARD_RE,"").replace(/^(PRELEVEMENT EUROPEEN \d+ (DE: |POUR CPTE DE:)?|VIR INST RE \d+ (WERO )?DE: |VIR RECU +\S+ DE: |000001 VIR INSTANTANE EMIS (LOGITEL|WERO) POUR: )/,"")
+const cleanLabel=t=>{let s=t.cp||t.label||"";s=s.replace(CARD_RE,"").replace(/^(PRELEVEMENT EUROPEEN (\d+ )?(DE: ?|POUR CPTE DE: ?)?|VIR INST RE \d+ (WERO )?DE: |VIR RECU +\S+ DE: |000001 VIR INSTANTANE EMIS (LOGITEL|WERO) POUR: )/,"")
   .replace(/ comptabilisé le .*| ID: .*| DATE: .*| MOTIF.*| IBAN.*| REF: .*| \d+,\d\d (EUR|USD).*/i,"").trim();return s.slice(0,48)||t.label.slice(0,48)};
 let ruleCache=null;
 function compiledRules(){if(ruleCache)return ruleCache;ruleCache=[];for(const r of S.rules){try{ruleCache.push({re:new RegExp(r.re,"i"),r})}catch(e){}}return ruleCache}
 const selfRe=()=>{const n=(S.settings.selfNames||[]).filter(Boolean).map(x=>norm(x).replace(/[.*+?^${}()|[\]\\]/g,"\\$&"));return n.length?new RegExp(n.join("|")):null};
 /* category of one operation: your correction > what you taught for this merchant > rules > internal moves > unknown */
 /* a merchant name made only of digits or a single letter (an iPhone Shortcut that sent "0") is not a name to learn */
-const goodMerch=m=>!!m&&/[A-Z]{2}/.test(m);
+/* a bare bank prefix ("PRELEVEMENT EUROPEEN DE:" of an announced direct debit) is not a merchant either: it would tie every direct debit together */
+const BARE_PREFIX=/^(PRELEVEMENT EUROPEEN|VIR|CARTE|RETRAIT)\b[^A-Z]*(DE:?|POUR CPTE DE:?)?$/;
+const goodMerch=m=>!!m&&/[A-Z]{2}/.test(m)&&!BARE_PREFIX.test(m);
 function classify(t){
   const a=accOf(t)||{},L=norm(t.label+" "+(t.cp||"")),m=merchant(t);
   let cat=null,note="",check=false,src="";
@@ -1469,6 +1471,10 @@ async function inboxCheck(force){
     const x=r&&!r.error&&(r.data||[])[0];if(x&&x.payload&&x.payload.text!=null){const P=noteDiff(String(x.payload.text));if(P.add.length){addNoteItems(P.add);nCash+=P.add.length}nFix+=P.fixed}S.settings.noteFix=2}catch(e){}}
   if(rows.some(r=>r.kind==="liquide"))S.settings.noteFix=2;
   /* once: Apple Pay payments made abroad before amounts in other currencies were understood (25 kr. read as 25 €) */
+  /* one-time: announced direct debits were all learnt under "PRELEVEMENT EUROPEEN DE:"; forget that key, let IDFM go to Navigo */
+  if(S.settings.prelevFix!==1){try{let n=0;for(const k of Object.keys(S.learned))if(BARE_PREFIX.test(k)){delete S.learned[k];n++}
+    const nv=S.rules.find(r=>/SERVICE NAVIGO/.test(r.re));if(nv&&!/IDFM/.test(nv.re)){nv.re+="|IDFM";ruleCache=null;n++}
+    S.settings.prelevFix=1;if(n)commit()}catch(e){}}
   if(S.settings.fxFix!==1){try{const P=S.tx.filter(t=>t.src==="applepay"&&t.pending&&!t.fx&&/^pay:\d+$/.test(t.id));let n=0;
     if(P.length){const r=await C.sb.from("budget_inbox").select("id,payload,created_at").eq("kind","paiement").in("id",P.map(t=>+t.id.slice(4)));
       if(r.error)throw r.error;for(const row of r.data||[]){const f=payTx(row),t=f&&f.fx&&P.find(x=>x.id===f.id);if(t){t.amount=f.amount;t.fx=f.fx;n++}}}
@@ -1704,7 +1710,7 @@ const newerOnline=t=>!!t&&ME.length>1000&&!t.includes(ME);
     const last=+(sessionStorage.getItem("budget.upd")||0);if(Date.now()-last<120000)return; /* never loop */
     sessionStorage.setItem("budget.upd",String(Date.now()));location.replace(location.pathname+"?v="+Date.now()+location.hash)};
   check();setInterval(check,600000);document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")check()})})();
-window.__budget={newerOnline,applyInbox,autoExcel,render,autoCover,dLong,ebTx,splitInfo,syncStale,savAsk,bilanOf,liveMonths,monthFlow,flowOf,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,autoPockets,isUpcoming,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
+window.__budget={merchant,goodMerch,newerOnline,applyInbox,autoExcel,render,autoCover,dLong,ebTx,splitInfo,syncStale,savAsk,bilanOf,liveMonths,monthFlow,flowOf,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,autoPockets,isUpcoming,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
 })();
 </script>
 </body>

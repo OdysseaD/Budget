@@ -85,6 +85,10 @@ function fakeSB(store){
  {const sv=B.S.rules.slice();B.S.rules.push({re:"PRESSING",cat:"Courses"});B.invalidate();
   ok(B.classify({acc:"",amount:-75,label:"To EUR Pressing et coiffeur",cp:""}).cat==="Interne","a pocket named like a merchant rule stays an internal move");
   ok(B.classify({acc:"",amount:-12,label:"PRESSING DU COIN",cp:""}).cat==="Courses","the merchant rule still applies to real purchases");
+  { const e={label:"PRELEVEMENT EUROPEEN DE: EDF clients particulier",cp:""},i={label:"PRELEVEMENT EUROPEEN DE: IDFM",cp:""},b={label:"PRELEVEMENT EUROPEEN 5013211395 DE: EDF clients particuliers ID: FR47E",cp:""};
+    ok(B.merchant(e)!==B.merchant(i)&&B.merchant(i)==="IDFM"&&B.merchant(e).startsWith("EDF"),"announced direct debits (no number) get their own merchant, not the shared bank prefix");
+    ok(B.merchant(b).startsWith("EDF"),"booked direct debits keep their merchant");
+    ok(!B.goodMerch("PRELEVEMENT EUROPEEN DE:")&&!B.goodMerch("PRELEVEMENT EUROPEEN")&&B.goodMerch("IDFM"),"a bare bank prefix is never learnt as a merchant"); }
   B.S.rules.length=0;B.S.rules.push(...sv);B.invalidate()}
  ok(["-1885.9","1885.9"].every(a=>B.classify({acc:"",amount:+a,label:"Balance migration to another region or legal entity",cp:""}).cat==="Interne"),"Revolut balance migration is an internal move, not spending or income");
  // budget colours: green / yellow / light red / red
