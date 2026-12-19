@@ -173,11 +173,13 @@ function fakeSB(store){
   B.S.tx.splice(n0);B.invalidate()}
  ok(row("Charges copro").reel===450&&row("Charges copro").pocket===450,"bill covered by a pocket is marked as paid by the pocket");
  ok(row("Charges copro").budget===500&&!row("Charges copro").nd,"charges paid by a pocket: a month with the syndic debit plans the amount set");
- {const n0=B.S.tx.length;B.S.tx.push({id:"cm-oct",acc:"#aaa111",bank:"x",date:"2026-10-12",vdate:"2026-10-12",amount:-20,currency:"EUR",label:"SUPERMARCHE OCT",cp:""});B.invalidate();
+ {const n0=B.S.tx.length,b0=JSON.stringify(B.S.budgets),c0=B.S.categories.length;B.S.categories.push({name:"Poche Copro",group:"poches",budget:40});B.S.tx.push({id:"cm-oct",acc:"#aaa111",bank:"x",date:"2026-10-12",vdate:"2026-10-12",amount:-20,currency:"EUR",label:"SUPERMARCHE OCT",cp:""});B.invalidate();
   const r=B.monthTrack("2026-10").rows.find(r=>r.name==="Charges copro");
-  ok(r.budget===0&&r.nd&&r.plan===500&&B.budgetRows("2026-10").find(x=>x[0]==="Charges copro")[1]==="0","charges paid by a pocket: a month without a syndic debit plans nothing on that line (screen and Excel)");
+  ok(r.budget===40&&r.nd&&r.plan===500&&r.reel===0&&r.total===0&&B.budgetRows("2026-10").find(x=>x[0]==="Charges copro")[1]==="40","charges paid by a pocket: a month without a syndic debit shows the pocket's set-aside plan (screen and Excel), not spending");
+  B.S.tx.push({id:"cm-oct2",acc:"#ddd444",bank:"x",date:"2026-10-05",vdate:"2026-10-05",amount:40,currency:"EUR",label:"To EUR Copro",cp:""},{id:"cm-oct3",acc:"#ddd444",bank:"x",date:"2026-10-05",vdate:"2026-10-05",amount:40,currency:"EUR",label:"To EUR Copro",cp:""});B.invalidate();
+  const r2_=B.monthTrack("2026-10").rows.find(r=>r.name==="Charges copro");ok(r2_.reel===40&&r2_.total===0,"charges paid by a pocket: money put into the pocket shows as set aside, a doubled line never goes past the plan");
   ok(B.planOf("2026-06","Charges copro")===500,"charges paid by a pocket: a month the bank feed does not cover keeps its plan");
-  B.S.tx.splice(n0);B.invalidate()}
+  B.S.tx.splice(n0);B.S.categories.splice(c0);B.S.budgets=JSON.parse(b0);B.invalidate()}
  ok(T.vie.reel===92,"everyday spending = groceries + unknown (92, got "+T.vie.reel+")");
  ok(B.allOps().find(o=>o.id==="t6").check,"unknown operation goes to 'to check'");
  const tr=B.treasuryNow();
