@@ -182,6 +182,12 @@ function fakeSB(store){
   ok(B.allOps().filter(o=>o.amount===-115.05).length===1,"announced direct debit dropped once the real line is booked: counted once");
   B.S.tx.splice(n0);B.invalidate()}
  ok(row("Charges copro").reel===450&&row("Charges copro").pocket===450,"bill covered by a pocket is marked as paid by the pocket");
+ ok(row("Charges copro").budget===500&&!row("Charges copro").nd,"charges paid by a pocket: a month with the syndic debit plans the amount set");
+ {const n0=B.S.tx.length;B.S.tx.push({id:"cm-oct",acc:"#aaa111",bank:"x",date:"2026-10-12",vdate:"2026-10-12",amount:-20,currency:"EUR",label:"SUPERMARCHE OCT",cp:""});B.invalidate();
+  const r=B.monthTrack("2026-10").rows.find(r=>r.name==="Charges copro");
+  ok(r.budget===0&&r.nd&&r.plan===500&&B.budgetRows("2026-10").find(x=>x[0]==="Charges copro")[1]==="0","charges paid by a pocket: a month without a syndic debit plans nothing on that line (screen and Excel)");
+  ok(B.planOf("2026-06","Charges copro")===500,"charges paid by a pocket: a month the bank feed does not cover keeps its plan");
+  B.S.tx.splice(n0);B.invalidate()}
  ok(T.vie.reel===92,"everyday spending = groceries + unknown (92, got "+T.vie.reel+")");
  ok(B.allOps().find(o=>o.id==="t6").check,"unknown operation goes to 'to check'");
  const tr=B.treasuryNow();
