@@ -89,6 +89,11 @@ function fakeSB(store){
     ok(B.merchant(e)!==B.merchant(i)&&B.merchant(i)==="IDFM"&&B.merchant(e).startsWith("EDF"),"announced direct debits (no number) get their own merchant, not the shared bank prefix");
     ok(B.merchant(b).startsWith("EDF"),"booked direct debits keep their merchant");
     ok(!B.goodMerch("PRELEVEMENT EUROPEEN DE:")&&!B.goodMerch("PRELEVEMENT EUROPEEN")&&B.goodMerch("IDFM"),"a bare bank prefix is never learnt as a merchant"); }
+  { const S=B.S,svL={...S.learned},svR=S.rules.slice(),svF=S.settings.prelevFix;
+    S.learned["PRELEVEMENT EUROPEEN DE:"]="EDF (Electricity)";S.learned["IDFM"]="Travel & Transport";S.learned["MYSTERE SHOP"]="Courses";S.settings.prelevFix=1;
+    S.rules.push({re:"SERVICE NAVIGO|COMUTITRE",cat:"Navigo (Transport)"});B.learnFix();
+    ok(!S.learned["PRELEVEMENT EUROPEEN DE:"]&&!S.learned["IDFM"]&&S.learned["MYSTERE SHOP"]==="Courses"&&S.rules.some(r=>/IDFM/.test(r.re))&&S.settings.prelevFix===2,"one-time fix: bare prefix and wrong IDFM category forgotten, IDFM goes to Navigo, other merchants kept");
+    for(const k of Object.keys(S.learned))delete S.learned[k];Object.assign(S.learned,svL);S.rules.length=0;S.rules.push(...svR);S.settings.prelevFix=svF;B.invalidate(); }
   B.S.rules.length=0;B.S.rules.push(...sv);B.invalidate()}
  ok(["-1885.9","1885.9"].every(a=>B.classify({acc:"",amount:+a,label:"Balance migration to another region or legal entity",cp:""}).cat==="Interne"),"Revolut balance migration is an internal move, not spending or income");
  // budget colours: green / yellow / light red / red
