@@ -1462,7 +1462,14 @@ function renderCloudState(){const el=$("cloudState");const t={syncing:"Envoi…"
 /* Apple Pay ids already filed, kept in the data itself: a payment read by a device whose save never reached the cloud
    (another tab, a conflict, a closed app) is not in this list, so the next device files it again (see inboxCheck) */
 function paySeen(id){const L=S.settings.paySeen||(S.settings.paySeen=[]);if(!L.includes(id)){L.push(id);if(L.length>300)L.splice(0,L.length-300)}}
-function applyInbox(rows){let nOps=0,nCash=0,nFix=0,nPay=0;
+/* one-time: announced direct debits were all learnt under "PRELEVEMENT EUROPEEN DE:" (EDF and IDFM tied together);
+   forget that key, and IDFM (the Navigo direct debit) goes to Navigo as Ulysse said on 18/12 */
+function learnFix(){if(S.settings.prelevFix===2)return 0;let n=0;
+  try{for(const k of Object.keys(S.learned))if(BARE_PREFIX.test(k)||(/^IDFM\b/.test(k)&&S.learned[k]!=="Navigo (Transport)")){delete S.learned[k];n++}
+    const nv=S.rules.find(r=>/SERVICE NAVIGO/.test(r.re));if(nv&&!/IDFM/.test(nv.re)){nv.re+="|IDFM";n++}
+    if(n)ruleCache=null}catch(e){}
+  S.settings.prelevFix=2;return n}
+function applyInbox(rows){let nOps=0,nCash=0,nFix=0,nPay=0;learnFix();
   for(const row of rows){const pl=row.payload||{};
     if(row.kind==="operations"&&row.created_at&&!(S.settings.macSyncAt>row.created_at))S.settings.macSyncAt=row.created_at; /* the Mac's own fetch takes its part of the day too */
     /* balances as the bank gives them (Mac fetch): {at, soldes:{"<account label>":amount}, dates:{"<account label>":"YYYY-MM-DD" read on}} */
@@ -1490,10 +1497,7 @@ async function inboxCheck(force){
     const x=r&&!r.error&&(r.data||[])[0];if(x&&x.payload&&x.payload.text!=null){const P=noteDiff(String(x.payload.text));if(P.add.length){addNoteItems(P.add);nCash+=P.add.length}nFix+=P.fixed}S.settings.noteFix=2}catch(e){}}
   if(rows.some(r=>r.kind==="liquide"))S.settings.noteFix=2;
   /* once: Apple Pay payments made abroad before amounts in other currencies were understood (25 kr. read as 25 €) */
-  /* one-time: announced direct debits were all learnt under "PRELEVEMENT EUROPEEN DE:"; forget that key, let IDFM go to Navigo */
-  if(S.settings.prelevFix!==1){try{let n=0;for(const k of Object.keys(S.learned))if(BARE_PREFIX.test(k)){delete S.learned[k];n++}
-    const nv=S.rules.find(r=>/SERVICE NAVIGO/.test(r.re));if(nv&&!/IDFM/.test(nv.re)){nv.re+="|IDFM";ruleCache=null;n++}
-    S.settings.prelevFix=1;if(n)commit()}catch(e){}}
+  if(learnFix())commit();
   if(S.settings.fxFix!==1){try{const P=S.tx.filter(t=>t.src==="applepay"&&t.pending&&!t.fx&&/^pay:\d+$/.test(t.id));let n=0;
     if(P.length){const r=await C.sb.from("budget_inbox").select("id,payload,created_at").eq("kind","paiement").in("id",P.map(t=>+t.id.slice(4)));
       if(r.error)throw r.error;for(const row of r.data||[]){const f=payTx(row),t=f&&f.fx&&P.find(x=>x.id===f.id);if(t){t.amount=f.amount;t.fx=f.fx;n++}}}
@@ -1732,7 +1736,7 @@ const newerOnline=t=>!!t&&ME.length>1000&&!t.includes(ME);
     const last=+(sessionStorage.getItem("budget.upd")||0);if(Date.now()-last<120000)return; /* never loop */
     sessionStorage.setItem("budget.upd",String(Date.now()));location.replace(location.pathname+"?v="+Date.now()+location.hash)};
   check();setInterval(check,600000);document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")check()})})();
-window.__budget={merchant,goodMerch,newerOnline,applyInbox,autoExcel,render,autoCover,dLong,ebTx,splitInfo,syncStale,savAsk,bilanOf,liveMonths,monthFlow,flowOf,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,autoPockets,isUpcoming,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
+window.__budget={learnFix,merchant,goodMerch,newerOnline,applyInbox,autoExcel,render,autoCover,dLong,ebTx,splitInfo,syncStale,savAsk,bilanOf,liveMonths,monthFlow,flowOf,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,autoPockets,isUpcoming,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
 })();
 </script>
 </body>

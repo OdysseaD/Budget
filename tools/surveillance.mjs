@@ -60,7 +60,9 @@ const view = await page.evaluate((inbox) => {
   if (inbox.length) { filed = B.applyInbox(inbox); B.invalidate(); }
   B.render();
   const txt = (id) => (document.getElementById(id)?.innerText || "").replace(/\n{2,}/g, "\n").trim();
-  return { waiting, filed, treasury: B.treasuryNow(), today: txt("tab-today"), date: txt("today") };
+  const m0 = new Date(Date.now() - 20 * 864e5).toISOString().slice(0, 10);
+  const prelevements = (B.allOps ? B.allOps() : []).filter((o) => /PRELEVEMENT/.test(o.label || "") && (o.date || "") >= m0).map((o) => `${o.date} ${String(o.label).replace(/^PRELEVEMENT EUROPEEN (\d+ )?DE: ?/, "").slice(0, 30)} ${o.amount} → ${o.cat}`);
+  return { waiting, filed, treasury: B.treasuryNow(), today: txt("tab-today"), date: txt("today"), prelevements };
 }, copy.inbox || []);
 await browser.close(); srv.close();
 
