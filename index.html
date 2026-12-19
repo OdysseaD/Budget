@@ -488,6 +488,14 @@ function pocketPanel(){const W=pocketOuts();if(!W.length)return "";
 
 /* ================= model: budget of a month ================= */
 function budgetOf(ym,name){const b=S.budgets[ym];if(b&&b[name]!=null)return num(b[name]);const c=S.categories.find(c=>c.name===name);return c?num(c.budget):0}
+/* a fixed charge that a pocket pays on its own (Charges maison: the syndic takes it once a quarter from the Co-pro pocket).
+   A month with a debit of that line plans the amount set for it; a month without one plans nothing on it, because that
+   month the money only goes into the pocket (its own line, e.g. "Poche Co-pro"). Read from the operations every month. */
+const debitIn=(ym,name)=>allOps().some(o=>o.d.slice(0,7)===ym&&o.cat===name&&o.amount<0);
+/* only months the bank feed covers: older months (typed in from the Excel file) keep their plan as it was */
+const bankIn=ym=>allOps().some(o=>o.d.slice(0,7)===ym&&o.acc!==CASH&&(accOf(o)||{}).type==="main");
+const noDebitMonth=(ym,name)=>{const c=S.categories.find(c=>c.name===name);return !!(c&&c.paidBy&&c.group==="fixes"&&!debitIn(ym,name)&&bankIn(ym))};
+const planOf=(ym,name)=>noDebitMonth(ym,name)?0:budgetOf(ym,name);
 const PACE=new Set(["pace"]);
 /* how far off the plan you are, in 4 steps (green, yellow, light red, red). It looks at where the month will end at the
    current pace; before the 8th the pace means little, so it looks at the share already spent (green under 40 %,
@@ -515,12 +523,12 @@ function monthTrack(ym){
   /* a pocket is money set aside in earlier months for this kind of expense (Casa for the house, Shopping…).
      What it pays first fills the category's plan; whatever it pays beyond the plan is covered by the pocket and does not
      count as overspending of this month's salary. The full amount stays visible ("total"). */
-  const rows=names.map(name=>{const c=S.categories.find(c=>c.name===name)||{group:"vie",pace:false};const budget=budgetOf(ym,name),total=r2(spent[name]||0),pk=r2(byPocket[name]||0);
+  const rows=names.map(name=>{const c=S.categories.find(c=>c.name===name)||{group:"vie",pace:false};const nd=noDebitMonth(ym,name),budget=planOf(ym,name),total=r2(spent[name]||0),pk=r2(byPocket[name]||0);
     const covered=r2(Math.min(Math.max(0,total-budget),pk)),reel=r2(total-covered);
     const proj=c.pace&&isCur?r2(Math.max(reel,(total-pk)/day*days+Math.min(pk,budget))):reel;
     let statut="ok";if(reel>budget+Math.max(2,budget*.05))statut="over";else if(proj>budget*1.1&&proj-budget>10)statut="risk";
     const niv=levelOf(reel,proj,budget,day,days,c.pace&&isCur);
-    return {name,group:c.group||"vie",budget,reel,total,covered,proj,reste:r2(budget-reel),pocket:pk,statut,niv,pace:!!c.pace}});
+    return {name,group:c.group||"vie",budget,nd,plan:budgetOf(ym,name),setAside:nd?budgetOf(ym,c.paidBy):0,by:nd?c.paidBy:"",reel,total,covered,proj,reste:r2(budget-reel),pocket:pk,statut,niv,pace:!!c.pace}});
   const sum=(g,k)=>r2(rows.filter(r=>r.group===g).reduce((s,r)=>s+r[k],0));
   const vie={budget:sum("vie","budget"),reel:sum("vie","reel"),proj:sum("vie","proj"),covered:sum("vie","covered"),pocket:sum("vie","pocket")};
   /* where the everyday spending was paid from: SG, Revolut (pockets included), cash. Full amounts, refunds deducted. */
@@ -773,9 +781,9 @@ function renderBudget(){
   const T=monthTrack(ym),adj=T.isCur?adjustments(T):[];
   const open=S.openCat&&S.openCat.ym===ym?S.openCat.name:null;
   const rowsOf=g=>T.rows.filter(r=>r.group===g).map(r=>`<div class="brow" data-cat="${esc(r.name)}"><div class="bl" data-det="${esc(r.name)}" role="button" tabindex="0" aria-expanded="${open===r.name}"><div class="t"><span class="chev${open===r.name?" on":""}" aria-hidden="true">›</span>${esc(r.name)} ${pillLv(r)}</div>
-    <div class="s">${money(r.total,true)} dépensés · ${r.reste< -Math.max(2,r.budget*.01)?`<b class="bad">${money(-r.reste)} de trop</b>`:r.reste<=Math.max(2,r.budget*.01)&&r.budget>0&&r.total>0?`pile le prévu`:`reste ${money(r.reste)}`}${r.pocket>0?` · ${Math.abs(r.pocket-r.total)<.01?"payé par une poche":"dont "+money(r.pocket)+" par une poche"}${r.covered>0?` (${money(r2(r.pocket-r.covered))} dans le prévu, ${money(r.covered)} en plus, hors budget)`:""}`:""}</div>
+    <div class="s">${r.nd?`Pas ${T.isCur?"encore ":""}de prélèvement ce mois-ci : rien à payer sur cette ligne${r.setAside>0?`. ${money(r.setAside)} mis de côté dans ${esc(r.by)}`:""}.`:`${money(r.total,true)} dépensés · ${r.reste< -Math.max(2,r.budget*.01)?`<b class="bad">${money(-r.reste)} de trop</b>`:r.reste<=Math.max(2,r.budget*.01)&&r.budget>0&&r.total>0?`pile le prévu`:`reste ${money(r.reste)}`}${r.pocket>0?` · ${Math.abs(r.pocket-r.total)<.01?"payé par une poche":"dont "+money(r.pocket)+" par une poche"}${r.covered>0?` (${money(r2(r.pocket-r.covered))} dans le prévu, ${money(r.covered)} en plus, hors budget)`:""}`:""}`}</div>
     ${bar(r.reel,r.budget,"l"+r.niv)}</div>
-    <label class="bi"><span>prévu</span><input class="bud" data-bud="${esc(r.name)}" type="number" step="1" inputmode="decimal" value="${r.budget}" aria-label="Prévu pour ${esc(r.name)}"></label></div>${open===r.name?catDetail(ym,r.name):""}`).join("");
+    <label class="bi"><span>${r.nd?"si prélèvement":"prévu"}</span><input class="bud" data-bud="${esc(r.name)}" type="number" step="1" inputmode="decimal" value="${r.nd?r.plan:r.budget}" aria-label="Prévu pour ${esc(r.name)}"></label></div>${open===r.name?catDetail(ym,r.name):""}`).join("");
   el.innerHTML=`
   <section class="panel sec" style="gap:10px">
     <div class="top"><h2>Ton budget de ${esc(monthLbl(ym).toLowerCase())}</h2>${monthPicker("bMonth",ym,ms)}</div>
@@ -1078,7 +1086,7 @@ function exportRows(ym){const M=S.settings.exportMap||{},cm=M.cats||{},vm=M.via|
     const via=o.cat==="Interne"?(vm.Interne||"Interne"):income?(vm.revenu||"n/a"):(vm[o.via]||o.via);
     const desc=cleanLabel(o)+(o.note&&!/^(Pas reconnu|Mouvement entre|Retrait d'espèces)/.test(o.note)?" - "+o.note:"");
     return [o.d.slice(8)+"/"+o.d.slice(5,7)+"/"+o.d.slice(0,4),desc,cm[o.cat]||o.cat,String(r2(income?o.amount:o.cat==="Interne"?Math.abs(o.amount):-o.amount)).replace(".",","),src,via]})}
-function budgetRows(ym){const M=S.settings.exportMap||{},cm=M.cats||{};return S.categories.map(c=>[cm[c.name]||c.name,String(budgetOf(ym,c.name)).replace(".",",")])}
+function budgetRows(ym){const M=S.settings.exportMap||{},cm=M.cats||{};return S.categories.map(c=>[cm[c.name]||c.name,String(planOf(ym,c.name)).replace(".",",")])}
 /* planned vs actual of each budget line, as the app counts them, for the "Budgeted / Actual" columns of the Excel tab.
    - fixed costs and everyday life: actual = everything spent in the category (pocket-paid included), "revenu" = the part
      the salary paid;
@@ -1761,7 +1769,7 @@ const newerOnline=t=>!!t&&ME.length>1000&&!t.includes(ME);
     const last=+(sessionStorage.getItem("budget.upd")||0);if(Date.now()-last<120000)return; /* never loop */
     sessionStorage.setItem("budget.upd",String(Date.now()));location.replace(location.pathname+"?v="+Date.now()+location.hash)};
   check();setInterval(check,600000);document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")check()})})();
-window.__budget={learnFix,merchant,goodMerch,newerOnline,applyInbox,autoExcel,exportLines,render,autoCover,dLong,ebTx,splitInfo,syncStale,savAsk,bilanOf,liveMonths,monthFlow,flowOf,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,autoPockets,isUpcoming,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
+window.__budget={planOf,budgetRows,learnFix,merchant,goodMerch,newerOnline,applyInbox,autoExcel,exportLines,render,autoCover,dLong,ebTx,splitInfo,syncStale,savAsk,bilanOf,liveMonths,monthFlow,flowOf,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,autoPockets,isUpcoming,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
 })();
 </script>
 </body>
