@@ -93,6 +93,16 @@ function fakeSB(store){
     S.learned["PRELEVEMENT EUROPEEN DE:"]="EDF (Electricity)";S.learned["IDFM"]="Travel & Transport";S.learned["MYSTERE SHOP"]="Courses";S.settings.prelevFix=1;
     S.rules.push({re:"SERVICE NAVIGO|COMUTITRE",cat:"Navigo (Transport)"});B.learnFix();
     ok(!S.learned["PRELEVEMENT EUROPEEN DE:"]&&!S.learned["IDFM"]&&S.learned["MYSTERE SHOP"]==="Courses"&&S.rules.some(r=>/IDFM/.test(r.re))&&S.settings.prelevFix===2,"one-time fix: bare prefix and wrong IDFM category forgotten, IDFM goes to Navigo, other merchants kept");
+  { const S=B.S,svT=S.tx.slice(),svA={...S.accounts},svM=S.settings.ebAcc,svF=S.settings.pocketDupFix;
+    S.accounts["#8d883a"]={name:"Co-pro",type:"pocket",bank:"revolut"};S.accounts["#d06250"]={name:"Selma",type:"pocket",bank:"revolut"};
+    S.settings.ebAcc={"l:Ulysse Demonio ...":"#8d883a","d0625035-6b82-42ed-8b73-2fc395ca756b":"#8d883a"};S.settings.pocketDupFix=0;
+    const row=(id,acc,amount,cover)=>({id,acc,bank:"Revolut",date:"2026-12-05",vdate:"2026-12-05",amount,currency:"EUR",label:"To EUR",cp:"",...(cover?{coverFor:cover}:{})});
+    S.tx.push(row("Revolut|R1","#af64f0",-500),row("Revolut|R1|dc01a9","#8d883a",500),row("Revolut|R1|c00971","#8d883a",500,["p1"]),
+      row("Revolut|R2","#af64f0",-250),row("Revolut|R2|fcddc7","#d06250",250),row("Revolut|R2|ca756b","#8d883a",250));
+    ok(B.ebAcc("d0625035-6b82-42ed-8b73-2fc395ca756b","Ulysse Demonio ...")==="#d06250","a pocket uid names its own account, whatever was learnt");
+    B.pocketDupFix();const co=S.tx.filter(t=>t.acc==="#8d883a"),se=S.tx.filter(t=>t.acc==="#d06250");
+    ok(co.length===1&&co[0].amount===500&&(co[0].coverFor||[])[0]==="p1"&&se.length===1&&S.tx.some(t=>t.id==="Revolut|R1")&&S.tx.some(t=>t.id==="Revolut|R2"),"one-time fix: each pocket keeps one side of each move, misfiled line goes back to its pocket, links kept");
+    S.tx.length=0;S.tx.push(...svT);for(const k of Object.keys(S.accounts))if(!(k in svA))delete S.accounts[k];S.settings.ebAcc=svM;S.settings.pocketDupFix=svF;B.invalidate(); }
     for(const k of Object.keys(S.learned))delete S.learned[k];Object.assign(S.learned,svL);S.rules.length=0;S.rules.push(...svR);S.settings.prelevFix=svF;B.invalidate(); }
   B.S.rules.length=0;B.S.rules.push(...sv);B.invalidate()}
  ok(["-1885.9","1885.9"].every(a=>B.classify({acc:"",amount:+a,label:"Balance migration to another region or legal entity",cp:""}).cat==="Interne"),"Revolut balance migration is an internal move, not spending or income");
@@ -173,11 +183,13 @@ function fakeSB(store){
   B.S.tx.splice(n0);B.invalidate()}
  ok(row("Charges copro").reel===450&&row("Charges copro").pocket===450,"bill covered by a pocket is marked as paid by the pocket");
  ok(row("Charges copro").budget===500&&!row("Charges copro").nd,"charges paid by a pocket: a month with the syndic debit plans the amount set");
- {const n0=B.S.tx.length;B.S.tx.push({id:"cm-oct",acc:"#aaa111",bank:"x",date:"2026-10-12",vdate:"2026-10-12",amount:-20,currency:"EUR",label:"SUPERMARCHE OCT",cp:""});B.invalidate();
+ {const n0=B.S.tx.length,b0=JSON.stringify(B.S.budgets),c0=B.S.categories.length;B.S.categories.push({name:"Poche Copro",group:"poches",budget:40});B.S.tx.push({id:"cm-oct",acc:"#aaa111",bank:"x",date:"2026-10-12",vdate:"2026-10-12",amount:-20,currency:"EUR",label:"SUPERMARCHE OCT",cp:""});B.invalidate();
   const r=B.monthTrack("2026-10").rows.find(r=>r.name==="Charges copro");
-  ok(r.budget===0&&r.nd&&r.plan===500&&B.budgetRows("2026-10").find(x=>x[0]==="Charges copro")[1]==="0","charges paid by a pocket: a month without a syndic debit plans nothing on that line (screen and Excel)");
+  ok(r.budget===40&&r.nd&&r.plan===500&&r.reel===0&&r.total===0&&B.budgetRows("2026-10").find(x=>x[0]==="Charges copro")[1]==="40","charges paid by a pocket: a month without a syndic debit shows the pocket's set-aside plan (screen and Excel), not spending");
+  B.S.tx.push({id:"cm-oct2",acc:"#ddd444",bank:"x",date:"2026-10-05",vdate:"2026-10-05",amount:40,currency:"EUR",label:"To EUR Copro",cp:""},{id:"cm-oct3",acc:"#ddd444",bank:"x",date:"2026-10-05",vdate:"2026-10-05",amount:40,currency:"EUR",label:"To EUR Copro",cp:""});B.invalidate();
+  const r2_=B.monthTrack("2026-10").rows.find(r=>r.name==="Charges copro");ok(r2_.reel===40&&r2_.total===0,"charges paid by a pocket: money put into the pocket shows as set aside, a doubled line never goes past the plan");
   ok(B.planOf("2026-06","Charges copro")===500,"charges paid by a pocket: a month the bank feed does not cover keeps its plan");
-  B.S.tx.splice(n0);B.invalidate()}
+  B.S.tx.splice(n0);B.S.categories.splice(c0);B.S.budgets=JSON.parse(b0);B.invalidate()}
  ok(T.vie.reel===92,"everyday spending = groceries + unknown (92, got "+T.vie.reel+")");
  ok(B.allOps().find(o=>o.id==="t6").check,"unknown operation goes to 'to check'");
  const tr=B.treasuryNow();

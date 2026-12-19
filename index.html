@@ -495,7 +495,12 @@ const debitIn=(ym,name)=>allOps().some(o=>o.d.slice(0,7)===ym&&o.cat===name&&o.a
 /* only months the bank feed covers: older months (typed in from the Excel file) keep their plan as it was */
 const bankIn=ym=>allOps().some(o=>o.d.slice(0,7)===ym&&o.acc!==CASH&&(accOf(o)||{}).type==="main");
 const noDebitMonth=(ym,name)=>{const c=S.categories.find(c=>c.name===name);return !!(c&&c.paidBy&&c.group==="fixes"&&!debitIn(ym,name)&&bankIn(ym))};
-const planOf=(ym,name)=>noDebitMonth(ym,name)?0:budgetOf(ym,name);
+/* that month the line is the money put into the pocket instead (Ulysse: a copro line always shows in the fixed costs) */
+const planOf=(ym,name)=>{if(!noDebitMonth(ym,name))return budgetOf(ym,name);const c=S.categories.find(c=>c.name===name);return budgetOf(ym,c.paidBy)};
+/* money put into that pocket in the month (moves in, not the Revolut migration), at most the plan: a doubled bank line never inflates it */
+const setAsideIn=(ym,name,plan)=>{const c=S.categories.find(c=>c.name===name)||{};
+  const got=S.tx.filter(t=>{const a=accOf(t)||{};return a.name===c.paidBy&&!a.ignore&&t.amount>0&&(t.date||t.vdate||"").slice(0,7)===ym&&!isMigration(t)}).reduce((x,t)=>x+num(t.amount),0);
+  return r2(Math.min(plan,got))};
 const PACE=new Set(["pace"]);
 /* how far off the plan you are, in 4 steps (green, yellow, light red, red). It looks at where the month will end at the
    current pace; before the 8th the pace means little, so it looks at the share already spent (green under 40 %,
@@ -524,11 +529,11 @@ function monthTrack(ym){
      What it pays first fills the category's plan; whatever it pays beyond the plan is covered by the pocket and does not
      count as overspending of this month's salary. The full amount stays visible ("total"). */
   const rows=names.map(name=>{const c=S.categories.find(c=>c.name===name)||{group:"vie",pace:false};const nd=noDebitMonth(ym,name),budget=planOf(ym,name),total=r2(spent[name]||0),pk=r2(byPocket[name]||0);
-    const covered=r2(Math.min(Math.max(0,total-budget),pk)),reel=r2(total-covered);
+    const covered=r2(Math.min(Math.max(0,total-budget),pk)),reel=nd?setAsideIn(ym,name,budget):r2(total-covered);
     const proj=c.pace&&isCur?r2(Math.max(reel,(total-pk)/day*days+Math.min(pk,budget))):reel;
     let statut="ok";if(reel>budget+Math.max(2,budget*.05))statut="over";else if(proj>budget*1.1&&proj-budget>10)statut="risk";
     const niv=levelOf(reel,proj,budget,day,days,c.pace&&isCur);
-    return {name,group:c.group||"vie",budget,nd,plan:budgetOf(ym,name),setAside:nd?budgetOf(ym,c.paidBy):0,by:nd?c.paidBy:"",reel,total,covered,proj,reste:r2(budget-reel),pocket:pk,statut,niv,pace:!!c.pace}});
+    return {name,group:c.group||"vie",budget,nd,plan:budgetOf(ym,name),setAside:nd?budget:0,by:nd?c.paidBy:"",reel,total,covered,proj,reste:r2(budget-reel),pocket:pk,statut,niv,pace:!!c.pace}});
   const sum=(g,k)=>r2(rows.filter(r=>r.group===g).reduce((s,r)=>s+r[k],0));
   const vie={budget:sum("vie","budget"),reel:sum("vie","reel"),proj:sum("vie","proj"),covered:sum("vie","covered"),pocket:sum("vie","pocket")};
   /* where the everyday spending was paid from: SG, Revolut (pockets included), cash. Full amounts, refunds deducted. */
@@ -781,9 +786,9 @@ function renderBudget(){
   const T=monthTrack(ym),adj=T.isCur?adjustments(T):[];
   const open=S.openCat&&S.openCat.ym===ym?S.openCat.name:null;
   const rowsOf=g=>T.rows.filter(r=>r.group===g).map(r=>`<div class="brow" data-cat="${esc(r.name)}"><div class="bl" data-det="${esc(r.name)}" role="button" tabindex="0" aria-expanded="${open===r.name}"><div class="t"><span class="chev${open===r.name?" on":""}" aria-hidden="true">›</span>${esc(r.name)} ${pillLv(r)}</div>
-    <div class="s">${r.nd?`Pas ${T.isCur?"encore ":""}de prélèvement ce mois-ci : rien à payer sur cette ligne${r.setAside>0?`. ${money(r.setAside)} mis de côté dans ${esc(r.by)}`:""}.`:`${money(r.total,true)} dépensés · ${r.reste< -Math.max(2,r.budget*.01)?`<b class="bad">${money(-r.reste)} de trop</b>`:r.reste<=Math.max(2,r.budget*.01)&&r.budget>0&&r.total>0?`pile le prévu`:`reste ${money(r.reste)}`}${r.pocket>0?` · ${Math.abs(r.pocket-r.total)<.01?"payé par une poche":"dont "+money(r.pocket)+" par une poche"}${r.covered>0?` (${money(r2(r.pocket-r.covered))} dans le prévu, ${money(r.covered)} en plus, hors budget)`:""}`:""}`}</div>
+    <div class="s">${r.nd?`Pas ${T.isCur?"encore ":""}de prélèvement du syndic ce mois-ci : ${money(r.reel)} mis de côté dans ${esc(r.by)}${r.reel<r.budget-0.01?` (${money(r.budget)} prévus)`:""}.`:`${money(r.total,true)} dépensés · ${r.reste< -Math.max(2,r.budget*.01)?`<b class="bad">${money(-r.reste)} de trop</b>`:r.reste<=Math.max(2,r.budget*.01)&&r.budget>0&&r.total>0?`pile le prévu`:`reste ${money(r.reste)}`}${r.pocket>0?` · ${Math.abs(r.pocket-r.total)<.01?"payé par une poche":"dont "+money(r.pocket)+" par une poche"}${r.covered>0?` (${money(r2(r.pocket-r.covered))} dans le prévu, ${money(r.covered)} en plus, hors budget)`:""}`:""}`}</div>
     ${bar(r.reel,r.budget,"l"+r.niv)}</div>
-    <label class="bi"><span>${r.nd?"si prélèvement":"prévu"}</span><input class="bud" data-bud="${esc(r.name)}" type="number" step="1" inputmode="decimal" value="${r.nd?r.plan:r.budget}" aria-label="Prévu pour ${esc(r.name)}"></label></div>${open===r.name?catDetail(ym,r.name):""}`).join("");
+    <label class="bi"><span>${r.nd?"mis de côté":"prévu"}</span><input class="bud" data-bud="${esc(r.nd?r.by:r.name)}" type="number" step="1" inputmode="decimal" value="${r.budget}" aria-label="Prévu pour ${esc(r.name)}"></label></div>${open===r.name?catDetail(ym,r.name):""}`).join("");
   el.innerHTML=`
   <section class="panel sec" style="gap:10px">
     <div class="top"><h2>Ton budget de ${esc(monthLbl(ym).toLowerCase())}</h2>${monthPicker("bMonth",ym,ms)}</div>
@@ -1498,7 +1503,7 @@ function learnFix(){if(S.settings.prelevFix===2)return 0;let n=0;
     const nv=S.rules.find(r=>/SERVICE NAVIGO/.test(r.re));if(nv&&!/IDFM/.test(nv.re)){nv.re+="|IDFM";n++}
     if(n)ruleCache=null}catch(e){}
   S.settings.prelevFix=2;return n}
-function applyInbox(rows){let nOps=0,nCash=0,nFix=0,nPay=0;learnFix();
+function applyInbox(rows){let nOps=0,nCash=0,nFix=0,nPay=0;learnFix();pocketDupFix();
   for(const row of rows){const pl=row.payload||{};
     if(row.kind==="operations"&&row.created_at&&!(S.settings.macSyncAt>row.created_at))S.settings.macSyncAt=row.created_at; /* the Mac's own fetch takes its part of the day too */
     /* balances as the bank gives them (Mac fetch): {at, soldes:{"<account label>":amount}, dates:{"<account label>":"YYYY-MM-DD" read on}} */
@@ -1526,7 +1531,7 @@ async function inboxCheck(force){
     const x=r&&!r.error&&(r.data||[])[0];if(x&&x.payload&&x.payload.text!=null){const P=noteDiff(String(x.payload.text));if(P.add.length){addNoteItems(P.add);nCash+=P.add.length}nFix+=P.fixed}S.settings.noteFix=2}catch(e){}}
   if(rows.some(r=>r.kind==="liquide"))S.settings.noteFix=2;
   /* once: Apple Pay payments made abroad before amounts in other currencies were understood (25 kr. read as 25 €) */
-  if(learnFix())commit();
+  if(learnFix()+pocketDupFix())commit();
   if(S.settings.fxFix!==1){try{const P=S.tx.filter(t=>t.src==="applepay"&&t.pending&&!t.fx&&/^pay:\d+$/.test(t.id));let n=0;
     if(P.length){const r=await C.sb.from("budget_inbox").select("id,payload,created_at").eq("kind","paiement").in("id",P.map(t=>+t.id.slice(4)));
       if(r.error)throw r.error;for(const row of r.data||[]){const f=payTx(row),t=f&&f.fx&&P.find(x=>x.id===f.id);if(t){t.amount=f.amount;t.fx=f.fx;n++}}}
@@ -1626,13 +1631,32 @@ async function autoExcel(today=TODAY){if(S.readOnly||xlAutoBusy)return;
 let syncPoll=null,syncing=false;
 /* the function gives the bank's account number (uid); the account it belongs to is learned from operations we already have
    (same ids as the Mac file), so SG, card and Revolut lines land in the right place */
-function ebAcc(uid,label){const M=S.settings.ebAcc||{};return M[uid]||M["l:"+label]||accKey(label)}
+/* a bank account uid starts with the account's own tag ("8d883a58-…" is #8d883a): that wins over anything learnt,
+   because a learnt label like "Ulysse Demonio ..." is shared by every Revolut pocket (it once filed them all on Co-pro) */
+const uidAcc=uid=>{const k="#"+String(uid||"").slice(0,6).toLowerCase();return uid&&S.accounts[k]?k:null};
+function ebAcc(uid,label){const M=S.settings.ebAcc||{};return uidAcc(uid)||M[uid]||M["l:"+label]||accKey(label)}
 const hasTag=l=>/#[0-9a-z]{4,}\s*$/i.test(String(l||""));
 /* learnt only for accounts without a "#xxxxxx" label, and never from the other side of a transfer (same id, opposite sign):
    that is how every Revolut pocket once ended up on the main account */
 function ebLearn(rows){const M=S.settings.ebAcc||(S.settings.ebAcc={}),by=new Map(S.tx.map(t=>[t.id,t]));
   for(const r of rows){if(hasTag(r.compte))continue;const t=by.get(r.id);if(!t||Math.sign(num(t.amount))!==Math.sign(num(r.montant)))continue;
     if(r.uid&&!M[r.uid])M[r.uid]=t.acc;if(r.compte&&!M["l:"+r.compte])M["l:"+r.compte]=t.acc}}
+const baseId=id=>String(id).replace(/\|[0-9a-z]{6}$/i,"");
+const otherSide=(id,acc,amount)=>S.tx.some(t=>t.id!==id&&t.acc===acc&&Math.abs(t.amount-amount)<0.005&&baseId(t.id)===baseId(id)&&t.id!==baseId(id));
+/* one-time: after Revolut's 02/12 migration and the new consent, the other side of a move was filed twice (old and new pocket
+   uid) and lines whose uid was unknown went to Co-pro. Put each line on the account its uid names, then keep one per side. */
+function pocketDupFix(){if(S.settings.pocketDupFix===1)return 0;let n=0;
+  try{const M=S.settings.ebAcc||{},uids=Object.keys(M).filter(u=>/^[0-9a-f-]{36}$/i.test(u));
+    for(const u of uids){const k=uidAcc(u);if(k&&M[u]!==k){M[u]=k;n++}}
+    for(const t of S.tx){const m=String(t.id).match(/\|([0-9a-z]{6})$/i);if(!m||t.bank!=="Revolut")continue;
+      const u=uids.find(x=>x.toLowerCase().endsWith(m[1].toLowerCase())),k=u&&uidAcc(u);if(k&&k!==t.acc){t.acc=k;n++}}
+    const keep=new Map(),drop=new Set();
+    for(const t of S.tx){if(!/\|[0-9a-z]{6}$/i.test(t.id))continue;const g=baseId(t.id)+"~"+t.acc+"~"+r2(t.amount),o=keep.get(g);
+      if(!o){keep.set(g,t);continue}
+      for(const f of ["cat","note","checked","coverFor","pocketCover"])if(t[f]!=null&&o[f]==null)o[f]=t[f];drop.add(t.id);
+      for(const x of S.tx){if(x.pocketCover&&x.pocketCover.from===t.id)x.pocketCover.from=o.id;if(Array.isArray(x.coverFor))x.coverFor=x.coverFor.map(i=>i===t.id?o.id:i)}}
+    if(drop.size){S.tx=S.tx.filter(t=>!drop.has(t.id));n+=drop.size}}catch(e){}
+  S.settings.pocketDupFix=1;return n}
 /* rows fetched by the server, filed exactly like the Mac does it (budget_sync.py): the account comes from its label
    ("… #af64f0"); Revolut gives both sides of a move between accounts the same reference, so a known id on another
    account with the opposite sign is the other side: it keeps its own id "<id>|<last 6 of the account uid>". */
@@ -1640,6 +1664,8 @@ function ebTx(rows){ebLearn(rows);const day=iso(new Date()),known=new Map(S.tx.m
   for(const r of rows){let id=String(r.id||"");if(!id)continue;const acc=hasTag(r.compte)?accKey(r.compte):ebAcc(r.uid,r.compte),amount=r2(num(r.montant));
     const k=known.get(id);if(k&&k.acc!==acc&&(num(k.amount)>=0?1:-1)===-(amount>=0?1:-1)&&r.uid)id=id+"|"+String(r.uid).slice(-6);
     if(known.has(id))continue;
+    /* the same side of a move already filed under the pocket's older uid (bank consent renewed): same line, skip it */
+    if(id.includes("|")&&otherSide(id,acc,amount))continue;
     const t={id,acc,bank:r.banque||"",date:r.date||"",vdate:r.date_valeur||"",amount,currency:r.devise||"EUR",label:r.libelle||"",cp:r.contrepartie||"",fetched:r.recupere_le||day};
     if(!(t.date||t.vdate))continue;known.set(id,t);out.push(t)}
   return out}
@@ -1769,7 +1795,7 @@ const newerOnline=t=>!!t&&ME.length>1000&&!t.includes(ME);
     const last=+(sessionStorage.getItem("budget.upd")||0);if(Date.now()-last<120000)return; /* never loop */
     sessionStorage.setItem("budget.upd",String(Date.now()));location.replace(location.pathname+"?v="+Date.now()+location.hash)};
   check();setInterval(check,600000);document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")check()})})();
-window.__budget={planOf,budgetRows,learnFix,merchant,goodMerch,newerOnline,applyInbox,autoExcel,exportLines,render,autoCover,dLong,ebTx,splitInfo,syncStale,savAsk,bilanOf,liveMonths,monthFlow,flowOf,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,autoPockets,isUpcoming,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
+window.__budget={pocketDupFix,ebAcc,planOf,budgetRows,learnFix,merchant,goodMerch,newerOnline,applyInbox,autoExcel,exportLines,render,autoCover,dLong,ebTx,splitInfo,syncStale,savAsk,bilanOf,liveMonths,monthFlow,flowOf,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,autoPockets,isUpcoming,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
 })();
 </script>
 </body>
