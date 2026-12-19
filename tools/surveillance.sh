@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Morning check, one command: asks GitHub to fetch a fresh sealed copy (workflow "Bank sync health"), downloads it,
 # and opens the app headless on it (tools/surveillance.mjs). Prints the health answer, then what the home screen shows.
-#   bash tools/surveillance.sh <private key .pem>
+#   bash tools/surveillance.sh <private key .pem> [--bilan AAAA-MM]   (monthly review: adds the month's figures)
 set -euo pipefail
 KEY="${1:?chemin de la clé privée}"; R=odyssead/budget; W=health.yml; D="$(mktemp -d)"
 cd "$(dirname "$0")/.."
@@ -19,5 +19,5 @@ gh api "repos/$R/actions/jobs/$job/logs" > "$D/log.txt"
 sed -n 's/^.*COPIE-SCELLEE //p' "$D/log.txt" | sed -n 1p > "$D/copie.json"
 [ -s "$D/copie.json" ] || { echo "Pas de copie scellée dans ce run (fonction pas encore mise à jour ?)"; exit 1; }
 echo "== Ce que l'appli affiche =="
-node tools/surveillance.mjs "$D/copie.json" "$KEY"
+node tools/surveillance.mjs "$D/copie.json" "$KEY" "${@:2}"
 rm -rf "$D"
