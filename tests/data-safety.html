@@ -396,11 +396,16 @@ function fakeSB(store){
  ok(JSON.parse(localStorage.getItem(KEY)).tx.length===saved.tx.length,"mailbox: nothing added twice");
  {const B=w.__budget,n=()=>store.inbox.filter(r=>r.kind==="export"&&r.payload.month==="2026-11").length;
   await B.autoExcel("2026-12-03");const a=n();await B.autoExcel("2026-12-06");const b=n();await B.autoExcel("2026-12-07");const c=n();
-  ok(a===0&&b===1&&c===1&&B.S.settings.xlAuto["2026-11"],"Excel: last month sent to the Mac once, from the 5th");}
+  ok(a===0&&b===1&&c===1&&B.S.settings.xlAuto["2026-11"],"Excel: last month sent to the Mac once, from the 5th");
+  const m10=()=>store.inbox.filter(r=>r.kind==="export"&&r.payload.month==="2026-10").length,x0=m10();
+  B.S.settings.xlAuto["2026-10"]="2026-12-16T18:14:17.157Z";await B.autoExcel("2026-12-20");const x1=m10();await B.autoExcel("2026-12-21");const x2=m10();
+  ok(x1===x0+1&&x2===x1&&B.S.settings.xlAuto["2026-10"]>"2026-12-19","Excel: a month written before planned/actual columns is sent again, once");}
  d.querySelector('[data-tab="budget"]').click();await wait(200);
  d.getElementById("expMac").click();await wait(300);
  const er=store.inbox.find(r=>r.kind==="export"&&r.payload.month==="2026-11");
  ok(er&&er.payload.ops.length>0&&er.payload.budgets.length>0,"one click asks the Mac to fill the Excel tab, with the month's rows");
+ {const L=er.payload.lignes||[],g=k=>L.filter(l=>l.groupe===k);
+  ok(g("fixes").length+g("vie").length>0&&L.every(l=>typeof l.prevu==="number"&&typeof l.reel==="number")&&g("revenus").length===2,"Excel: planned and actual of each budget line go with the request");}
  d.querySelector('[data-tab="today"]').click();await wait(200);
  d.getElementById("syncNow").click();await wait(300);d.getElementById("syncNow").click();await wait(300);
  ok(store.inbox.filter(r=>r.kind==="sync"&&!r.done_at).length===1,"'sync now' asks the Mac once, even if pressed twice");

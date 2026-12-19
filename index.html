@@ -1079,6 +1079,27 @@ function exportRows(ym){const M=S.settings.exportMap||{},cm=M.cats||{},vm=M.via|
     const desc=cleanLabel(o)+(o.note&&!/^(Pas reconnu|Mouvement entre|Retrait d'espèces)/.test(o.note)?" - "+o.note:"");
     return [o.d.slice(8)+"/"+o.d.slice(5,7)+"/"+o.d.slice(0,4),desc,cm[o.cat]||o.cat,String(r2(income?o.amount:o.cat==="Interne"?Math.abs(o.amount):-o.amount)).replace(".",","),src,via]})}
 function budgetRows(ym){const M=S.settings.exportMap||{},cm=M.cats||{};return S.categories.map(c=>[cm[c.name]||c.name,String(budgetOf(ym,c.name)).replace(".",",")])}
+/* planned vs actual of each budget line, as the app counts them, for the "Budgeted / Actual" columns of the Excel tab.
+   - fixed costs and everyday life: actual = everything spent in the category (pocket-paid included), "revenu" = the part
+     the salary paid;
+   - pockets: actual = the top-ups seen this month. The bank line ("To EUR …") rarely names the pocket: a line naming it
+     counts, otherwise, in the first 5 days, a line of exactly the planned amount;
+   - savings: what left the salary for it (life insurance, round-ups). */
+function exportLines(ym){const T=monthTrack(ym),F=monthFlow(ym),ops=allOps().filter(o=>o.d.slice(0,7)===ym),lines=[];
+  for(const r of T.rows){const c=S.categories.find(c=>c.name===r.name)||{};lines.push({nom:r.name,groupe:r.group,prevu:r.budget,reel:r.total,revenu:r2(Math.max(0,r.total-r.pocket)),poche:!!c.paidBy})}
+  const words=s=>norm(s).split(/[^A-Z0-9]+/).filter(w=>w.length>=3&&!/^(POCHE|FOND|FONDO|FUND|EUR)$/.test(w));
+  const tops=ops.filter(o=>o.cat==="Interne"&&o.amount<0&&(accOf(o)||{}).type==="main"&&(accOf(o)||{}).bank==="revolut"&&/^TO EUR/.test(norm(o.label))),used=new Set();
+  const pk=S.categories.filter(c=>c.group==="poches"),got={};
+  for(const c of pk){const own=ops.filter(o=>o.cat===c.name&&o.amount<0);if(own.length){got[c.name]=r2(-own.reduce((s,o)=>s+o.amount,0));continue}
+    const w=words(c.name),hit=tops.filter(o=>!used.has(o)&&w.length&&words(o.label).some(x=>w.includes(x)));
+    if(hit.length){hit.forEach(o=>used.add(o));got[c.name]=r2(-hit.reduce((s,o)=>s+o.amount,0))}}
+  for(const c of pk){if(c.name in got)continue;const b=budgetOf(ym,c.name),o=tops.find(o=>!used.has(o)&&+o.d.slice(8,10)<=5&&Math.abs(-o.amount-b)<.005);
+    if(b>0&&o){used.add(o);got[c.name]=r2(-o.amount)}}
+  for(const c of pk)lines.push({nom:c.name,groupe:"poches",prevu:budgetOf(ym,c.name),reel:got[c.name]||0});
+  for(const c of S.categories.filter(c=>c.group==="epargne"))
+    lines.push({nom:c.name,groupe:"epargne",prevu:budgetOf(ym,c.name),reel:r2(-ops.filter(o=>o.cat===c.name&&o.via==="Salaire"&&o.amount<0).reduce((s,o)=>s+o.amount,0))});
+  lines.push({nom:"Salaire",groupe:"revenus",prevu:F.sal,reel:F.sal},{nom:"Autres revenus",groupe:"revenus",prevu:0,reel:F.other});
+  return lines}
 const tsv=rows=>rows.map(r=>r.map(x=>String(x).replace(/[\t\r\n]+/g," ")).join("\t")).join("\n");
 async function copyText(t,what){try{await navigator.clipboard.writeText(t);toast(what+" copiées : colle dans Excel")}catch(e){download("budget-"+Date.now()+".tsv",t,"text/tab-separated-values");toast("Copie impossible ici : fichier téléchargé")}}
 /* ================= income tax: is the withholding rate right? (no AI, nothing leaves the app) ================= */
@@ -1579,13 +1600,17 @@ async function linkMac(){
   catch(e){toast("Liaison impossible : la boîte aux lettres n'est pas encore installée dans Supabase.");return}
   C.macToken=token;renderCloudZone();try{await navigator.clipboard.writeText(token);toast("Code du Mac copié")}catch(e){}}
 async function requestExport(ym,quiet){
-  try{const r=await C.sb.from("budget_inbox").insert({user_id:C.user.id,kind:"export",payload:{month:ym,label:monthLbl(ym),requested_at:new Date().toISOString(),ops:exportRows(ym),budgets:budgetRows(ym)}});if(r.error)throw r.error;
+  try{const r=await C.sb.from("budget_inbox").insert({user_id:C.user.id,kind:"export",payload:{month:ym,label:monthLbl(ym),requested_at:new Date().toISOString(),ops:exportRows(ym),budgets:budgetRows(ym),lignes:exportLines(ym)}});if(r.error)throw r.error;
     if(!quiet)toast("Demande envoyée : ton Mac remplit l'onglet dans l'heure");loadExports();return true}
   catch(e){if(!quiet)toast("Envoi impossible : "+(e&&e.message||"réessaie"));return false}}
 /* The Excel tracker is an archive fed by the app: from the 5th (late card debits are in by then), last month is sent
    once on its own; the Mac writes it into the "MMAA Appli" tab. The button stays for sending a month again. */
-let xlAutoBusy=false;
-async function autoExcel(today=TODAY){if(S.readOnly||xlAutoBusy||+today.slice(8,10)<5)return;const ym=addMonths(today.slice(0,7),-1),x=S.settings.xlAuto||{};
+let xlAutoBusy=false;const XL_LIGNES="2026-12-19T00";
+async function autoExcel(today=TODAY){if(S.readOnly||xlAutoBusy)return;
+  /* once: months already written before the tab kept its "Budgeted / Actual" columns are written again */
+  const old=Object.keys(S.settings.xlAuto||{}).filter(m=>S.settings.xlAuto[m]<XL_LIGNES).sort();
+  if(old.length){xlAutoBusy=true;try{let ok=true;for(const m of old)ok=ok&&await requestExport(m,true);if(ok){for(const m of old)S.settings.xlAuto[m]=new Date().toISOString();commit()}}finally{xlAutoBusy=false}return}
+  if(+today.slice(8,10)<5)return;const ym=addMonths(today.slice(0,7),-1),x=S.settings.xlAuto||{};
   if(ym<"2026-11"||x[ym]||!allOps().some(o=>o.d.slice(0,7)===ym))return;
   xlAutoBusy=true;try{if(await requestExport(ym,true)){S.settings.xlAuto={...(S.settings.xlAuto||{}),[ym]:new Date().toISOString()};commit()}}finally{xlAutoBusy=false}}
 /* "Synchroniser maintenant": like Anna's app, a small Supabase function ("bank", supabase/functions/bank) asks the bank
@@ -1736,7 +1761,7 @@ const newerOnline=t=>!!t&&ME.length>1000&&!t.includes(ME);
     const last=+(sessionStorage.getItem("budget.upd")||0);if(Date.now()-last<120000)return; /* never loop */
     sessionStorage.setItem("budget.upd",String(Date.now()));location.replace(location.pathname+"?v="+Date.now()+location.hash)};
   check();setInterval(check,600000);document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")check()})})();
-window.__budget={learnFix,merchant,goodMerch,newerOnline,applyInbox,autoExcel,render,autoCover,dLong,ebTx,splitInfo,syncStale,savAsk,bilanOf,liveMonths,monthFlow,flowOf,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,autoPockets,isUpcoming,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
+window.__budget={learnFix,merchant,goodMerch,newerOnline,applyInbox,autoExcel,exportLines,render,autoCover,dLong,ebTx,splitInfo,syncStale,savAsk,bilanOf,liveMonths,monthFlow,flowOf,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,autoPockets,isUpcoming,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
 })();
 </script>
 </body>
