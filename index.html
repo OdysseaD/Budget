@@ -573,7 +573,9 @@ function treasuryNow(){
   const BB=S.settings.bankBal;if(BB&&BB.by&&BB.at){const E=Object.entries(BB.by).filter(([k])=>S.accounts[k]&&!S.accounts[k].ignore);
     /* a balance read earlier (SG: once a week) is brought up to date with the bank lines booked since the day it was read
        (SG gives the previous evening's balance: lines of that day count; Revolut gives the live balance: they don't) */
-    const D=BB.dates||{},atDay=iso(new Date(BB.at)),old=k=>D[k]&&D[k]<atDay,from=k=>S.accounts[k].bank==="sg"?D[k]:iso(new Date(parse(D[k]).getTime()+864e5));
+    const D=BB.dates||{},SI=BB.since||{},atDay=iso(new Date(BB.at)),frozen=k=>S.accounts[k].bank==="sg"&&SI[k]&&D[k]&&SI[k]<D[k],
+      old=k=>(D[k]&&D[k]<atDay)||frozen(k),from=k=>S.accounts[k].bank==="sg"?(frozen(k)?SI[k]:D[k]):iso(new Date(parse(D[k]).getTime()+864e5));
+    /* SG balance unchanged since an earlier read while lines were booked: SG had not applied them yet, count them from the day it last changed */
     const upd=k=>old(k)?S.tx.filter(t=>t.acc===k&&isEur(t)&&t.src!=="applepay"&&!isUpcoming(t)&&(t.vdate||t.date)>=from(k)).reduce((x,t)=>x+num(t.amount),0):0;
     const bal=f=>E.filter(([k])=>f(S.accounts[k])).reduce((x,[k,v])=>x+num(v)+upd(k),0);
     const since=f=>S.tx.filter(t=>{if(!(t.src==="applepay"&&t.pending&&!t.fx&&f(A(t))))return false;const k=t.acc;return old(k)?t.date>=from(k):!!t.at&&t.at>BB.at}).reduce((x,t)=>x+num(t.amount),0);
@@ -1486,7 +1488,10 @@ function applyInbox(rows){let nOps=0,nCash=0,nFix=0,nPay=0;learnFix();pocketDupF
   for(const row of rows){const pl=row.payload||{};
     if(row.kind==="operations"&&row.created_at&&!(S.settings.macSyncAt>row.created_at))S.settings.macSyncAt=row.created_at; /* the Mac's own fetch takes its part of the day too */
     /* balances as the bank gives them (Mac fetch): {at, soldes:{"<account label>":amount}, dates:{"<account label>":"YYYY-MM-DD" read on}} */
-    if(row.kind==="operations"&&pl.soldes&&pl.at&&!((S.settings.bankBal||{}).at>pl.at)){const O=S.settings.bankBal||{},by={...(O.by||{})},dates={...(O.dates||{})};for(const [l,v] of Object.entries(pl.soldes))by[ebAcc("",l)]=r2(num(v));for(const [l,v] of Object.entries(pl.dates||{}))dates[ebAcc("",l)]=String(v).slice(0,10);S.settings.bankBal={at:pl.at,by,dates}}
+    if(row.kind==="operations"&&pl.soldes&&pl.at&&!((S.settings.bankBal||{}).at>pl.at)){const O=S.settings.bankBal||{},by={...(O.by||{})},dates={...(O.dates||{})},since={...(O.since||{})};for(const [l,v] of Object.entries(pl.soldes))by[ebAcc("",l)]=r2(num(v));for(const [l,v] of Object.entries(pl.dates||{}))dates[ebAcc("",l)]=String(v).slice(0,10);
+      /* since = day the balance last changed: SG can give the same balance for days after it has booked lines (weekend) */
+      for(const k of Object.keys(by)){if(O.by&&O.by[k]!=null&&Math.abs(O.by[k]-by[k])<0.005&&(since[k]||(O.dates||{})[k]))since[k]=since[k]||O.dates[k];else since[k]=dates[k]}
+      S.settings.bankBal={at:pl.at,by,dates,since}}
     else if(row.kind==="operations"&&pl.at&&pl.source==="serveur"&&S.settings.bankBal&&!(S.settings.bankBal.at>pl.at))S.settings.bankBal.at=pl.at;
     if(row.kind==="operations"&&Array.isArray(pl.rows)){const p=planMerge({tx:ebTx(pl.rows)});if(p.tx.length){S.tx.push(...p.tx);nOps+=p.tx.length}
       S.settings.serverSync={at:row.created_at||pl.at,n:pl.rows.length,errors:(pl.errors||[]).map(e=>e.bank+" "+(e.account||""))}}
