@@ -221,6 +221,12 @@ function fakeSB(store){
    {id:"sgw0",acc:"#aaa111",bank:"x",date:"2026-12-01",vdate:"2026-12-01",amount:-7,currency:"EUR",label:"CARTE X1 AVANT",cp:""},
    {id:"pay:x2",acc:"#aaa111",bank:"applepay",date:"2026-12-08",vdate:"",amount:-6,currency:"EUR",label:"CAFE",cp:"",src:"applepay",pending:true,at:"2026-12-08T09:00:00Z"});B.invalidate();
   const tw=B.treasuryNow();B.S.tx.splice(-3);B.invalidate();ok(tw.sg===365.5-15-6&&tw.revolut===1.13,"weekly SG balance brought up to date with SG lines and Apple Pay since (got "+tw.sg+")");
+  // SG gave the same balance for days (weekend) while lines were booked: counted from the day the balance last changed
+  B.S.settings.bankBal={at:"2026-12-09T07:01:00Z",by:{"#aaa111":365.5,"#bbb222":5.13},dates:{"#aaa111":"2026-12-09","#bbb222":"2026-12-09"},since:{"#aaa111":"2026-12-07","#bbb222":"2026-12-09"}};
+  B.S.tx.push({id:"sgf1",acc:"#aaa111",bank:"x",date:"2026-12-07",vdate:"2026-12-07",amount:-57.56,currency:"EUR",label:"PRELEVEMENT EUROPEEN 1 DE: IDFM",cp:""},
+   {id:"sgf0",acc:"#aaa111",bank:"x",date:"2026-12-06",vdate:"2026-12-06",amount:-9,currency:"EUR",label:"CARTE X1 AVANT",cp:""});B.invalidate();
+  const tf=B.treasuryNow();B.S.settings.bankBal.since["#aaa111"]="2026-12-09";B.invalidate();const tg=B.treasuryNow();B.S.tx.splice(-2);B.invalidate();
+  ok(Math.abs(tf.sg-(365.5-57.56))<0.005&&tg.sg===365.5,"SG balance frozen since an earlier day: lines booked since then are taken off; a balance that just changed is used as it is (got "+tf.sg+" / "+tg.sg+")");
   delete B.S.settings.bankBal;
   {const ago=h=>new Date(Date.now()-h*36e5).toISOString();ok(!B.syncStale(ago(1))&&!B.syncStale(ago(9.5))&&!B.syncStale(ago(15.5))&&B.syncStale(ago(17))&&!B.syncStale(null),"bank sync (server, 8 h and 17 h) silent past a run is flagged, never between two normal runs")}
   B.S.tx.splice(n0);delete B.S.accounts["#c04c7b"];delete B.S.accounts["#abc123"];delete B.S.accounts["#abd124"];B.invalidate()}
