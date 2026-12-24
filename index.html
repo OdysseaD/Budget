@@ -1488,7 +1488,8 @@ async function cloudInit(){
   window.addEventListener("focus",resync);window.addEventListener("online",resync);
   /* the phone app coming back from the background fires no "focus" on iPhone: without this, Apple Pay payments made
      while it sat in the background only appeared once the app was fully closed and reopened */
-  document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){inboxAt=0;resync()}});
+  C.visibleAt=Date.now();setTimeout(render,180500);
+  document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){C.visibleAt=Date.now();setTimeout(render,180500);inboxAt=0;resync()}});
   await cloudStart();
 }
 /* Starting the online account can fail for a moment: the Dock app or the phone app opening before the network is up
@@ -1587,7 +1588,7 @@ async function inboxCheck(force){
   try{const since=new Date(Date.now()-3*864e5).toISOString(),seen=new Set(S.settings.paySeen||[]);
     const r=await C.sb.from("budget_inbox").select("id,kind,payload,created_at").eq("kind","paiement").not("done_at","is",null).gte("created_at",since).order("id");
     if(!r.error)for(const x of r.data||[])if(!seen.has("pay:"+x.id)&&!S.tx.some(t=>t.id==="pay:"+x.id)&&!rows.some(y=>y.id===x.id))rows.push({...x,again:true})}catch(e){}
-  C.inbox="ok";let nOps=0,nCash=0,nPay=0,nFix=noteRepair();const ids=[];
+  C.inbox="ok";C.inboxOk=Date.now();let nOps=0,nCash=0,nPay=0,nFix=noteRepair();const ids=[];
   /* once: re-read the last note already received with the new reader, so lines an older version misread (dates, headings,
      withdrawals) are put right and the ones it missed are added */
   if(S.settings.noteFix!==2&&!rows.some(r=>r.kind==="liquide")){try{const r=await C.sb.from("budget_inbox").select("payload,created_at").eq("kind","liquide").order("id",{ascending:false}).limit(1);
@@ -1599,7 +1600,7 @@ async function inboxCheck(force){
     if(P.length){const r=await C.sb.from("budget_inbox").select("id,payload,created_at").eq("kind","paiement").in("id",P.map(t=>+t.id.slice(4)));
       if(r.error)throw r.error;for(const row of r.data||[]){const f=payTx(row),t=f&&f.fx&&P.find(x=>x.id===f.id);if(t){t.amount=f.amount;t.fx=f.fx;n++}}}
     S.settings.fxFix=1;if(n){commit();toast(plural(n,"paiement à l'étranger remis en euros","paiements à l'étranger remis en euros"))}}catch(e){}}
-  if(!rows.length){if(nFix||nCash){commit();toast("Note liquide relue : "+(nFix?plural(nFix,"ligne corrigée","lignes corrigées"):"")+(nFix&&nCash?", ":"")+(nCash?plural(nCash,"ligne ajoutée","lignes ajoutées"):""))}return}
+  if(!rows.length){if(nFix||nCash){commit();toast("Note liquide relue : "+(nFix?plural(nFix,"ligne corrigée","lignes corrigées"):"")+(nFix&&nCash?", ":"")+(nCash?plural(nCash,"ligne ajoutée","lignes ajoutées"):""))}else if(syncStale((S.settings.bankBal||{}).at))render();return}
   const bbAt0=(S.settings.bankBal||{}).at;rows.forEach(r=>{if(!r.again)ids.push(r.id)});
   const n=applyInbox(rows);nOps+=n.nOps;nCash+=n.nCash;nFix+=n.nFix;nPay+=n.nPay;
   /* a bank reading with nothing new still changes "read at": the screen must show it (no more "pas relue" right after a sync) */
@@ -1770,7 +1771,10 @@ function autoSync(){const b=S.settings.bankSync;if(!b||!b.at||slotTaken())return
 const hm=d=>new Date(d).toLocaleString("fr-FR",{weekday:"short",hour:"2-digit",minute:"2-digit"});
 /* the server reads the banks at 8 h and 17 h (Paris): the longest normal gap is 17 h → 8 h, 15 h. Past 16.5 h without news
    a run was missed. Balances then only move with Apple Pay, so money coming in (a pocket move) is missing. */
-function syncStale(at){if(!at)return false;const t=Date.parse(at);if(isNaN(t))return false;return (Date.now()-t)/36e5>16.5}
+/* right after the app is opened or comes back from the background, the morning sync may be waiting in the mailbox:
+   no "not read" warning until the mailbox has been read since then (or 3 minutes have passed, e.g. offline) */
+const bankSettled=()=>(C.inbox==="ok"&&(C.inboxOk||0)>=(C.visibleAt||0))||Date.now()-(C.visibleAt||0)>180000;
+function syncStale(at){if(!at)return false;const t=Date.parse(at);if(isNaN(t))return false;return (Date.now()-t)/36e5>16.5&&bankSettled()}
 function bankWarn(){const b=S.settings.bankSync;if(!b)return "";const w=[];
   for(const l of b.links||[]){if(l.status==="expired")w.push(`L'accès ${l.bank} a expiré : il faut le renouveler.`);
     else if(l.valid_until&&Date.parse(l.valid_until)-Date.now()<30*864e5)w.push(`L'accès ${l.bank} expire le ${dLong(String(l.valid_until).slice(0,10))} : pense à le renouveler.`)}
@@ -1858,7 +1862,7 @@ const newerOnline=t=>!!t&&ME.length>1000&&!t.includes(ME);
     const last=+(sessionStorage.getItem("budget.upd")||0);if(Date.now()-last<120000)return; /* never loop */
     sessionStorage.setItem("budget.upd",String(Date.now()));location.replace(location.pathname+"?v="+Date.now()+location.hash)};
   check();setInterval(check,600000);document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")check()})})();
-window.__budget={pocketLinks,pocketBal,envelopeLeft,isEnvelope,pocketDupFix,ebAcc,planOf,budgetRows,learnFix,merchant,goodMerch,newerOnline,applyInbox,autoExcel,exportLines,render,autoCover,dLong,ebTx,splitInfo,syncStale,savAsk,bilanOf,liveMonths,monthFlow,flowOf,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,autoPockets,isUpcoming,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
+window.__budget={C,pocketLinks,pocketBal,envelopeLeft,isEnvelope,pocketDupFix,ebAcc,planOf,budgetRows,learnFix,merchant,goodMerch,newerOnline,applyInbox,autoExcel,exportLines,render,autoCover,dLong,ebTx,splitInfo,syncStale,savAsk,bilanOf,liveMonths,monthFlow,flowOf,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,autoPockets,isUpcoming,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
 })();
 </script>
 </body>
