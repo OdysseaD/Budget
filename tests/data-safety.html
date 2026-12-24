@@ -135,6 +135,16 @@ function fakeSB(store){
   ok(B.isSharedCat(sn)&&!PB2.sets.some(x=>x.name===sn)&&PB2.shared.some(x=>x.name===sn&&x.amount===250),"shared pocket top-up is not counted as taken from the month");
   const RV=B.prepRevolut("2026-12",PB2,{Courses:300},null);
   ok(RV.total%5===0&&RV.lines.some(l=>l.name===sn&&l.amount===250)&&RV.total>=250,"transfer to Revolut includes the shared pocket top-up, rounded to 5 (got "+RV.total+")");
+  {const bb=B.S.settings.bankBal,a0=JSON.stringify(B.S.accounts),T=new Date().toISOString(),day=T.slice(0,10);
+   B.S.accounts["#eee555"]={name:"Courses",type:"pocket",bank:"revolut",auto:true};B.S.accounts["#eee556"]={name:"Poche #eee556",type:"pocket",bank:"revolut",auto:true};
+   B.S.settings.bankBal={at:T,by:{"#eee555":0,"#eee556":900},dates:{"#eee555":day,"#eee556":day}};B.invalidate();
+   const base=B.prepRevolut("2026-12",PB2,{Courses:300},null);ok(base.kept===0&&base.total>=300,"transfer to Revolut: a category with its own pocket is filled there in full (got "+base.total+")");
+   B.S.settings.bankBal.by["#eee555"]=42;B.invalidate();
+   const R2=B.prepRevolut("2026-12",PB2,{Courses:300},null),PL=B.pocketLinks();
+   ok(PL["#eee555"].join()==="Courses"&&R2.kept===42&&R2.total===B.prepRevolut("2026-12",PB2,{Courses:300},null).total&&R2.total<base.total&&R2.total>=base.total-50,"transfer to Revolut: what is left in a spending pocket is counted first (kept "+R2.kept+", "+base.total+" → "+R2.total+")");
+   const R3=B.prepRevolut("2026-12",PB2,{Courses:20},null);ok(R3.kept===20,"transfer to Revolut: a pocket with more than the plan only covers the plan, the extra stays aside (kept "+R3.kept+")");
+   B.S.accounts["#eee555"].cats=[];B.invalidate();ok(B.prepRevolut("2026-12",PB2,{Courses:300},null).kept===0,"transfer to Revolut: a pocket set to « rien : elle s'accumule » is not counted");
+   B.S.settings.bankBal=bb;B.S.accounts=JSON.parse(a0);B.invalidate();}
   B.S.categories.pop();delete B.S.budgets["2026-12"][sn];B.invalidate();}
  ok(L(60,900,300,2,30,true)===0&&L(250,900,300,5,30,true)===2,"early in the month one big purchase does not turn everything red");
  const r2t=x=>Math.round(x*100)/100;

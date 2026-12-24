@@ -162,7 +162,7 @@ details summary{cursor:pointer;font-weight:600}
       </section>
       <section class="panel sec" style="gap:10px" id="potsPanel" hidden>
         <h2>Tes nouvelles poches Revolut</h2>
-        <p class="hint" style="margin:0">Revolut ne donne pas le nom de certaines poches : l'appli le déduit du virement ou de ton budget du mois. Tu peux le changer ici.</p>
+        <p class="hint" style="margin:0">Revolut ne donne pas le nom de certaines poches : l'appli le déduit du virement ou de ton budget du mois. Tu peux le changer ici. « Sert pour » : la catégorie que la poche paie ; ce qui y reste compte d'abord dans le virement vers Revolut du mois suivant.</p>
         <div id="potsZone" class="list"></div>
       </section>
       <section class="panel sec" style="gap:10px">
@@ -757,7 +757,15 @@ function splitInfo(){const si=salaryInfo(),sal=si.last;if(!sal||diffDays(sal.d,T
   const got=r2(S.tx.filter(t=>{const a=accOf(t)||{};return a.type==="main"&&a.bank==="revolut"&&t.amount>0&&inRange(t)&&/OBA TOPUP/i.test(norm(t.label))}).reduce((x,t)=>x+num(t.amount),0));
   const dec=decidedProj(ym)||{},lines=S.categories.filter(c=>c.group==="poches").map(c=>{const pj=S.projects.filter(p=>p.pocket===c.name&&num(dec[p.id])>0);
     return {name:c.name,plan:budgetOf(ym,c.name),proj:r2(pj.reduce((x,p)=>x+num(dec[p.id]),0)),projNames:pj.map(p=>p.label)}}).map(l=>({...l,amount:r2(l.plan+l.proj)})).filter(l=>l.amount>0);
-  for(const l of lines){const acc=Object.entries(S.accounts).find(([k,a])=>(a.type==="pocket"||a.type==="shared")&&norm(a.name).replace(/^POCHE /,"")===norm(l.name).replace(/^POCHE /,""));
+  /* pockets that pay a spending line (Restaurants, Trasporto, Subscriptions…): only what is missing to reach the plan;
+     what was left in them when the salary arrived is counted first */
+  const PL=pocketLinks(),seen=new Set();
+  for(const l of lines){const ks=Object.keys(PL).filter(k=>PL[k].includes(l.name));if(!isEnvelope(l.name)||!ks.length)continue;
+    l.acc=ks[0];l.already=r2(ks.reduce((x,k)=>x+num(pocketBal(k,from)),0));l.amount=r2(Math.max(0,l.amount-l.already))}
+  for(const [k,cats] of Object.entries(PL)){const cs=cats.filter(c=>isEnvelope(c)&&catGroup(c)!=="poches"&&!seen.has(c));const b=pocketBal(k,from);if(!cs.length||b==null)continue;cs.forEach(c=>seen.add(c));
+    const plan=r2(cs.reduce((x,c)=>x+budgetOf(ym,c),0));if(plan<=0)continue;
+    lines.push({name:S.accounts[k].name,plan,proj:0,projNames:[],acc:k,already:b,amount:r2(Math.max(0,plan-b)),forCats:cs})}
+  for(const l of lines){const acc=l.acc?[l.acc]:Object.entries(S.accounts).find(([k,a])=>(a.type==="pocket"||a.type==="shared")&&norm(a.name).replace(/^POCHE /,"")===norm(l.name).replace(/^POCHE /,""));
     const inBank=acc?r2(S.tx.filter(t=>t.acc===acc[0]&&t.amount>0&&inRange(t)).reduce((x,t)=>x+num(t.amount),0)):0;
     l.bank=inBank>=l.amount-0.01;l.done=l.bank||!!(st.done||{})[l.name]}
   const amount=st.amount!=null?num(st.amount):got,pockets=r2(lines.reduce((x,l)=>x+l.amount,0));
@@ -768,7 +776,7 @@ function splitHtml(){const X=splitInfo();if(!X||X.hidden||!X.lines.length)return
     <p class="hint" style="margin:0">Ton salaire est arrivé le ${esc(dLong(X.sal.d))}. Voici quoi mettre dans chaque poche Revolut pour ${esc(monthLbl(X.ym).split(" ")[0].toLowerCase())}. Coche au fur et à mesure.</p>
     <div class="field"><label for="spAmt">Arrivé sur ton compte Revolut</label><input id="spAmt" type="text" inputmode="decimal" autocomplete="off" value="${X.amount?String(X.amount).replace(".",","):""}" placeholder="ex. 1 650"></div>
     ${X.got>0&&Math.abs(X.got-X.amount)>.01?`<p class="hint" style="margin:0">La banque montre ${money(X.got)} reçus depuis SG. <a href="#" id="spBank">Utiliser ce montant</a></p>`:""}
-    <div class="list">${X.lines.map(l=>`<label class="row" style="cursor:pointer"><span class="l"><span class="t">${esc(l.name)}</span>${l.proj>0?`<span class="s"><br>dont ${money(l.proj)} pour ${esc(l.projNames.join(", "))}</span>`:""}${l.bank?`<span class="s"><br>vu sur la poche ✓</span>`:""}</span><span class="n">${money(l.amount,true)}</span><input type="checkbox" data-sp="${esc(l.name)}"${l.done?" checked":""}${l.bank?" disabled":""} aria-label="${esc(l.name)} fait" style="margin-left:10px;width:22px;height:22px"></label>`).join("")}
+    <div class="list">${X.lines.map(l=>`<label class="row" style="cursor:pointer"><span class="l"><span class="t">${esc(l.name)}</span>${l.proj>0?`<span class="s"><br>dont ${money(l.proj)} pour ${esc(l.projNames.join(", "))}</span>`:""}${l.already>0?`<span class="s"><br>${l.amount>0?`il reste ${money(l.already,true)} dedans : on complète jusqu'à ${money(l.plan+l.proj,true)}`:`il reste ${money(l.already,true)} dedans : rien à ajouter`}</span>`:""}${l.bank?`<span class="s"><br>vu sur la poche ✓</span>`:""}</span><span class="n">${money(l.amount,true)}</span><input type="checkbox" data-sp="${esc(l.name)}"${l.done?" checked":""}${l.bank?" disabled":""} aria-label="${esc(l.name)} fait" style="margin-left:10px;width:22px;height:22px"></label>`).join("")}
       <div class="row"><span class="l"><b>Reste sur le compte Revolut</b><span class="s"><br>pour ta vie courante</span></span><b class="n ${X.left<0?"bad":""}">${X.amount?money(X.left,true):"—"}</b></div></div>
     ${X.amount&&X.left<0?`<p class="hint" style="margin:0"><b class="bad">Il manque ${money(-X.left,true)}</b> pour remplir toutes les poches : vire-les en plus depuis SG, ou mets moins dans une poche.</p>`:""}
     <p class="hint" style="margin:0">Total des poches : ${money(X.pockets,true)}${X.amount?` · avec le reste, ça tombe pile sur ${money(X.amount,true)}`:""}.${todo.length?"":" Tout est fait."}</p>
@@ -891,15 +899,60 @@ const isSharedCat=name=>/commune/i.test(name)||Object.values(S.accounts).some(a=
 function revShare(name,group,ym){const lo=addMonths(ym,-3),ops=allOps().filter(o=>o.cat===name&&o.amount<0&&o.via==="Salaire"&&o.d.slice(0,7)>=lo&&o.d.slice(0,7)<ym);
   const tot=ops.reduce((s,o)=>s-o.amount,0);if(tot<1)return group==="poches"||group==="vie"?1:0;
   return ops.filter(o=>(accOf(o)||{}).bank==="revolut").reduce((s,o)=>s-o.amount,0)/tot}
-function prepRevolut(ym,B,vals,extra){const lines=[];const add=(name,group,amount,lbl)=>{const sh=revShare(name,group,ym),x=r2(num(amount)*sh);if(x>=1)lines.push({name:lbl||name,amount:x,part:sh<.99})};
+/* ================= what is already in the pockets =================
+   Since December 2026 you also keep one Revolut pocket per everyday category (Restaurants, Trasporto, Salute…). What is
+   left in such a pocket when the salary arrives is still there for that category: the transfer only tops it up to the
+   plan. Pockets that build up on purpose (Vacanza, Shopping, Casa, Co-pro, Risparmi, the shared one) keep their usual
+   amount. Plain arithmetic, no AI.
+   Which category a pocket serves: the one you chose in Réglages, else its name (also close names: Trasporto → Transport,
+   Salute → Santé, Pressing et coiffeur → Pressing + Soins coiffeurs), else the one planned at the amount of its last top-up. */
+const POT_STOP=new Set(["POCHE","POCKET","FOND","FONDO","FONDS","AND","DES","LES","ETC","POUR","AVEC"]);
+const potWords=s=>norm(s).replace(/[^A-Z0-9]+/g," ").split(" ").filter(w=>w.length>=3&&!POT_STOP.has(w));
+function lev(a,b){let p=[...Array(b.length+1).keys()];for(let i=1;i<=a.length;i++){const c=[i];for(let j=1;j<=b.length;j++)c[j]=Math.min(p[j]+1,c[j-1]+1,p[j-1]+(a[i-1]===b[j-1]?0:1));p=c}return p[b.length]}
+const wordNear=(a,b)=>a===b||(Math.min(a.length,b.length)>=4&&(a.startsWith(b)||b.startsWith(a)))||(a.length>=5&&b.length>=5&&lev(a,b)<=2);
+const sameWords=(a,b)=>{const x=potWords(a),y=potWords(b);return x.length>0&&x.length===y.length&&x.every(w=>y.includes(w))};
+/* only pockets that pay an everyday or fixed line are topped up; the plan's own pockets (Vacanza, Co-pro…) build up */
+const isEnvelope=name=>{const c=S.categories.find(c=>c.name===name);return !!c&&!isSharedCat(name)&&(c.group==="vie"||c.group==="fixes")};
+function pocketLinks(){const C=S.categories.filter(c=>["vie","fixes","poches"].includes(c.group)&&!isSharedCat(c.name)),out={},taken=new Set();
+  const P=Object.entries(S.accounts).filter(([k,a])=>a.type==="pocket"&&a.bank==="revolut"&&!a.ignore&&!isSharedCat(a.name||""));
+  const lastIn=k=>S.tx.filter(t=>t.acc===k&&t.amount>0&&isEur(t)&&!isMigration(t)).sort((x,y)=>(x.date||x.vdate)<(y.date||y.vdate)?-1:1).pop();
+  const byAmt=(k,L)=>{if(L.length<2)return L;const t=lastIn(k);if(!t)return [];const m=(t.date||t.vdate).slice(0,7),E=L.filter(c=>Math.abs(budgetOf(m,c.name)-num(t.amount))<0.005);return E.length===1?E:[]};
+  const set=(k,L)=>{out[k]=L.map(c=>c.name);L.forEach(c=>taken.add(c.name))};
+  for(const [k,a] of P)if(Array.isArray(a.cats))set(k,C.filter(c=>a.cats.includes(c.name)));
+  for(const [k,a] of P){if(out[k])continue;const ex=C.filter(c=>norm(c.name)===norm(a.name));if(ex.length){set(k,ex);continue}
+    const sw=byAmt(k,C.filter(c=>sameWords(c.name,a.name)));if(sw.length){set(k,sw);continue}
+    const L=[];for(const w of potWords(a.name)){const M=byAmt(k,C.filter(c=>potWords(c.name).some(x=>wordNear(w,x))));if(M.length===1&&!L.includes(M[0]))L.push(M[0])}
+    if(L.length)set(k,L)}
+  /* no name to go by (Revolut gave none, still "Poche #…"): the one category planned at the amount of its last top-up, if no other pocket serves it */
+  for(const [k,a] of P){if(out[k]||!/^Poche #/.test(a.name||""))continue;const t=lastIn(k);if(!t||num(t.amount)<5)continue;const m=(t.date||t.vdate).slice(0,7);
+    const E=C.filter(c=>!taken.has(c.name)&&Math.abs(budgetOf(m,c.name)-num(t.amount))<0.005);if(E.length===1)set(k,E)}
+  return out}
+/* a pocket's balance as the bank last gave it (Revolut: live), brought up to date with its lines since; with from, the
+   top-ups made since that day are left out (they are this month's money, not what was left) */
+function pocketBal(k,from){const BB=S.settings.bankBal;if(!BB||!BB.by||BB.by[k]==null)return null;const D=(BB.dates||{})[k]||iso(new Date(BB.at));
+  const L=S.tx.filter(t=>t.acc===k&&isEur(t));let v=num(BB.by[k])+L.filter(t=>(t.date||t.vdate)>D).reduce((s,t)=>s+num(t.amount),0);
+  if(from)v-=L.filter(t=>t.amount>0&&!isMigration(t)&&(t.date||t.vdate)>=from).reduce((s,t)=>s+num(t.amount),0);return r2(Math.max(0,v))}
+/* what is left in the pockets that pay this month's spending lines: one entry per pocket */
+function envelopeLeft(from){const PL=pocketLinks(),out=[];for(const [k,cats] of Object.entries(PL)){const cs=cats.filter(isEnvelope);if(!cs.length)continue;
+  const b=pocketBal(k,from);if(b>0.005)out.push({acc:k,name:S.accounts[k].name,cats:cs,bal:b})}return out}
+/* the salary that pays the month, if it has arrived: what is in the pockets is read as it was then */
+function salaryFrom(){const sal=(salaryInfo()||{}).last;return sal&&diffDays(sal.d,TODAY)<=12?addDays(sal.d,-1):null}
+function prepRevolut(ym,B,vals,extra){const lines=[],need={},PL=pocketLinks(),linked=new Set(Object.values(PL).flat().filter(isEnvelope));
+  /* a line kept in a pocket of its own is filled there in full, so all of it goes to Revolut */
+  const shOf=(name,group)=>linked.has(name)?1:revShare(name,group,ym);
+  const add=(name,group,amount,lbl)=>{const sh=shOf(name,group),x=r2(num(amount)*sh);need[name]=r2((need[name]||0)+x);if(x>=1)lines.push({name:lbl||name,amount:x,part:sh<.99})};
   for(const f of B.fixes)add(f.name,"fixes",f.amount);
   for(const f of B.sets.concat(B.shared||[])){const c=S.categories.find(c=>c.name===f.name)||{};add(f.name,c.group||"poches",f.amount)}
   for(const p of B.projects)if(!p.shifted&&p.amount>0)lines.push({name:p.name,amount:r2(p.amount),proj:true});
-  let vie=0,vieSg=0;for(const [k,v] of Object.entries(vals)){const sh=revShare(k,"vie",ym);vie+=v*sh;vieSg+=v*(1-sh)}
-  if(extra&&extra.amount>0){const sh=revShare(extra.cat,"vie",ym);vie+=extra.amount*sh}
-  const total=r2(lines.reduce((s,l)=>s+l.amount,0)+vie);
+  let vie=0;const V={...vals};if(extra&&extra.amount>0)V[extra.cat]=num(V[extra.cat])+num(extra.amount);
+  for(const [k,v] of Object.entries(V)){const x=num(v)*shOf(k,"vie");vie+=x;need[k]=r2((need[k]||0)+x)}
+  /* what is still in those pockets is counted first: only the rest is sent */
+  const inP=[];for(const e of envelopeLeft(salaryFrom())){let room=Math.min(e.bal,e.cats.reduce((s,c)=>s+(need[c]||0),0));const used=r2(room);
+    for(const c of e.cats){const x=Math.min(room,need[c]||0);need[c]=r2((need[c]||0)-x);room-=x}
+    if(used>=1)inP.push({name:e.name,amount:used,bal:e.bal})}
+  const kept=r2(inP.reduce((s,l)=>s+l.amount,0)),total=r2(lines.reduce((s,l)=>s+l.amount,0)+vie-kept);
   const sent=r2(S.tx.filter(t=>{const a=accOf(t)||{};return a.type==="main"&&a.bank==="revolut"&&t.amount>0&&(t.date||t.vdate||"").slice(0,7)===ym&&/OBA TOPUP/i.test(norm(t.label))}).reduce((s,t)=>s+num(t.amount),0));
-  return {lines,vie:r2(vie),total:round5(total),sent,left:Math.max(0,round5(total-sent))}}
+  return {lines,vie:r2(vie),inPockets:inP,kept,total:round5(total),sent,left:Math.max(0,round5(total-sent))}}
 function prepBase(ym,o){o=o||{};const shift=o.shift||[];
   const fixes=S.categories.filter(c=>c.group==="fixes"&&!c.paidBy).map(c=>({name:c.name,amount:budgetOf(ym,c.name)}));
   const sets=S.categories.filter(c=>(c.group==="poches"&&!isSharedCat(c.name))||c.group==="epargne").map(c=>({name:c.name,amount:c.name==="Assurance vie"&&o.save!=null?num(o.save):budgetOf(ym,c.name)}));
@@ -977,11 +1030,13 @@ function renderPrep(el,ym){const st=((S.settings.prep||{})[ym]||{}),A=st.answers
       ${arbs.length?`<div class="list">${arbs.map((a,i)=>`<div class="row"><span class="l">${esc(a.t)}</span><button data-arb="${i}">+${money(a.gain)}</button></div>`).join("")}</div>`:""}`;
     const RV=prepRevolut(ym,B,X.V,{amount:X.ea,cat:$("pqEvC").value});
     $("prepRev").innerHTML=`<div class="card"><span class="eyebrow">À virer sur Revolut pour ${esc(mName)}</span><span class="v">${money(RV.total)}</span>
+      ${RV.kept>0?`<span class="hint">${money(RV.kept)} de moins grâce à ce qui reste dans tes poches.</span>`:""}
       ${RV.sent>0?`<span class="hint">Déjà viré ce mois-ci : ${money(RV.sent)}. ${RV.left>0?`Il reste ${money(RV.left)} à virer.`:"C'est bon, rien à ajouter."}</span>`:""}</div>
       <details><summary class="row"><span class="l">Le détail</span></summary>
       ${RV.lines.map(l=>`<div class="row"><span class="l s">${esc(l.name)}${l.part?" (la part payée par Revolut)":""}</span><span class="n s">${money(l.amount)}</span></div>`).join("")}
       <div class="row"><span class="l s">Vie courante payée avec la carte Revolut</span><span class="n s">${money(RV.vie)}</span></div>
-      <p class="hint" style="margin:4px 0">Calculé d'après où tu as payé chaque catégorie ces 3 derniers mois. Le reste (charges prélevées sur SG, carte SG, liquide) reste sur SG. Arrondi à 5 €.</p></details>`;
+      ${RV.inPockets.map(l=>`<div class="row"><span class="l s">Déjà dans la poche ${esc(l.name)}${l.bal>l.amount+0.5?` (${money(l.bal)} dedans, le surplus reste de côté)`:""}</span><span class="n s">−${money(l.amount)}</span></div>`).join("")}
+      <p class="hint" style="margin:4px 0">Calculé d'après où tu as payé chaque catégorie ces 3 derniers mois. Le reste (charges prélevées sur SG, carte SG, liquide) reste sur SG.${RV.kept>0?" Ce qui reste dans une poche de dépenses (Restaurants, Trasporto…) compte d'abord : on ne vire que de quoi la remplir jusqu'au prévu. Les poches qui s'accumulent exprès (Vacanza, Co-pro, Casa…) reçoivent leur montant habituel.":""} Arrondi à 5 €.</p></details>`;
     $("prepSum").querySelectorAll("[data-arb]").forEach(b=>b.onclick=()=>{const a=arbs[+b.dataset.arb];
       if(a.k==="set")for(const c of a.ch){const x=el.querySelector(`[data-pr="${CSS.escape(c.cat)}"]`);if(x)x.value=c.to;if(a.cut)W.cut.push(c.cat)}
       else if(a.k==="proj"){const x=el.querySelector(`[data-pj="${CSS.escape(a.id)}"]`);if(x)x.value=a.to}
@@ -1331,8 +1386,11 @@ function renderSettings(){const st=S.settings;renderCloudZone();
   $("snapList").innerHTML=sn.length?`<table><tbody>${sn.map((x,i)=>{let n="?";try{n=(JSON.parse(x.raw).tx||[]).length}catch(e){}return `<tr><td>${esc(new Date(x.at).toLocaleString("fr-FR",{dateStyle:"long",timeStyle:"short"}))}</td><td class="n">${Number(n)||0} opérations</td><td class="n"><button data-snap="${i}">Restaurer</button></td></tr>`}).join("")}</tbody></table>`:`<p class="hint">Aucune copie pour l'instant. Une copie est faite chaque jour à l'ouverture.</p>`;
   $("lastBackup").textContent=S.lastBackup?"Dernière sauvegarde : "+new Date(S.lastBackup).toLocaleString("fr-FR",{dateStyle:"long",timeStyle:"short"}):"Aucune sauvegarde téléchargée pour l'instant.";
   const P=Object.entries(S.accounts).filter(([k,a])=>a.auto&&!a.ignore);$("potsPanel").hidden=!P.length;
-  if(!$("potsZone").contains(document.activeElement))$("potsZone").innerHTML=P.map(([k,a])=>{const l=S.tx.filter(t=>t.acc===k&&t.amount>0).sort((x,y)=>(x.date||"")<(y.date||"")?1:-1)[0];
-    return `<div class="row"><div class="l"><input data-pot="${esc(k)}" value="${esc(a.name)}" aria-label="Nom de la poche" style="width:100%"><div class="s">${l?`dernier versement : ${money(l.amount)} le ${esc(dShort(l.date||l.vdate))}`:"aucun versement encore"}</div></div></div>`}).join("");
+  const PLk=pocketLinks();if(!$("potsZone").contains(document.activeElement))$("potsZone").innerHTML=P.map(([k,a])=>{const l=S.tx.filter(t=>t.acc===k&&t.amount>0).sort((x,y)=>(x.date||"")<(y.date||"")?1:-1)[0];
+    const cur=(PLk[k]||[]).join(" + "),opts=S.categories.filter(c=>c.group==="vie"||c.group==="fixes").map(c=>c.name);
+    return `<div class="row"><div class="l"><input data-pot="${esc(k)}" value="${esc(a.name)}" aria-label="Nom de la poche" style="width:100%"><div class="s">${l?`dernier versement : ${money(l.amount)} le ${esc(dShort(l.date||l.vdate))}`:"aucun versement encore"}</div>
+      <label class="s">Sert pour <select data-potcat="${esc(k)}" aria-label="Catégorie payée par cette poche"><option value="">${Array.isArray(a.cats)?"(deviner)":cur?"deviné : "+esc(cur):"(rien deviné)"}</option><option value="-"${Array.isArray(a.cats)&&!a.cats.length?" selected":""}>rien : elle s'accumule</option>${opts.map(n=>`<option${Array.isArray(a.cats)&&a.cats.length===1&&a.cats[0]===n?" selected":""}>${esc(n)}</option>`).join("")}</select></label></div></div>`}).join("");
+  $("potsZone").querySelectorAll("[data-potcat]").forEach(x=>x.onchange=()=>{const a=S.accounts[x.dataset.potcat];if(!a)return;const v=x.value;if(!v)delete a.cats;else a.cats=v==="-"?[]:[v];commit()});
   $("potsZone").querySelectorAll("[data-pot]").forEach(x=>x.onchange=()=>{const a=S.accounts[x.dataset.pot],v=x.value.trim();if(a&&v){a.name=v;a.named=true;invalidate();commit()}});
   const L=Object.entries(S.learned);
   $("rulesZone").innerHTML=`<p style="margin:0;font-size:.9rem">${S.rules.length} règle${S.rules.length>1?"s":""} de départ, ${L.length} apprise${L.length>1?"s":""} de tes corrections.</p>${L.length?`<div class="list">${L.map(([m,c])=>`<div class="row"><div class="l"><div class="t">${esc(m)}</div><div class="s">→ ${esc(c)}</div></div><button class="ghost" data-unlearn="${esc(m)}">Oublier</button></div>`).join("")}</div>`:""}`;
@@ -1800,7 +1858,7 @@ const newerOnline=t=>!!t&&ME.length>1000&&!t.includes(ME);
     const last=+(sessionStorage.getItem("budget.upd")||0);if(Date.now()-last<120000)return; /* never loop */
     sessionStorage.setItem("budget.upd",String(Date.now()));location.replace(location.pathname+"?v="+Date.now()+location.hash)};
   check();setInterval(check,600000);document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")check()})})();
-window.__budget={pocketDupFix,ebAcc,planOf,budgetRows,learnFix,merchant,goodMerch,newerOnline,applyInbox,autoExcel,exportLines,render,autoCover,dLong,ebTx,splitInfo,syncStale,savAsk,bilanOf,liveMonths,monthFlow,flowOf,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,autoPockets,isUpcoming,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
+window.__budget={pocketLinks,pocketBal,envelopeLeft,isEnvelope,pocketDupFix,ebAcc,planOf,budgetRows,learnFix,merchant,goodMerch,newerOnline,applyInbox,autoExcel,exportLines,render,autoCover,dLong,ebTx,splitInfo,syncStale,savAsk,bilanOf,liveMonths,monthFlow,flowOf,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,autoPockets,isUpcoming,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
 })();
 </script>
 </body>
