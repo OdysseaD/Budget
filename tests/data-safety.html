@@ -229,6 +229,9 @@ function fakeSB(store){
   ok(Math.abs(tf.sg-(365.5-57.56))<0.005&&tg.sg===365.5,"SG balance frozen since an earlier day: lines booked since then are taken off; a balance that just changed is used as it is (got "+tf.sg+" / "+tg.sg+")");
   delete B.S.settings.bankBal;
   {const ago=h=>new Date(Date.now()-h*36e5).toISOString();ok(!B.syncStale(ago(1))&&!B.syncStale(ago(9.5))&&!B.syncStale(ago(15.5))&&B.syncStale(ago(17))&&!B.syncStale(null),"bank sync (server, 8 h and 17 h) silent past a run is flagged, never between two normal runs")}
+  {const ago=h=>new Date(Date.now()-h*36e5).toISOString(),C=B.C,sv=[C.visibleAt,C.inbox,C.inboxOk];C.visibleAt=Date.now();C.inbox="ok";C.inboxOk=Date.now()-5000;
+   const held=!B.syncStale(ago(17));C.inboxOk=Date.now()+1;const shown=B.syncStale(ago(17));[C.visibleAt,C.inbox,C.inboxOk]=sv;
+   ok(held&&shown,"no 'bank not read' warning just after the app comes back, until the mailbox (morning sync) has been read")}
   B.S.tx.splice(n0);delete B.S.accounts["#c04c7b"];delete B.S.accounts["#abc123"];delete B.S.accounts["#abd124"];B.invalidate()}
  // 4. a correction is learned for the merchant, no AI
  d.querySelector('[data-tab="ops"]').click();await wait(100);

@@ -72,6 +72,8 @@ const t = view.treasury || {};
 for (const [k, v] of Object.entries(t)) if (typeof v === "number" && v < -0.5 && !/card|carte/i.test(k)) flags.push(`${k} négatif : ${v.toFixed(2)}`);
 const ageH = (s) => (s ? (Date.now() - Date.parse(s)) / 36e5 : null);
 if (ageH(copy.updated_at) > 48) flags.push(`appli pas ouverte depuis ${Math.round(ageH(copy.updated_at) / 24)} jours (données en ligne du ${copy.updated_at})`);
+/* warnings the phone would show (the render above already read the waiting mailbox, like the phone does once opened) */
+for (const w of ["pas relue", "n'a rien apporté", "injoignable", "Reconnecte-toi"]) if ((view.today || "").includes(w)) flags.push(`message d'alerte à l'écran : « ${w} »`);
 if (errors.length) flags.push(`erreurs dans l'appli : ${errors.slice(0, 3).join(" | ")}`);
 const out = { copie_du: copy.at, donnees_enregistrees_le: copy.updated_at, rev: copy.rev, ...view, erreurs: errors, alertes_controle: flags };
 const s = JSON.stringify(out, null, 1);
