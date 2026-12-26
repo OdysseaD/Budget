@@ -940,7 +940,7 @@ function envelopeLeft(from){const PL=pocketLinks(),out=[];for(const [k,cats] of 
   const b=pocketBal(k,from);if(b>0.005)out.push({acc:k,name:S.accounts[k].name,cats:cs,bal:b})}return out}
 /* the salary that pays the month, if it has arrived: what is in the pockets is read as it was then */
 function salaryFrom(){const sal=(salaryInfo()||{}).last;return sal&&diffDays(sal.d,TODAY)<=12?addDays(sal.d,-1):null}
-function prepRevolut(ym,B,vals,extra){const lines=[],need={},PL=pocketLinks(),linked=new Set(Object.values(PL).flat().filter(isEnvelope));
+function prepRevolut(ym,B,vals,extra,salary){const lines=[],need={},PL=pocketLinks(),linked=new Set(Object.values(PL).flat().filter(isEnvelope));
   /* a line kept in a pocket of its own is filled there in full, so all of it goes to Revolut */
   const shOf=(name,group)=>linked.has(name)?1:revShare(name,group,ym);
   const add=(name,group,amount,lbl)=>{const sh=shOf(name,group),x=r2(num(amount)*sh);need[name]=r2((need[name]||0)+x);if(x>=1)lines.push({name:lbl||name,amount:x,part:sh<.99})};
@@ -955,7 +955,23 @@ function prepRevolut(ym,B,vals,extra){const lines=[],need={},PL=pocketLinks(),li
     if(used>=1)inP.push({name:e.name,amount:used,bal:e.bal})}
   const kept=r2(inP.reduce((s,l)=>s+l.amount,0)),total=r2(lines.reduce((s,l)=>s+l.amount,0)+vie-kept);
   const sent=r2(S.tx.filter(t=>{const a=accOf(t)||{};return a.type==="main"&&a.bank==="revolut"&&t.amount>0&&(t.date||t.vdate||"").slice(0,7)===ym&&/OBA TOPUP/i.test(norm(t.label))}).reduce((s,t)=>s+num(t.amount),0));
-  return {lines,vie:r2(vie),inPockets:inP,kept,total:round5(total),sent,left:Math.max(0,round5(total-sent))}}
+  /* never advise more than SG can give without going below the cushion before the next salary */
+  const cap=sgRoom(ym,B,shOf,salary);let adv=round5(total),capped=false;
+  if(cap&&sent+cap.room<adv){adv=Math.max(sent,Math.floor((sent+cap.room)/5)*5);capped=true}
+  return {lines,vie:r2(vie),inPockets:inP,kept,total:adv,wanted:round5(total),capped,cap,sent,left:Math.max(0,round5(adv-sent))}}
+/* what SG can still send to Revolut this month: its balance (+ the salary if it has not arrived yet) − the deferred card
+   debit to come − what the plan still takes from SG (life insurance, fixed costs paid there, minus those already debited)
+   − the cushion set in Réglages. Plain arithmetic on what the app already knows. */
+function sgRoom(ym,B,shOf,salary){const tr=treasuryNow();if(!tr)return null;const lo=addMonths(ym,-1)+"-15",hi=ym+"-"+pad(daysIn(ym));
+  const isSg=o=>{const a=accOf(o)||{};return a.bank==="sg"};
+  /* the month's debits start with the salary that pays it: before it, they belong to the month before */
+  const salOp=allOps().filter(o=>o.cat==="Salaire"&&o.amount>500&&o.d>=lo&&o.d<=hi&&isSg(o)).sort((a,b)=>a.d<b.d?-1:1)[0],sal=salOp?0:r2(num(salary));
+  const since=salOp?salOp.d:addDays(TODAY,1);
+  const rest=[];for(const f of B.fixes.concat(B.sets)){const part=r2(num(f.amount)*(1-shOf(f.name,catGroup(f.name))));if(part<1)continue;
+    const done=-allOps().filter(o=>o.cat===f.name&&o.amount<0&&isSg(o)&&o.d>=since&&o.d<=hi).reduce((x,o)=>x+o.amount,0);const x=r2(Math.max(0,part-done));if(x>=1)rest.push({name:f.name,amount:x})}
+  const plan=r2(rest.reduce((x,r)=>x+r.amount,0)),cushion=num(S.settings.buffer!=null?S.settings.buffer:300);
+  const room=r2(Math.max(0,tr.sg+sal-num(tr.card)-plan-cushion));
+  return {sg:tr.sg,salary:sal,card:r2(num(tr.card)),plan,rest,cushion,room}}
 function prepBase(ym,o){o=o||{};const shift=o.shift||[];
   const fixes=S.categories.filter(c=>c.group==="fixes"&&!c.paidBy).map(c=>({name:c.name,amount:budgetOf(ym,c.name)}));
   const sets=S.categories.filter(c=>(c.group==="poches"&&!isSharedCat(c.name))||c.group==="epargne").map(c=>({name:c.name,amount:c.name==="Assurance vie"&&o.save!=null?num(o.save):budgetOf(ym,c.name)}));
@@ -1031,9 +1047,10 @@ function renderPrep(el,ym){const st=((S.settings.prep||{})[ym]||{}),A=st.answers
     const arbs=X.m<0?prepArbs(R,X.V,B,-X.m,X.save,W.cut):[];
     $("prepSum").innerHTML=`<div class="card ${X.m>=0?"l0":"l3"}"><span class="eyebrow">Vie courante prévue</span><span class="v">${money(X.vie)}</span><span class="hint">${X.m>=0?`Ça tient : il te reste ${money(X.m)} de marge. Tu peux les garder en coussin, ou les ajouter à une poche.`:`Il manque ${money(-X.m)}. Choisis des arbitrages ci-dessous, du plus facile au plus douloureux, jusqu'à revenir à zéro.`}</span></div>
       ${arbs.length?`<div class="list">${arbs.map((a,i)=>`<div class="row"><span class="l">${esc(a.t)}</span><button data-arb="${i}">+${money(a.gain)}</button></div>`).join("")}</div>`:""}`;
-    const RV=prepRevolut(ym,B,X.V,{amount:X.ea,cat:$("pqEvC").value});
+    const RV=prepRevolut(ym,B,X.V,{amount:X.ea,cat:$("pqEvC").value},num($("piSal").value));
     $("prepRev").innerHTML=`<div class="card"><span class="eyebrow">À virer sur Revolut pour ${esc(mName)}</span><span class="v">${money(RV.total)}</span>
       ${RV.kept>0?`<span class="hint">${money(RV.kept)} de moins grâce à ce qui reste dans tes poches.</span>`:""}
+      ${RV.capped?`<span class="hint"><b class="bad">Plafonné</b> : il faudrait ${money(RV.wanted)}, mais SG ne peut pas donner plus sans passer sous ${money(RV.cap.cushion)} avant ta prochaine paie (${money(RV.cap.sg)} sur SG${RV.cap.salary?` + paie ${money(RV.cap.salary)}`:""} − carte à débiter ${money(RV.cap.card)} − prélèvements et épargne encore à venir ${money(RV.cap.plan)}). Pour combler les ${money(RV.wanted-RV.total)}, ajuste le mois à l'étape 5 (projets, catégories, assurance vie).</span>`:""}
       ${RV.sent>0?`<span class="hint">Déjà viré ce mois-ci : ${money(RV.sent)}. ${RV.left>0?`Il reste ${money(RV.left)} à virer.`:"C'est bon, rien à ajouter."}</span>`:""}</div>
       <details><summary class="row"><span class="l">Le détail</span></summary>
       ${RV.lines.map(l=>`<div class="row"><span class="l s">${esc(l.name)}${l.part?" (la part payée par Revolut)":""}</span><span class="n s">${money(l.amount)}</span></div>`).join("")}
@@ -1055,7 +1072,7 @@ function renderPrep(el,ym){const st=((S.settings.prep||{})[ym]||{}),A=st.answers
     if(bl&&ba>0&&!(A.big&&A.big.label===bl&&S.projects.some(p=>p.label===bl)))S.projects.push({id:"pr:"+newId(),kind:"achat",label:bl,amount:ba,date:bd||null,pocket:"",saved:0,note:"Ajouté en préparant "+monthLbl(ym).toLowerCase()});
     if(S.settings.saveGoal==null)S.settings.saveGoal=avB;
     (S.settings.prep||(S.settings.prep={}))[ym]={done:true,at:new Date().toISOString(),answers:{proj:X.proj,salary:num($("piSal").value),other:num($("piOther").value),event:X.ea>0?{label:$("pqEvL").value.trim(),amount:X.ea,cat:ec}:null,big:bl?{label:bl,amount:ba,date:bd}:null,save:X.save,shift:[...W.shift]},
-      summary:{vie:X.vie,saved:X.B.setsT,margin:X.m,revolut:prepRevolut(ym,X.B,X.V,{amount:X.ea,cat:ec}).total}};
+      summary:{vie:X.vie,saved:X.B.setsT,margin:X.m,revolut:prepRevolut(ym,X.B,X.V,{amount:X.ea,cat:ec},num($("piSal").value)).total}};
     S.prep=null;S.prepWork=null;S.month=ym;commit();setTab("budget");
     toast(X.m>=0?`Ton plan de ${mName} tient : ${money(X.vie)} de vie courante, ${money(X.B.setsT)} mis de côté.`:`Plan de ${mName} enregistré, mais il manque encore ${money(-X.m)}.`)};
 }
@@ -1865,7 +1882,7 @@ const newerOnline=t=>!!t&&ME.length>1000&&!t.includes(ME);
     const last=+(sessionStorage.getItem("budget.upd")||0);if(Date.now()-last<120000)return; /* never loop */
     sessionStorage.setItem("budget.upd",String(Date.now()));location.replace(location.pathname+"?v="+Date.now()+location.hash)};
   check();setInterval(check,600000);document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")check()})})();
-window.__budget={C,pocketLinks,pocketBal,envelopeLeft,isEnvelope,pocketDupFix,ebAcc,planOf,budgetRows,learnFix,merchant,goodMerch,newerOnline,applyInbox,autoExcel,exportLines,render,autoCover,dLong,ebTx,splitInfo,syncStale,savAsk,bilanOf,liveMonths,monthFlow,flowOf,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,autoPockets,isUpcoming,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
+window.__budget={C,sgRoom,pocketLinks,pocketBal,envelopeLeft,isEnvelope,pocketDupFix,ebAcc,planOf,budgetRows,learnFix,merchant,goodMerch,newerOnline,applyInbox,autoExcel,exportLines,render,autoCover,dLong,ebTx,splitInfo,syncStale,savAsk,bilanOf,liveMonths,monthFlow,flowOf,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,autoPockets,isUpcoming,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
 })();
 </script>
 </body>
