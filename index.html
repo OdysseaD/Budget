@@ -382,10 +382,13 @@ const CARD_RE=/^CARTE X(\d{4}) (\d\d)\/(\d\d) /;
 /* a card purchase counts on the day it was made, not the day the deferred debit hits the account */
 function effDate(t){const base=t.date||t.vdate;const m=String(t.label).match(CARD_RE);if(!m)return base;
   const ref=t.vdate||t.date;let d=ref.slice(0,4)+"-"+m[3]+"-"+m[2];if(d>ref)d=(+ref.slice(0,4)-1)+d.slice(4);return d}
+/* card terminals and payment apps used by many shops ("SumUp *RISTORANTE NINO", "SQ *CAFE", "PAYPAL *LOMI"): the shop is after the star */
+const PSP_RE=/^\s*(SUMUP|SQ|ZETTLE|IZ|PAYPAL_?|TST|SUNDAY|LYDIA|CCV|STRIPE|MOLLIE|SP)\s*\*\s*/i;
+const PSP_KEY=/^(SUMUP|SQ|ZETTLE|IZ|PAYPAL_?|TST|SUNDAY|LYDIA|CCV|STRIPE|MOLLIE)$/;
 /* merchant key: what "always for this merchant" remembers */
 function merchant(t){let s=t.cp||t.label||"";
   s=s.replace(CARD_RE,"").replace(/^(PRELEVEMENT EUROPEEN (\d+ )?(DE: ?|POUR CPTE DE: ?)?|VIR INST RE \d+ (WERO )?DE: |VIR RECU +\S+ DE: |000001 VIR INSTANTANE EMIS (LOGITEL|WERO) POUR: |RETRAIT DAB (ETRANGER )?)/,"")
-   .replace(/ (ID|REF|DATE|MOTIF|IBAN):.*$/,"").replace(/ comptabilisé le .*$/i,"").replace(/ \d+,\d\d (EUR|USD).*$/,"").replace(/[*#].*$/,"").replace(/\d{4,}/g,"");
+   .replace(/ (ID|REF|DATE|MOTIF|IBAN):.*$/,"").replace(/ comptabilisé le .*$/i,"").replace(/ \d+,\d\d (EUR|USD).*$/,"").replace(PSP_RE,"").replace(/[*#].*$/,"").replace(/\d{4,}/g,"");
   return norm(s).split(" ").filter(Boolean).slice(0,3).join(" ")}
 const cleanLabel=t=>{let s=t.cp||t.label||"";s=s.replace(CARD_RE,"").replace(/^(PRELEVEMENT EUROPEEN (\d+ )?(DE: ?|POUR CPTE DE: ?)?|VIR INST RE \d+ (WERO )?DE: |VIR RECU +\S+ DE: |000001 VIR INSTANTANE EMIS (LOGITEL|WERO) POUR: )/,"")
   .replace(/ comptabilisé le .*| ID: .*| DATE: .*| MOTIF.*| IBAN.*| REF: .*| \d+,\d\d (EUR|USD).*/i,"").trim();return s.slice(0,48)||t.label.slice(0,48)};
@@ -396,7 +399,7 @@ const selfRe=()=>{const n=(S.settings.selfNames||[]).filter(Boolean).map(x=>norm
 /* a merchant name made only of digits or a single letter (an iPhone Shortcut that sent "0") is not a name to learn */
 /* a bare bank prefix ("PRELEVEMENT EUROPEEN DE:" of an announced direct debit) is not a merchant either: it would tie every direct debit together */
 const BARE_PREFIX=/^(PRELEVEMENT EUROPEEN|VIR|CARTE|RETRAIT)\b[^A-Z]*(DE:?|POUR CPTE DE:?)?$/;
-const goodMerch=m=>!!m&&/[A-Z]{2}/.test(m)&&!BARE_PREFIX.test(m);
+const goodMerch=m=>!!m&&/[A-Z]{2}/.test(m)&&!BARE_PREFIX.test(m)&&!PSP_KEY.test(m);
 function classify(t){
   const a=accOf(t)||{},L=norm(t.label+" "+(t.cp||"")),m=merchant(t);
   let cat=null,note="",check=false,src="";
@@ -1559,11 +1562,11 @@ function renderCloudState(){const el=$("cloudState");const t={syncing:"Envoi…"
 function paySeen(id){const L=S.settings.paySeen||(S.settings.paySeen=[]);if(!L.includes(id)){L.push(id);if(L.length>300)L.splice(0,L.length-300)}}
 /* one-time: announced direct debits were all learnt under "PRELEVEMENT EUROPEEN DE:" (EDF and IDFM tied together);
    forget that key, and IDFM (the Navigo direct debit) goes to Navigo as Ulysse said on 18/12 */
-function learnFix(){if(S.settings.prelevFix===2)return 0;let n=0;
-  try{for(const k of Object.keys(S.learned))if(BARE_PREFIX.test(k)||(/^IDFM\b/.test(k)&&S.learned[k]!=="Navigo (Transport)")){delete S.learned[k];n++}
+function learnFix(){if(S.settings.prelevFix===3)return 0;let n=0;
+  try{for(const k of Object.keys(S.learned))if(BARE_PREFIX.test(k)||PSP_KEY.test(k)||(/^IDFM\b/.test(k)&&S.learned[k]!=="Navigo (Transport)")){delete S.learned[k];n++}
     const nv=S.rules.find(r=>/SERVICE NAVIGO/.test(r.re));if(nv&&!/IDFM/.test(nv.re)){nv.re+="|IDFM";n++}
     if(n)ruleCache=null}catch(e){}
-  S.settings.prelevFix=2;return n}
+  S.settings.prelevFix=3;return n}
 function applyInbox(rows){let nOps=0,nCash=0,nFix=0,nPay=0;learnFix();pocketDupFix();
   for(const row of rows){const pl=row.payload||{};
     if(row.kind==="operations"&&row.created_at&&!(S.settings.macSyncAt>row.created_at))S.settings.macSyncAt=row.created_at; /* the Mac's own fetch takes its part of the day too */
