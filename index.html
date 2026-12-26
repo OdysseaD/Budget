@@ -1006,12 +1006,14 @@ function prepArbs(R,vals,base,gap,save,done){const out=[],need=Math.max(5,round5
     out.push({k:"shift",id:p.id,gain:p.amount,t:`Rien sur « ${p.name} » ce mois-ci, et décaler sa date d'un mois`})}
   if(save>0){const g=Math.min(save,need);out.push({k:"save",gain:g,t:`En dernier recours : baisser l'assurance vie de ${money(g)} ce mois-ci`})}
   return out}
-function renderPrep(el,ym){const st=((S.settings.prep||{})[ym]||{}),A=st.answers||{},has=!!S.budgets[ym]&&st.done;
+/* what you type while preparing is kept as a draft (also after changing tab or closing the app) until you validate */
+function renderPrep(el,ym){const st=((S.settings.prep||{})[ym]||{}),A0=st.answers||{},has=!!S.budgets[ym]&&st.done;
+  const DR=(S.settings.prepDraft||{})[ym]||null,A=DR?{...A0,...DR.answers}:A0;
   const R=prepRows(ym),ev=A.event||{},big=A.big||{},avB=budgetOf(ym,"Assurance vie"),inc=prepIncome(ym),goal=num(S.settings.saveGoal!=null?S.settings.saveGoal:avB);
   const W=S.prepWork&&S.prepWork.ym===ym?S.prepWork:(S.prepWork={ym,shift:[...(A.shift||[])],cut:[]});
-  const val=r=>has?r2(budgetOf(ym,r.name)-(ev.cat===r.name?num(ev.amount):0)):r.prop;
+  const val=r=>DR&&DR.vals&&DR.vals[r.name]!=null?num(DR.vals[r.name]):has?r2(budgetOf(ym,r.name)-(ev.cat===r.name?num(ev.amount):0)):r.prop;
   const mName=monthLbl(ym).split(" ")[0].toLowerCase();
-  const PJ=prepBase(ym,{proj:{}}).projects,dP=(A.proj&&st.done)?A.proj:null,PJdef={};for(const p of PJ)PJdef[p.id]=dP?(dP[p.id]!=null?num(dP[p.id]):0):(W.shift.includes(p.id)?0:round5(p.ideal));
+  const PJ=prepBase(ym,{proj:{}}).projects,dP=DR&&DR.answers&&DR.answers.proj?DR.answers.proj:(A0.proj&&st.done)?A0.proj:null,PJdef={};for(const p of PJ)PJdef[p.id]=dP?(dP[p.id]!=null?num(dP[p.id]):0):(W.shift.includes(p.id)?0:round5(p.ideal));
   const fmtIn=x=>x?String(x).replace(".",","):"";
   el.innerHTML=`<section class="panel sec" style="gap:12px" id="prep">
     <div class="top"><h2>Préparer ${esc(monthLbl(ym).toLowerCase())}</h2><button class="ghost" id="prepCancel">Fermer</button></div>
@@ -1032,6 +1034,7 @@ function renderPrep(el,ym){const st=((S.settings.prep||{})[ym]||{}),A=st.answers
     <h3 class="gh">5. Est-ce que ça tient ?</h3><div id="prepSum"></div>
     <h3 class="gh">6. Combien virer de SG vers Revolut</h3><div id="prepRev"></div>
     <div class="toolbar"><button class="primary" id="prepSave">Valider le budget de ${esc(mName)}</button></div>
+    <p class="hint" style="margin:0">Pas définitif : tu pourras le changer ensuite (onglet Budget, « Refaire la préparation »). Ce que tu tapes ici est gardé même si tu changes d'onglet ou fermes l'appli.</p>
   </section>`;
   const vals=()=>{const v={};el.querySelectorAll("[data-pr]").forEach(x=>v[x.dataset.pr]=num(x.value));return v};
   const projV=()=>{const v={};el.querySelectorAll("[data-pj]").forEach(x=>v[x.dataset.pj]=Math.max(0,num(x.value)));return v};
@@ -1060,19 +1063,22 @@ function renderPrep(el,ym){const st=((S.settings.prep||{})[ym]||{}),A=st.answers
     $("prepSum").querySelectorAll("[data-arb]").forEach(b=>b.onclick=()=>{const a=arbs[+b.dataset.arb];
       if(a.k==="set")for(const c of a.ch){const x=el.querySelector(`[data-pr="${CSS.escape(c.cat)}"]`);if(x)x.value=c.to;if(a.cut)W.cut.push(c.cat)}
       else if(a.k==="proj"){const x=el.querySelector(`[data-pj="${CSS.escape(a.id)}"]`);if(x)x.value=a.to}
-      else if(a.k==="shift"){W.shift.push(a.id);const x=el.querySelector(`[data-pj="${CSS.escape(a.id)}"]`);if(x)x.value=0}else if(a.k==="save")$("pqSave").value=fmtIn(r2(X.save-a.gain));upd()});
-    $("prepTaken").querySelectorAll("[data-unshift]").forEach(b=>b.onclick=e=>{e.preventDefault();W.shift=W.shift.filter(x=>x!==b.dataset.unshift);upd()})};
-  el.querySelectorAll("input,select").forEach(x=>x.oninput=upd);upd();
+      else if(a.k==="shift"){W.shift.push(a.id);const x=el.querySelector(`[data-pj="${CSS.escape(a.id)}"]`);if(x)x.value=0}else if(a.k==="save")$("pqSave").value=fmtIn(r2(X.save-a.gain));upd();saveDraft()});
+    $("prepTaken").querySelectorAll("[data-unshift]").forEach(b=>b.onclick=e=>{e.preventDefault();W.shift=W.shift.filter(x=>x!==b.dataset.unshift);upd();saveDraft()})};
+  const saveDraft=()=>{const X=state();(S.settings.prepDraft||(S.settings.prepDraft={}))[ym]={at:new Date().toISOString(),vals:X.V,
+    answers:{proj:X.proj,salary:num($("piSal").value),other:num($("piOther").value),save:X.save,event:{label:$("pqEvL").value.trim(),amount:X.ea,cat:$("pqEvC").value},big:{label:$("pqBigL").value.trim(),amount:num($("pqBigA").value),date:$("pqBigD").value},shift:[...W.shift]}};persist(true)};
+  el.querySelectorAll("input,select").forEach(x=>x.oninput=()=>{upd();saveDraft()});upd();
   $("prepCancel").onclick=()=>{S.prep=null;S.prepWork=null;render()};
   $("prepSave").onclick=()=>{const X=state(),b={...X.V},ec=$("pqEvC").value;if(X.ea>0)b[ec]=r2((b[ec]||0)+X.ea);
     for(const c of S.categories)if(c.group!=="vie"&&b[c.name]==null)b[c.name]=budgetOf(ym,c.name);b["Assurance vie"]=X.save;
     S.budgets[ym]={...(S.budgets[ym]||{}),...b};
-    for(const id of W.shift){const p=S.projects.find(p=>p.id===id);if(p&&p.date&&!(A.shift||[]).includes(id)){const d=parse(p.date);d.setMonth(d.getMonth()+1);p.date=iso(d)}}
+    for(const id of W.shift){const p=S.projects.find(p=>p.id===id);if(p&&p.date&&!(A0.shift||[]).includes(id)){const d=parse(p.date);d.setMonth(d.getMonth()+1);p.date=iso(d)}}
     const bl=$("pqBigL").value.trim(),ba=num($("pqBigA").value),bd=$("pqBigD").value;
-    if(bl&&ba>0&&!(A.big&&A.big.label===bl&&S.projects.some(p=>p.label===bl)))S.projects.push({id:"pr:"+newId(),kind:"achat",label:bl,amount:ba,date:bd||null,pocket:"",saved:0,note:"Ajouté en préparant "+monthLbl(ym).toLowerCase()});
+    if(bl&&ba>0&&!(A0.big&&A0.big.label===bl&&S.projects.some(p=>p.label===bl)))S.projects.push({id:"pr:"+newId(),kind:"achat",label:bl,amount:ba,date:bd||null,pocket:"",saved:0,note:"Ajouté en préparant "+monthLbl(ym).toLowerCase()});
     if(S.settings.saveGoal==null)S.settings.saveGoal=avB;
     (S.settings.prep||(S.settings.prep={}))[ym]={done:true,at:new Date().toISOString(),answers:{proj:X.proj,salary:num($("piSal").value),other:num($("piOther").value),event:X.ea>0?{label:$("pqEvL").value.trim(),amount:X.ea,cat:ec}:null,big:bl?{label:bl,amount:ba,date:bd}:null,save:X.save,shift:[...W.shift]},
       summary:{vie:X.vie,saved:X.B.setsT,margin:X.m,revolut:prepRevolut(ym,X.B,X.V,{amount:X.ea,cat:ec},num($("piSal").value)).total}};
+    if(S.settings.prepDraft)delete S.settings.prepDraft[ym];
     S.prep=null;S.prepWork=null;S.month=ym;commit();setTab("budget");
     toast(X.m>=0?`Ton plan de ${mName} tient : ${money(X.vie)} de vie courante, ${money(X.B.setsT)} mis de côté.`:`Plan de ${mName} enregistré, mais il manque encore ${money(-X.m)}.`)};
 }
