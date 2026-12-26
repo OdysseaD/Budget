@@ -135,14 +135,16 @@ function fakeSB(store){
   const PB2=B.prepBase("2026-12",{save:0});
   ok(B.isSharedCat(sn)&&!PB2.sets.some(x=>x.name===sn)&&PB2.shared.some(x=>x.name===sn&&x.amount===250),"shared pocket top-up is not counted as taken from the month");
   const RV=B.prepRevolut("2026-12",PB2,{Courses:300},null);
-  ok(RV.total%5===0&&RV.lines.some(l=>l.name===sn&&l.amount===250)&&RV.total>=250,"transfer to Revolut includes the shared pocket top-up, rounded to 5 (got "+RV.total+")");
+  ok(RV.wanted%5===0&&RV.lines.some(l=>l.name===sn&&l.amount===250)&&RV.wanted>=250,"transfer to Revolut includes the shared pocket top-up, rounded to 5 (got "+RV.wanted+")");
+  {const R=B.sgRoom("2026-12",PB2,()=>0,0);ok(R&&RV.total<=RV.sent+Math.max(0,R.room)+0.01&&(RV.capped===RV.wanted>RV.sent+R.room)&&Math.abs(R.room-Math.max(0,R.sg-R.card-R.plan-R.cushion))<.02,"transfer to Revolut: never more than SG can give before the next salary (room "+R.room+", advised "+RV.total+" of "+RV.wanted+")");
+   const R2=B.prepRevolut("2026-12",PB2,{Courses:300},null,1e6);ok(R2.salary===undefined&&(R2.cap.salary===0||R2.cap.salary===1e6)&&(R2.cap.salary?!R2.capped&&R2.total===R2.wanted:true),"transfer to Revolut: a salary not yet arrived counts in what SG can give");}
   {const bb=B.S.settings.bankBal,a0=JSON.stringify(B.S.accounts),T=new Date().toISOString(),day=T.slice(0,10);
    B.S.accounts["#eee555"]={name:"Courses",type:"pocket",bank:"revolut",auto:true};B.S.accounts["#eee556"]={name:"Poche #eee556",type:"pocket",bank:"revolut",auto:true};
    B.S.settings.bankBal={at:T,by:{"#eee555":0,"#eee556":900},dates:{"#eee555":day,"#eee556":day}};B.invalidate();
-   const base=B.prepRevolut("2026-12",PB2,{Courses:300},null);ok(base.kept===0&&base.total>=300,"transfer to Revolut: a category with its own pocket is filled there in full (got "+base.total+")");
+   const base=B.prepRevolut("2026-12",PB2,{Courses:300},null);ok(base.kept===0&&base.wanted>=300,"transfer to Revolut: a category with its own pocket is filled there in full (got "+base.wanted+")");
    B.S.settings.bankBal.by["#eee555"]=42;B.invalidate();
    const R2=B.prepRevolut("2026-12",PB2,{Courses:300},null),PL=B.pocketLinks();
-   ok(PL["#eee555"].join()==="Courses"&&R2.kept===42&&R2.total===B.prepRevolut("2026-12",PB2,{Courses:300},null).total&&R2.total<base.total&&R2.total>=base.total-50,"transfer to Revolut: what is left in a spending pocket is counted first (kept "+R2.kept+", "+base.total+" → "+R2.total+")");
+   ok(PL["#eee555"].join()==="Courses"&&R2.kept===42&&R2.wanted<base.wanted&&R2.wanted>=base.wanted-50,"transfer to Revolut: what is left in a spending pocket is counted first (kept "+R2.kept+", "+base.wanted+" → "+R2.wanted+")");
    const R3=B.prepRevolut("2026-12",PB2,{Courses:20},null);ok(R3.kept===20,"transfer to Revolut: a pocket with more than the plan only covers the plan, the extra stays aside (kept "+R3.kept+")");
    B.S.accounts["#eee555"].cats=[];B.invalidate();ok(B.prepRevolut("2026-12",PB2,{Courses:300},null).kept===0,"transfer to Revolut: a pocket set to « rien : elle s'accumule » is not counted");
    B.S.settings.bankBal=bb;B.S.accounts=JSON.parse(a0);B.invalidate();}
