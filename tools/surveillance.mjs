@@ -1,7 +1,8 @@
 // Morning check: opens the app headless on a sealed copy of the owner's data (Supabase function "Bank", action "copie",
 // fetched by the GitHub Action "Bank sync health") and prints what the home screen shows, so a wrong figure is spotted
 // without asking the owner for screenshots.
-//   node tools/surveillance.mjs <copie.json> <private key .pem> [--out vue.json]
+//   node tools/surveillance.mjs <copie.json> <private key .pem> [--out vue.json] [--bilan AAAA-MM]
+// --bilan adds the figures of a finished month and of the plan for the next one (monthly review, run on the 1st).
 // The private key never goes in this repo. Nothing is sent anywhere: every request leaving the page is blocked.
 import { readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -11,8 +12,9 @@ import { join, extname, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 
-const [file, keyFile] = process.argv.slice(2).filter((a) => !a.startsWith("--"));
+const [file, keyFile] = process.argv.slice(2).filter((a, i, all) => !a.startsWith("--") && !/^--(out|bilan)$/.test(all[i - 1] || ""));
 const outAt = process.argv.indexOf("--out");
+const bilanAt = process.argv.indexOf("--bilan"), bilanYm = bilanAt > 0 ? process.argv[bilanAt + 1] : null;
 if (!file || !keyFile) { console.error("usage: node tools/surveillance.mjs <copie.json> <cle.pem> [--out vue.json]"); process.exit(2); }
 
 /* 1. open the sealed copy */
@@ -64,6 +66,32 @@ const view = await page.evaluate((inbox) => {
   const prelevements = (B.allOps ? B.allOps() : []).filter((o) => /PRELEVEMENT/.test(o.label || "") && (o.date || "") >= m0).map((o) => `${o.date} ${String(o.label).replace(/^PRELEVEMENT EUROPEEN (\d+ )?DE: ?/, "").slice(0, 30)} ${o.amount} → ${o.cat}`);
   return { waiting, filed, treasury: B.treasuryNow(), today: txt("tab-today"), date: txt("today"), prelevements };
 }, copy.inbox || []);
+/* monthly review: the month's figures as the app computes them (budget, real, pocket-paid part), what comes next
+   (plan proposal from the last 3 months, fixed costs, pockets, projects), and the history needed to guess
+   irregular costs the owner may not have entered as projects (copro charges, taxes, yearly bills, deferred card). */
+if (bilanYm) view.bilan = await page.evaluate((ym) => {
+  const B = window.__budget, S = B.S, r2 = (x) => Math.round(x * 100) / 100, ops = B.allOps();
+  const [y, m] = ym.split("-").map(Number), nx = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`;
+  const T = B.monthTrack(ym), bil = B.bilanOf(ym);
+  const lignes = T.rows.filter((r) => r.total || r.budget).map((r) => ({ cat: r.name, groupe: r.group, prevu: r.budget, reel: r.reel, total: r.total, par_poche: r.pocket }));
+  const line = (o) => `${o.d} ${String(o.cp || o.label).replace(/\s+/g, " ").slice(0, 45)} ${o.amount} → ${o.cat} (${o.via}, ${(S.accounts[o.acc] || {}).name || o.acc})`;
+  const grosses = ops.filter((o) => o.d.slice(0, 7) === ym && o.amount <= -60 && o.cat !== "Interne").map(line);
+  const autres = ops.filter((o) => o.d.slice(0, 7) === ym && o.amount < 0 && (!o.cat || o.cat === "Autres")).map(line);
+  /* fixed costs month by month over the last 12 months: shows what is quarterly or yearly */
+  const lo = `${y - 1}-${String(m).padStart(2, "0")}`, fixesNames = S.categories.filter((c) => c.group === "fixes").map((c) => c.name);
+  const fixes12 = {};
+  for (const o of ops) if (o.amount < 0 && fixesNames.includes(o.cat) && o.d.slice(0, 7) > lo) { const k = o.cat; (fixes12[k] = fixes12[k] || {})[o.d.slice(0, 7)] = r2(((fixes12[k] || {})[o.d.slice(0, 7)] || 0) - o.amount) }
+  for (const h of S.history || []) if (fixesNames.includes(h.categorie) && h.mois > lo && h.reel) { const k = h.categorie; fixes12[k] = fixes12[k] || {}; if (fixes12[k][h.mois] == null) fixes12[k][h.mois] = h.reel }
+  const syndic = ops.filter((o) => /SDC |SYNDIC|COPRO/i.test(o.label || "") && o.amount < 0).map(line);
+  const mois = (S.months || []).map((x) => ({ mois: x.mois, vie_courante: x.vie_courante_sur_salaire, reste_sur_salaire: x.reste_sur_salaire }));
+  for (const mm of B.liveMonths ? B.liveMonths() : []) { const k = mm.mois || mm.ym || mm; if (typeof k !== "string") continue; const t = B.monthTrack(k), f = B.monthFlow(k); mois.push({ mois: k, vie_courante: t.vie.reel, vie_prevue: t.vie.budget, reste_sur_salaire: f.reste }) }
+  const fl = B.monthFlow(ym);
+  return { mois: ym, suivant: nx, lignes, vie: T.vie, fixes: T.fixes, flux: fl,
+    resume: { revenus: bil.income, depenses: bil.spent, epargne_nette: bil.total, assurance_vie_marches: bil.avGain, poches: bil.pockets },
+    grosses_depenses: grosses, non_classees: autres, charges_fixes_12_mois: fixes12, syndic, historique_mois: mois,
+    proposition_mois_suivant: B.prepRows(nx).map((r) => ({ cat: r.name, prevu_avant: r.plan, moyenne_3_mois: r.avg, proposition: r.prop })),
+    deja_pris_mois_suivant: B.prepBase(nx), projets: S.projects, epargne_releves: (S.savings || []).slice(-3), dernier_salaire: ops.filter((o) => o.cat === "Salaire" && o.amount > 500).map((o) => `${o.d} ${o.amount}`).sort().slice(-3) };
+}, bilanYm);
 await browser.close(); srv.close();
 
 /* 4. simple red flags; the morning check reads the rest */
