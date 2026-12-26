@@ -89,10 +89,11 @@ function fakeSB(store){
     ok(B.merchant(e)!==B.merchant(i)&&B.merchant(i)==="IDFM"&&B.merchant(e).startsWith("EDF"),"announced direct debits (no number) get their own merchant, not the shared bank prefix");
     ok(B.merchant(b).startsWith("EDF"),"booked direct debits keep their merchant");
     ok(!B.goodMerch("PRELEVEMENT EUROPEEN DE:")&&!B.goodMerch("PRELEVEMENT EUROPEEN")&&B.goodMerch("IDFM"),"a bare bank prefix is never learnt as a merchant"); }
+  ok(B.merchant({label:"CARTE X4685 24/12 SumUp *AFTER 8 BOOKS",cp:""})!==B.merchant({label:"Sumup *ristorante Nino Sr",cp:""})&&B.merchant({label:"Sumup *ristorante Nino Sr",cp:""}).startsWith("RISTORANTE")&&!B.goodMerch("SUMUP")&&!B.goodMerch("PAYPAL_"),"a shop paid through SumUp/PayPal/Square is its own merchant, the terminal name is never learnt");
   { const S=B.S,svL={...S.learned},svR=S.rules.slice(),svF=S.settings.prelevFix;
     S.learned["PRELEVEMENT EUROPEEN DE:"]="EDF (Electricity)";S.learned["IDFM"]="Travel & Transport";S.learned["MYSTERE SHOP"]="Courses";S.settings.prelevFix=1;
     S.rules.push({re:"SERVICE NAVIGO|COMUTITRE",cat:"Navigo (Transport)"});B.learnFix();
-    ok(!S.learned["PRELEVEMENT EUROPEEN DE:"]&&!S.learned["IDFM"]&&S.learned["MYSTERE SHOP"]==="Courses"&&S.rules.some(r=>/IDFM/.test(r.re))&&S.settings.prelevFix===2,"one-time fix: bare prefix and wrong IDFM category forgotten, IDFM goes to Navigo, other merchants kept");
+    ok(!S.learned["PRELEVEMENT EUROPEEN DE:"]&&!S.learned["IDFM"]&&S.learned["MYSTERE SHOP"]==="Courses"&&S.rules.some(r=>/IDFM/.test(r.re))&&S.settings.prelevFix===3,"one-time fix: bare prefix and wrong IDFM category forgotten, IDFM goes to Navigo, other merchants kept");
   { const S=B.S,svT=S.tx.slice(),svA={...S.accounts},svM=S.settings.ebAcc,svF=S.settings.pocketDupFix;
     S.accounts["#8d883a"]={name:"Co-pro",type:"pocket",bank:"revolut"};S.accounts["#d06250"]={name:"Selma",type:"pocket",bank:"revolut"};
     S.settings.ebAcc={"l:Ulysse Demonio ...":"#8d883a","d0625035-6b82-42ed-8b73-2fc395ca756b":"#8d883a"};S.settings.pocketDupFix=0;
