@@ -270,6 +270,25 @@ function fakeSB(store){
   let X=B.splitInfo();ok(X&&X.got===412.37&&X.pockets===100&&X.left===312.37&&X.lines.map(l=>l.name).join()==="Poche Vacances","split: pockets from the plan, the rest left on the main account to the cent (left "+(X&&X.left)+")");
   B.S.settings.split={"2026-11-18":{amount:80,done:{"Poche Vacances":true}}};X=B.splitInfo();ok(X.amount===80&&X.left===-20&&X.allDone,"split: typed amount and ticks kept, a shortfall is shown");
   delete B.S.settings.split;B.S.tx.splice(n0);B.invalidate();}
+ // 4d. preparing a month: what you type is kept until you validate; validating again adds nothing twice
+ {const B=w.__budget,S=B.S,ym="2027-01",np=S.projects.length;
+  const go=async t=>{d.querySelector(`[data-tab="${t}"]`).click();await wait(100)};
+  const type=async(id,v)=>{const x=d.getElementById(id);x.value=v;x.dispatchEvent(new Event("input"));await wait(50)};
+  S.prep=ym;await go("budget");
+  ok(!!d.getElementById("prepSave")&&/Pas définitif/.test(d.getElementById("prep").innerText),"prepare: the page says the budget can still be changed after validating");
+  await type("pqSave","1111");await type("pqEvL","Fête");await type("pqEvA","40");
+  const cat=d.getElementById("pqEvC").value,r0=d.querySelector("[data-pr]");await type(r0.id||(r0.id="tstPr"),"77");const rn=r0.dataset.pr;
+  await go("today");await go("budget");
+  ok(d.getElementById("pqSave").value==="1111"&&d.getElementById("pqEvA").value==="40"&&d.querySelector(`[data-pr="${CSS.escape(rn)}"]`).value==="77","prepare: typed amounts survive a change of tab");
+  ok(JSON.parse(localStorage.getItem(KEY)).settings.prepDraft[ym].answers.save===1111,"prepare: the draft is saved, so it survives closing the app");
+  d.getElementById("prepSave").click();await wait(150);
+  const b1=JSON.stringify(S.budgets[ym]);
+  ok(S.budgets[ym]["Assurance vie"]===1111&&!(S.settings.prepDraft||{})[ym]&&S.settings.prep[ym].done,"prepare: validating keeps what was typed and clears the draft");
+  S.prep=ym;await go("budget");
+  ok(d.getElementById("pqSave").value==="1111"&&d.getElementById("pqEvA").value==="40"&&d.querySelector(`[data-pr="${CSS.escape(rn)}"]`).value==="77","prepare: reopening after validating shows the amounts chosen (got "+d.querySelector(`[data-pr="${CSS.escape(rn)}"]`).value+")");
+  d.getElementById("prepSave").click();await wait(150);
+  ok(JSON.stringify(S.budgets[ym])===b1&&S.projects.length===np,"prepare: validating twice changes nothing and adds nothing twice");
+  delete S.budgets[ym];delete S.settings.prep[ym];S.prep=null;B.invalidate();}
  // 5. unreadable data is never overwritten
  await clean();localStorage.setItem(KEY,"{broken json");
  [w,d]=await open();
