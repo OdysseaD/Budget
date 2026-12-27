@@ -393,6 +393,10 @@ function fakeSB(store){
   B.S.projects.push({id:"w1",kind:"envie",label:"Vélo",amount:600,date:"2027-01-15",pocket:"",saved:0});
   ok(!B.projectsForMonth("2026-11").some(x=>x.p.id==="w1"),"wish with a date stays out of the month's set-aside");
   B.S.projects.splice(B.S.projects.findIndex(p=>p.id==="w1"),1)}
+ {const B=w.__budget;B.S.projects.push({id:"t1",kind:"achat",label:"Solde d'impôt 2026",amount:400,date:"",pocket:"",saved:0,taxYear:"2026"});
+  const x=B.projectsForMonth("2026-11").find(x=>x.p.id==="t1");
+  ok(x&&x.pl.date==="2027-09-15","tax balance keeps its date set by the tax office even if it was cleared (got "+(x&&x.pl.date)+")");
+  B.S.projects.splice(B.S.projects.findIndex(p=>p.id==="t1"),1)}
  // 9d. copy to the tracker: operations with mapped names, positive amounts, source
  w.__budget.S.settings.exportMap={cats:{"Interne":"Exclu - interne"},via:{"Salaire":"Revenu"}};
  const ex=w.__budget.exportRows("2026-11");
