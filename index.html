@@ -655,9 +655,11 @@ function salaryInfo(){
   return {last,due,avg:r2(avg),late,got}
 }
 /* ================= model: projects ================= */
+/* the income tax balance is taken from September of the next year: its date is set by the tax office, never by the user */
+const taxDate=p=>p.taxYear?(p.date||(+p.taxYear+1)+"-09-15"):null;
 function projectPlan(p){
   const left=Math.max(0,num(p.amount)-num(p.saved));
-  let date=p.date||null;if(p.yearly&&date){while(date<TODAY)date=(+date.slice(0,4)+1)+date.slice(4)}
+  let date=taxDate(p)||p.date||null;if(p.yearly&&date){while(date<TODAY)date=(+date.slice(0,4)+1)+date.slice(4)}
   const months=date?Math.max(1,(+date.slice(0,4)-+TODAY.slice(0,4))*12+(+date.slice(5,7)-+TODAY.slice(5,7))+(date.slice(8)>=TODAY.slice(8)?0:0)):null;
   return {left,date,months,monthly:months?r2(left/months):null,done:left<=0}
 }
@@ -1310,7 +1312,9 @@ function openPr(id,kind){const p=id?S.projects.find(p=>p.id===id):{kind:kind||"a
   $("prTitle").textContent=id?"Modifier":"Ajouter";$("prKind").value=p.kind;$("prLabel").value=p.label;$("prPerson").value=p.person||"";$("prAmount").value=p.amount;$("prDate").value=p.date||"";
   $("prPocket").innerHTML=`<option value="">Le salaire</option>`+S.categories.filter(c=>c.group==="poches").map(c=>`<option${c.name===p.pocket?" selected":""}>${esc(c.name)}</option>`).join("");
   $("prSaved").value=p.saved||"";$("prNote").value=p.note||"";$("prYearly").checked=!!p.yearly;$("prDelete").hidden=!id;prUi();$("prDlg").showModal()}
-function prUi(){const k=$("prKind").value,g=k==="cadeau";$("prPersonW").hidden=!g;$("prYearlyW").hidden=!g;$("prDateL").textContent=k==="envie"?"Quand (facultatif)":"Pour quand";prCalc()}
+const prTax=()=>{const p=S.editPr&&S.projects.find(p=>p.id===S.editPr);return p&&p.taxYear?p:null};
+function prUi(){const k=$("prKind").value,g=k==="cadeau",tx=prTax();$("prPersonW").hidden=!g;$("prYearlyW").hidden=!g;
+  $("prDate").readOnly=!!tx;$("prDateL").textContent=tx?"Date fixée par les impôts":k==="envie"?"Quand (facultatif)":"Pour quand";if(tx)$("prDate").value=taxDate(tx);prCalc()}
 /* "someday" purchases: a date is optional; what to set aside per month for a few horizons, or for the date picked */
 const PR_HORIZONS=[[3,"3 mois"],[6,"6 mois"],[12,"1 an"],[24,"2 ans"]];
 function inMonths(n){const d=parse(TODAY);d.setDate(1);d.setMonth(d.getMonth()+n);return iso(d)}
@@ -1318,13 +1322,13 @@ function horizonsLine(p){return PR_HORIZONS.map(([n,l])=>({n,l,m:projectPlan({..
 function prCalc(){const el=$("prCalc"),p={amount:$("prAmount").value,saved:$("prSaved").value,date:$("prDate").value||null,yearly:$("prYearly").checked&&$("prKind").value==="cadeau"};
   if(!(num(p.amount)>0)){el.innerHTML="";return}const pl=projectPlan(p);
   if(pl.done){el.innerHTML=`<p class="hint" style="margin:0"><span class="ok">Déjà tout mis de côté.</span></p>`;return}
-  if(pl.date){el.innerHTML=`<p style="margin:0">À mettre de côté : <b>${money(pl.monthly)}/mois</b> pendant ${pl.months} mois${$("prKind").value==="envie"?" (si tu te décides)":""}.</p><div class="toolbar"><button type="button" class="ghost" id="prNoDate">Pas de date</button></div>`;$("prNoDate").onclick=()=>{$("prDate").value="";prCalc()};return}
+  if(pl.date){const tx=prTax();el.innerHTML=`<p style="margin:0">À mettre de côté : <b>${money(pl.monthly)}/mois</b> pendant ${pl.months} mois${tx?", d'ici le prélèvement de septembre":$("prKind").value==="envie"?" (si tu te décides)":""}.</p>${tx?"":`<div class="toolbar"><button type="button" class="ghost" id="prNoDate">Pas de date</button></div>`}`;if(!tx)$("prNoDate").onclick=()=>{$("prDate").value="";prCalc()};return}
   el.innerHTML=`<p class="hint" style="margin:0">Combien mettre de côté par mois pour l'acheter dans… (touche pour choisir)</p><div class="toolbar">${horizonsLine(p).map(h=>`<button type="button" class="ghost" data-in="${h.n}">${h.l} : <b>${money(h.m)}</b>/mois</button>`).join("")}</div>`;
   el.querySelectorAll("[data-in]").forEach(b=>b.onclick=()=>{$("prDate").value=inMonths(+b.dataset.in);prCalc()})}
 $("prKind").onchange=prUi;["prAmount","prSaved","prDate"].forEach(i=>$(i).addEventListener("input",prCalc));$("prDate").addEventListener("change",prCalc);$("prYearly").addEventListener("change",prCalc);
 $("prDlg").addEventListener("close",()=>{const v=$("prDlg").returnValue;
   if(v==="delete"&&S.editPr){S.projects=S.projects.filter(p=>p.id!==S.editPr);commit();toast("Supprimé");return}
-  if(v!=="save")return;const o={kind:$("prKind").value,label:$("prLabel").value.trim(),person:$("prPerson").value.trim(),amount:num($("prAmount").value),date:$("prDate").value||null,pocket:$("prPocket").value,saved:num($("prSaved").value),note:$("prNote").value.trim(),yearly:$("prYearly").checked&&$("prKind").value==="cadeau"};
+  if(v!=="save")return;const o={kind:$("prKind").value,label:$("prLabel").value.trim(),person:$("prPerson").value.trim(),amount:num($("prAmount").value),date:prTax()?taxDate(prTax()):$("prDate").value||null,pocket:$("prPocket").value,saved:num($("prSaved").value),note:$("prNote").value.trim(),yearly:$("prYearly").checked&&$("prKind").value==="cadeau"};
   if(!o.label)return;
   if(S.editPr){const p=S.projects.find(p=>p.id===S.editPr);Object.assign(p,o)}else S.projects.push({id:newId(),...o});commit();toast("Enregistré")});
 function lineChart(rows,keys,labels){
