@@ -13,7 +13,7 @@ Tout le reste du fichier (autres onglets, graphiques, notes) est recopié octet 
 
 Test sur une copie : python3 excel_tracker.py tracker.xlsx demande.json sortie.xlsx
 """
-import datetime as dt, html, io, json, os, re, shutil, sys, tempfile, uuid, zipfile
+import datetime as dt, html, io, json, os, re, shutil, sys, tempfile, unicodedata, uuid, zipfile
 import xml.etree.ElementTree as ET
 
 MODELE = re.compile(r"(\d{2})(\d{2}) (AI|Appli)")
@@ -84,6 +84,28 @@ def serie_date(s):
 
 def euros(x):
     return f"{x:,.2f}".replace(",", " ").replace(".", ",") + " €"
+
+
+SECTIONS = (("income", "revenus"), ("fixed", "fixes"), ("variable", "vie"), ("sinking", "poches"), ("saving", "epargne"))
+MOTS_VIDES = {"poche", "fund", "fond", "fondo", "eur", "and", "the", "des", "les"}
+
+
+def mots(t):
+    t = "".join(ch for ch in unicodedata.normalize("NFD", str(t).lower()) if not unicodedata.combining(ch))
+    return [w for w in re.findall(r"[a-z0-9][a-z0-9-]*", t) if len(w) >= 3 and w not in MOTS_VIDES]
+
+
+def ressemblance(nom, libelle):
+    """3 = même nom ; 2 = tous les mots du nom dans le libellé ; 1 = un mot en commun ; 0 = rien.
+    Deux mots se ressemblent s'ils sont égaux ou commencent pareil sur 4 lettres (Vacanza / Vacation)."""
+    a, b = mots(nom), mots(libelle)
+    if not a or not b:
+        return 0
+    if a == b:
+        return 3
+    pareil = lambda x, y: x == y or (len(x) >= 4 and len(y) >= 4 and x[:4] == y[:4])
+    communs = [x for x in a if any(pareil(x, y) for y in b)]
+    return 2 if len(communs) == len(a) else 1 if communs else 0
 
 
 class Feuille:
@@ -178,6 +200,126 @@ def cle_mois(nom):
     return (int(m.group(2)), int(m.group(1))) if m else None
 
 
+def placer_lignes(f, coupe, lignes):
+    """Colonnes « Budgeted » (C) et « Actual » (D) comme dans les mois remplis à la main, avec les chiffres de l'appli :
+    C = prévu, D = réel, F = part payée par le salaire (dépenses fixes et courantes). E (écart) et les totaux restent
+    des formules. Chaque ligne de l'appli va dans la ligne du tableau qui lui ressemble le plus, dans la même section
+    (revenus, fixes, courantes, poches, épargne) ; une ligne de l'appli sans équivalent prend une ligne restée libre
+    (ex. « Voyage » à la place de « Voyage Bruxelles ») et lui donne son nom. Rend (lignes posées, hors tableau)."""
+    rangs, section = {g: [] for _, g in SECTIONS}, None
+    for r in sorted(f.lignes):
+        if r < 3 or r >= coupe:
+            continue
+        a = f.texte(r, 1).strip().lower()
+        if a:
+            section = next((g for cle, g in SECTIONS if a.startswith(cle)), None)
+            continue
+        b = f.texte(r, 2).strip()
+        if section and b and not b.lower().startswith("total") and f.cell(r, 4):
+            rangs[section].append(r)
+    poses, hors, touches = 0, {}, set()
+    for _, g in SECTIONS:
+        app = [l for l in lignes if l.get("groupe") == g and l.get("nom")]
+        libres, places = list(rangs[g]), {}
+        notes = sorted(((ressemblance(l["nom"], f.texte(r, 2)), -i, -j, i, r) for i, l in enumerate(app) for j, r in enumerate(libres)), reverse=True)
+        for score, _, _, i, r in notes:
+            if score and i not in places and r in libres:
+                places[i] = r
+                libres.remove(r)
+        for i, l in enumerate(app):
+            if i not in places and libres and (nombre(l.get("prevu")) or nombre(l.get("reel"))):
+                places[i] = libres.pop(0)
+        for r in libres:  # ligne du tableau sans équivalent ce mois-ci : vide
+            for c in (3, 4, 6):
+                if f.cell(r, c):
+                    f.poser(r, c, None)
+            touches.add(r)
+        for i, l in enumerate(app):
+            r = places.get(i)
+            if r is None:
+                if nombre(l.get("reel")):
+                    hors[l["nom"]] = nombre(l.get("reel"))
+                continue
+            if f.texte(r, 2).strip() != str(l["nom"]).strip():
+                f.poser(r, 2, str(l["nom"]))  # le nom de l'appli, pour que le mois suivant retrouve sa ligne
+            f.poser(r, 3, nombre(l.get("prevu")) or 0.0)
+            f.poser(r, 4, nombre(l.get("reel")) or 0.0)
+            if g in ("fixes", "vie") and f.cell(r, 6):
+                f.poser(r, 6, nombre(l.get("revenu")) or 0.0)
+            touches.add(r)
+            poses += 1
+    # « moins dépenses courantes financées par le revenu », colonne prévu : ce qui n'est pas prévu sur une poche
+    for r in sorted(f.lignes):
+        if r < coupe and mots(f.texte(r, 2))[:3] == ["moins", "depenses", "courantes"] and not f.formule(r, 3):
+            f.poser(r, 3, round(sum(nombre(l.get("prevu")) or 0 for l in lignes
+                                    if l.get("groupe") in ("fixes", "vie") and not l.get("poche")), 2))
+            touches.add(r)
+    # les autres chiffres tapés à la main en C:F (propres au vieux mois) sont vidés, ainsi que les dates des libellés
+    for r in sorted(f.lignes):
+        libelle = f.texte(r, 2).strip()
+        propre = re.sub(r"\s*\([^)]*\d{2}/\d{2}[^)]*\)", "", libelle)
+        if 3 <= r < coupe and propre != libelle:
+            f.poser(r, 2, propre)
+        if 3 <= r < coupe and r not in touches:
+            for c in range(3, 7):
+                x = f.cell(r, c)
+                if x and "<f" not in x[1] and "<v>" in x[1] and x[0].get("t") not in ("s", "inlineStr", "str"):
+                    f.poser(r, c, None)
+    return poses, hors
+
+
+def ancien_placement(f, coupe, demande, ops, suivies):
+    """Demandes sans « lignes » : budgets en colonne C, réel par les formules SUMIF sur les opérations."""
+    # 2 bis. Une catégorie de l'appli sans ligne (ex. « Voyage ») prend la place d'une ligne de dépenses variables
+    #        qui ne sert plus ce mois-ci (ex. « Voyage Bruxelles » : ni budget, ni opération), pour compter dans les totaux.
+    budgets = {str(n).strip(): nombre(v) for n, v in (demande.get("budgets") or [])}
+    cats_ops = {str((list(op) + [""] * 3)[2]) for op in ops}
+    utiles = {n for n in budgets if budgets[n]} | cats_ops
+    manquantes = sorted(n for n in (utiles & set(budgets)) - suivies if n and n not in ("Exclu - interne", "Income"))
+    section, libres = "", []
+    for r in sorted(f.lignes):
+        if r < 3 or r >= coupe:
+            continue
+        if f.texte(r, 1).strip():
+            section = f.texte(r, 1).strip().lower()
+        crit = re.findall(r'SUMIF\(\$J\$3:\$J\$\d+,"([^"]*)"', f.formule(r, 4))
+        if section.startswith("variable") and crit and crit[0] not in utiles:
+            libres.append((r, crit[0]))
+    for nom, (r, ancien) in zip(manquantes, libres):
+        f.poser(r, 2, nom)
+        for c in range(3, 7):
+            x = f.cell(r, c)
+            if x and "<f" in x[1]:
+                x[1] = x[1].replace(f"&quot;{esc(ancien)}&quot;", f"&quot;{esc(nom)}&quot;").replace(f'"{esc(ancien)}"', f'"{esc(nom)}"')
+        suivies.discard(ancien)
+        suivies.add(nom)
+
+    # 3. Colonne C = budgets de l'appli ; les autres chiffres tapés à la main en C:F (propres au vieux mois)
+    #    sont vidés.
+    poses = 0
+    for r in sorted(f.lignes):
+        if r < 3 or r >= coupe:
+            continue
+        item = f.texte(r, 2).strip()
+        crit = re.findall(r'SUMIF\(\$J\$3:\$J\$\d+,"([^"]*)"', f.formule(r, 4))
+        if item not in budgets and crit and crit[0] in budgets:
+            item = crit[0]  # ex. « Poche commune Selma et Ulysse » suit la catégorie « Poche commune Fund »
+        for c in range(3, 7):
+            x = f.cell(r, c)
+            if not x or "<f" in x[1] or x[0].get("t") in ("s", "inlineStr", "str"):
+                continue
+            if c == 3 and item in budgets and budgets[item] is not None:
+                f.poser(r, c, budgets[item])
+                poses += 1
+            elif "<v>" in x[1]:
+                f.poser(r, c, None)
+        libelle = f.texte(r, 2).strip()
+        propre = re.sub(r"\s*\([^)]*\d{2}/\d{2}[^)]*\)", "", libelle)
+        if propre != libelle:
+            f.poser(r, 2, propre)
+    return poses
+
+
 def construire(contenu, demande, aujourd_hui=None):
     """contenu : octets du tracker ; demande : {"month": "2026-11", "label", "ops", "budgets"}.
     Rend (octets du nouveau tracker, phrase pour l'appli). Lève Refus si quelque chose ne va pas."""
@@ -255,52 +397,12 @@ def construire(contenu, demande, aujourd_hui=None):
             ca.pop("t", None)
             suivies.update(re.findall(r'SUMIFS?\([^)]*?\$J\$3:\$J\$\d+,"([^"]*)"', html.unescape(fm)))
 
-    # 2 bis. Une catégorie de l'appli sans ligne (ex. « Voyage ») prend la place d'une ligne de dépenses variables
-    #        qui ne sert plus ce mois-ci (ex. « Voyage Bruxelles » : ni budget, ni opération), pour compter dans les totaux.
-    budgets = {str(n).strip(): nombre(v) for n, v in (demande.get("budgets") or [])}
-    cats_ops = {str((list(op) + [""] * 3)[2]) for op in ops}
-    utiles = {n for n in budgets if budgets[n]} | cats_ops
-    manquantes = sorted(n for n in (utiles & set(budgets)) - suivies if n and n not in ("Exclu - interne", "Income"))
-    section, libres = "", []
-    for r in sorted(f.lignes):
-        if r < 3 or r >= coupe:
-            continue
-        if f.texte(r, 1).strip():
-            section = f.texte(r, 1).strip().lower()
-        crit = re.findall(r'SUMIF\(\$J\$3:\$J\$\d+,"([^"]*)"', f.formule(r, 4))
-        if section.startswith("variable") and crit and crit[0] not in utiles:
-            libres.append((r, crit[0]))
-    for nom, (r, ancien) in zip(manquantes, libres):
-        f.poser(r, 2, nom)
-        for c in range(3, 7):
-            x = f.cell(r, c)
-            if x and "<f" in x[1]:
-                x[1] = x[1].replace(f"&quot;{esc(ancien)}&quot;", f"&quot;{esc(nom)}&quot;").replace(f'"{esc(ancien)}"', f'"{esc(nom)}"')
-        suivies.discard(ancien)
-        suivies.add(nom)
-
-    # 3. Colonne C = budgets de l'appli ; les autres chiffres tapés à la main en C:F (propres au vieux mois) sont vidés.
-    poses = 0
-    for r in sorted(f.lignes):
-        if r < 3 or r >= coupe:
-            continue
-        item = f.texte(r, 2).strip()
-        crit = re.findall(r'SUMIF\(\$J\$3:\$J\$\d+,"([^"]*)"', f.formule(r, 4))
-        if item not in budgets and crit and crit[0] in budgets:
-            item = crit[0]  # ex. « Poche commune Selma et Ulysse » suit la catégorie « Poche commune Fund »
-        for c in range(3, 7):
-            x = f.cell(r, c)
-            if not x or "<f" in x[1] or x[0].get("t") in ("s", "inlineStr", "str"):
-                continue
-            if c == 3 and item in budgets and budgets[item] is not None:
-                f.poser(r, c, budgets[item])
-                poses += 1
-            elif "<v>" in x[1]:
-                f.poser(r, c, None)
-        libelle = f.texte(r, 2).strip()
-        propre = re.sub(r"\s*\([^)]*\d{2}/\d{2}[^)]*\)", "", libelle)
-        if propre != libelle:
-            f.poser(r, 2, propre)
+    # 2 bis / 3. Colonnes prévu / réel. Les demandes d'avant (sans « lignes ») gardent l'ancienne façon de faire.
+    lignes = demande.get("lignes")
+    if lignes:
+        poses, hors_lignes = placer_lignes(f, coupe, lignes)
+    else:
+        poses = ancien_placement(f, coupe, demande, ops, suivies)
 
     # 4. Les opérations du mois.
     hors = {}
@@ -314,15 +416,17 @@ def construire(contenu, demande, aujourd_hui=None):
         f.poser(r, 11, mt if mt is not None else str(montant), styles_ops[11])
         f.poser(r, 12, str(source), styles_ops[12])
         f.poser(r, 13, str(via), styles_ops[13])
-        if cat not in suivies and cat != "Exclu - interne" and mt is not None:
+        if not lignes and cat not in suivies and cat != "Exclu - interne" and mt is not None:
             hors[cat] = hors.get(cat, 0) + mt
+    if lignes:
+        hors = hors_lignes
 
     # 5. Titre et petit mode d'emploi en bas.
     f.poser(1, 1, f"{demande.get('label') or mois} - réel (rempli par l'appli le {aujourd_hui:%d/%m/%Y})")
     r = max(r for r in f.lignes if r < coupe) + 2
     notes = [f"Onglet rempli automatiquement par l'appli ({len(ops)} opérations). L'appli reste la référence.",
-             "Colonne C = budget de l'appli, D = réel, E = écart (positif = moins dépensé que prévu), "
-             "F = ce qui a vraiment pesé sur le salaire.",
+             "Colonne C = dépense prévue (budget de l'appli), D = dépense réelle, E = écart (positif = moins dépensé "
+             "que prévu), F = ce qui a vraiment pesé sur le salaire (le reste a été payé par les poches).",
              "Les soldes des poches et des comptes sont suivis dans l'appli."]
     if hors:
         notes.append("Sans ligne dans le tableau (donc hors totaux) : "

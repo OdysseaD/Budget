@@ -89,10 +89,21 @@ function fakeSB(store){
     ok(B.merchant(e)!==B.merchant(i)&&B.merchant(i)==="IDFM"&&B.merchant(e).startsWith("EDF"),"announced direct debits (no number) get their own merchant, not the shared bank prefix");
     ok(B.merchant(b).startsWith("EDF"),"booked direct debits keep their merchant");
     ok(!B.goodMerch("PRELEVEMENT EUROPEEN DE:")&&!B.goodMerch("PRELEVEMENT EUROPEEN")&&B.goodMerch("IDFM"),"a bare bank prefix is never learnt as a merchant"); }
+  ok(B.merchant({label:"CARTE X4685 24/12 SumUp *AFTER 8 BOOKS",cp:""})!==B.merchant({label:"Sumup *ristorante Nino Sr",cp:""})&&B.merchant({label:"Sumup *ristorante Nino Sr",cp:""}).startsWith("RISTORANTE")&&!B.goodMerch("SUMUP")&&!B.goodMerch("PAYPAL_"),"a shop paid through SumUp/PayPal/Square is its own merchant, the terminal name is never learnt");
   { const S=B.S,svL={...S.learned},svR=S.rules.slice(),svF=S.settings.prelevFix;
     S.learned["PRELEVEMENT EUROPEEN DE:"]="EDF (Electricity)";S.learned["IDFM"]="Travel & Transport";S.learned["MYSTERE SHOP"]="Courses";S.settings.prelevFix=1;
     S.rules.push({re:"SERVICE NAVIGO|COMUTITRE",cat:"Navigo (Transport)"});B.learnFix();
-    ok(!S.learned["PRELEVEMENT EUROPEEN DE:"]&&!S.learned["IDFM"]&&S.learned["MYSTERE SHOP"]==="Courses"&&S.rules.some(r=>/IDFM/.test(r.re))&&S.settings.prelevFix===2,"one-time fix: bare prefix and wrong IDFM category forgotten, IDFM goes to Navigo, other merchants kept");
+    ok(!S.learned["PRELEVEMENT EUROPEEN DE:"]&&!S.learned["IDFM"]&&S.learned["MYSTERE SHOP"]==="Courses"&&S.rules.some(r=>/IDFM/.test(r.re))&&S.settings.prelevFix===3,"one-time fix: bare prefix and wrong IDFM category forgotten, IDFM goes to Navigo, other merchants kept");
+  { const S=B.S,svT=S.tx.slice(),svA={...S.accounts},svM=S.settings.ebAcc,svF=S.settings.pocketDupFix;
+    S.accounts["#8d883a"]={name:"Co-pro",type:"pocket",bank:"revolut"};S.accounts["#d06250"]={name:"Selma",type:"pocket",bank:"revolut"};
+    S.settings.ebAcc={"l:Ulysse Demonio ...":"#8d883a","d0625035-6b82-42ed-8b73-2fc395ca756b":"#8d883a"};S.settings.pocketDupFix=0;
+    const row=(id,acc,amount,cover)=>({id,acc,bank:"Revolut",date:"2026-12-05",vdate:"2026-12-05",amount,currency:"EUR",label:"To EUR",cp:"",...(cover?{coverFor:cover}:{})});
+    S.tx.push(row("Revolut|R1","#af64f0",-500),row("Revolut|R1|dc01a9","#8d883a",500),row("Revolut|R1|c00971","#8d883a",500,["p1"]),
+      row("Revolut|R2","#af64f0",-250),row("Revolut|R2|fcddc7","#d06250",250),row("Revolut|R2|ca756b","#8d883a",250));
+    ok(B.ebAcc("d0625035-6b82-42ed-8b73-2fc395ca756b","Ulysse Demonio ...")==="#d06250","a pocket uid names its own account, whatever was learnt");
+    B.pocketDupFix();const co=S.tx.filter(t=>t.acc==="#8d883a"),se=S.tx.filter(t=>t.acc==="#d06250");
+    ok(co.length===1&&co[0].amount===500&&(co[0].coverFor||[])[0]==="p1"&&se.length===1&&S.tx.some(t=>t.id==="Revolut|R1")&&S.tx.some(t=>t.id==="Revolut|R2"),"one-time fix: each pocket keeps one side of each move, misfiled line goes back to its pocket, links kept");
+    S.tx.length=0;S.tx.push(...svT);for(const k of Object.keys(S.accounts))if(!(k in svA))delete S.accounts[k];S.settings.ebAcc=svM;S.settings.pocketDupFix=svF;B.invalidate(); }
     for(const k of Object.keys(S.learned))delete S.learned[k];Object.assign(S.learned,svL);S.rules.length=0;S.rules.push(...svR);S.settings.prelevFix=svF;B.invalidate(); }
   B.S.rules.length=0;B.S.rules.push(...sv);B.invalidate()}
  ok(["-1885.9","1885.9"].every(a=>B.classify({acc:"",amount:+a,label:"Balance migration to another region or legal entity",cp:""}).cat==="Interne"),"Revolut balance migration is an internal move, not spending or income");
@@ -124,7 +135,19 @@ function fakeSB(store){
   const PB2=B.prepBase("2026-12",{save:0});
   ok(B.isSharedCat(sn)&&!PB2.sets.some(x=>x.name===sn)&&PB2.shared.some(x=>x.name===sn&&x.amount===250),"shared pocket top-up is not counted as taken from the month");
   const RV=B.prepRevolut("2026-12",PB2,{Courses:300},null);
-  ok(RV.total%5===0&&RV.lines.some(l=>l.name===sn&&l.amount===250)&&RV.total>=250,"transfer to Revolut includes the shared pocket top-up, rounded to 5 (got "+RV.total+")");
+  ok(RV.wanted%5===0&&RV.lines.some(l=>l.name===sn&&l.amount===250)&&RV.wanted>=250,"transfer to Revolut includes the shared pocket top-up, rounded to 5 (got "+RV.wanted+")");
+  {const R=B.sgRoom("2026-12",PB2,()=>0,0);ok(R&&RV.total<=RV.sent+Math.max(0,R.room)+0.01&&(RV.capped===RV.wanted>RV.sent+R.room)&&Math.abs(R.room-Math.max(0,R.sg-R.card-R.plan-R.cushion))<.02,"transfer to Revolut: never more than SG can give before the next salary (room "+R.room+", advised "+RV.total+" of "+RV.wanted+")");
+   const R2=B.prepRevolut("2026-12",PB2,{Courses:300},null,1e6);ok(R2.salary===undefined&&(R2.cap.salary===0||R2.cap.salary===1e6)&&(R2.cap.salary?!R2.capped&&R2.total===R2.wanted:true),"transfer to Revolut: a salary not yet arrived counts in what SG can give");}
+  {const bb=B.S.settings.bankBal,a0=JSON.stringify(B.S.accounts),T=new Date().toISOString(),day=T.slice(0,10);
+   B.S.accounts["#eee555"]={name:"Courses",type:"pocket",bank:"revolut",auto:true};B.S.accounts["#eee556"]={name:"Poche #eee556",type:"pocket",bank:"revolut",auto:true};
+   B.S.settings.bankBal={at:T,by:{"#eee555":0,"#eee556":900},dates:{"#eee555":day,"#eee556":day}};B.invalidate();
+   const base=B.prepRevolut("2026-12",PB2,{Courses:300},null);ok(base.kept===0&&base.wanted>=300,"transfer to Revolut: a category with its own pocket is filled there in full (got "+base.wanted+")");
+   B.S.settings.bankBal.by["#eee555"]=42;B.invalidate();
+   const R2=B.prepRevolut("2026-12",PB2,{Courses:300},null),PL=B.pocketLinks();
+   ok(PL["#eee555"].join()==="Courses"&&R2.kept===42&&R2.wanted<base.wanted&&R2.wanted>=base.wanted-50,"transfer to Revolut: what is left in a spending pocket is counted first (kept "+R2.kept+", "+base.wanted+" → "+R2.wanted+")");
+   const R3=B.prepRevolut("2026-12",PB2,{Courses:20},null);ok(R3.kept===20,"transfer to Revolut: a pocket with more than the plan only covers the plan, the extra stays aside (kept "+R3.kept+")");
+   B.S.accounts["#eee555"].cats=[];B.invalidate();ok(B.prepRevolut("2026-12",PB2,{Courses:300},null).kept===0,"transfer to Revolut: a pocket set to « rien : elle s'accumule » is not counted");
+   B.S.settings.bankBal=bb;B.S.accounts=JSON.parse(a0);B.invalidate();}
   B.S.categories.pop();delete B.S.budgets["2026-12"][sn];B.invalidate();}
  ok(L(60,900,300,2,30,true)===0&&L(250,900,300,5,30,true)===2,"early in the month one big purchase does not turn everything red");
  const r2t=x=>Math.round(x*100)/100;
@@ -172,6 +195,14 @@ function fakeSB(store){
   ok(B.allOps().filter(o=>o.amount===-115.05).length===1,"announced direct debit dropped once the real line is booked: counted once");
   B.S.tx.splice(n0);B.invalidate()}
  ok(row("Charges copro").reel===450&&row("Charges copro").pocket===450,"bill covered by a pocket is marked as paid by the pocket");
+ ok(row("Charges copro").budget===500&&!row("Charges copro").nd,"charges paid by a pocket: a month with the syndic debit plans the amount set");
+ {const n0=B.S.tx.length,b0=JSON.stringify(B.S.budgets),c0=B.S.categories.length;B.S.categories.push({name:"Poche Copro",group:"poches",budget:40});B.S.tx.push({id:"cm-oct",acc:"#aaa111",bank:"x",date:"2026-10-12",vdate:"2026-10-12",amount:-20,currency:"EUR",label:"SUPERMARCHE OCT",cp:""});B.invalidate();
+  const r=B.monthTrack("2026-10").rows.find(r=>r.name==="Charges copro");
+  ok(r.budget===40&&r.nd&&r.plan===500&&r.reel===0&&r.total===0&&B.budgetRows("2026-10").find(x=>x[0]==="Charges copro")[1]==="40","charges paid by a pocket: a month without a syndic debit shows the pocket's set-aside plan (screen and Excel), not spending");
+  B.S.tx.push({id:"cm-oct2",acc:"#ddd444",bank:"x",date:"2026-10-05",vdate:"2026-10-05",amount:40,currency:"EUR",label:"To EUR Copro",cp:""},{id:"cm-oct3",acc:"#ddd444",bank:"x",date:"2026-10-05",vdate:"2026-10-05",amount:40,currency:"EUR",label:"To EUR Copro",cp:""});B.invalidate();
+  const r2_=B.monthTrack("2026-10").rows.find(r=>r.name==="Charges copro");ok(r2_.reel===40&&r2_.total===0,"charges paid by a pocket: money put into the pocket shows as set aside, a doubled line never goes past the plan");
+  ok(B.planOf("2026-06","Charges copro")===500,"charges paid by a pocket: a month the bank feed does not cover keeps its plan");
+  B.S.tx.splice(n0);B.S.categories.splice(c0);B.S.budgets=JSON.parse(b0);B.invalidate()}
  ok(T.vie.reel===92,"everyday spending = groceries + unknown (92, got "+T.vie.reel+")");
  ok(B.allOps().find(o=>o.id==="t6").check,"unknown operation goes to 'to check'");
  const tr=B.treasuryNow();
@@ -203,8 +234,17 @@ function fakeSB(store){
    {id:"sgw0",acc:"#aaa111",bank:"x",date:"2026-12-01",vdate:"2026-12-01",amount:-7,currency:"EUR",label:"CARTE X1 AVANT",cp:""},
    {id:"pay:x2",acc:"#aaa111",bank:"applepay",date:"2026-12-08",vdate:"",amount:-6,currency:"EUR",label:"CAFE",cp:"",src:"applepay",pending:true,at:"2026-12-08T09:00:00Z"});B.invalidate();
   const tw=B.treasuryNow();B.S.tx.splice(-3);B.invalidate();ok(tw.sg===365.5-15-6&&tw.revolut===1.13,"weekly SG balance brought up to date with SG lines and Apple Pay since (got "+tw.sg+")");
+  // SG gave the same balance for days (weekend) while lines were booked: counted from the day the balance last changed
+  B.S.settings.bankBal={at:"2026-12-09T07:01:00Z",by:{"#aaa111":365.5,"#bbb222":5.13},dates:{"#aaa111":"2026-12-09","#bbb222":"2026-12-09"},since:{"#aaa111":"2026-12-07","#bbb222":"2026-12-09"}};
+  B.S.tx.push({id:"sgf1",acc:"#aaa111",bank:"x",date:"2026-12-07",vdate:"2026-12-07",amount:-57.56,currency:"EUR",label:"PRELEVEMENT EUROPEEN 1 DE: IDFM",cp:""},
+   {id:"sgf0",acc:"#aaa111",bank:"x",date:"2026-12-06",vdate:"2026-12-06",amount:-9,currency:"EUR",label:"CARTE X1 AVANT",cp:""});B.invalidate();
+  const tf=B.treasuryNow();B.S.settings.bankBal.since["#aaa111"]="2026-12-09";B.invalidate();const tg=B.treasuryNow();B.S.tx.splice(-2);B.invalidate();
+  ok(Math.abs(tf.sg-(365.5-57.56))<0.005&&tg.sg===365.5,"SG balance frozen since an earlier day: lines booked since then are taken off; a balance that just changed is used as it is (got "+tf.sg+" / "+tg.sg+")");
   delete B.S.settings.bankBal;
   {const ago=h=>new Date(Date.now()-h*36e5).toISOString();ok(!B.syncStale(ago(1))&&!B.syncStale(ago(9.5))&&!B.syncStale(ago(15.5))&&B.syncStale(ago(17))&&!B.syncStale(null),"bank sync (server, 8 h and 17 h) silent past a run is flagged, never between two normal runs")}
+  {const ago=h=>new Date(Date.now()-h*36e5).toISOString(),C=B.C,sv=[C.visibleAt,C.inbox,C.inboxOk];C.visibleAt=Date.now();C.inbox="ok";C.inboxOk=Date.now()-5000;
+   const held=!B.syncStale(ago(17));C.inboxOk=Date.now()+1;const shown=B.syncStale(ago(17));[C.visibleAt,C.inbox,C.inboxOk]=sv;
+   ok(held&&shown,"no 'bank not read' warning just after the app comes back, until the mailbox (morning sync) has been read")}
   B.S.tx.splice(n0);delete B.S.accounts["#c04c7b"];delete B.S.accounts["#abc123"];delete B.S.accounts["#abd124"];B.invalidate()}
  // 4. a correction is learned for the merchant, no AI
  d.querySelector('[data-tab="ops"]').click();await wait(100);
@@ -230,6 +270,25 @@ function fakeSB(store){
   let X=B.splitInfo();ok(X&&X.got===412.37&&X.pockets===100&&X.left===312.37&&X.lines.map(l=>l.name).join()==="Poche Vacances","split: pockets from the plan, the rest left on the main account to the cent (left "+(X&&X.left)+")");
   B.S.settings.split={"2026-11-18":{amount:80,done:{"Poche Vacances":true}}};X=B.splitInfo();ok(X.amount===80&&X.left===-20&&X.allDone,"split: typed amount and ticks kept, a shortfall is shown");
   delete B.S.settings.split;B.S.tx.splice(n0);B.invalidate();}
+ // 4d. preparing a month: what you type is kept until you validate; validating again adds nothing twice
+ {const B=w.__budget,S=B.S,ym="2027-01",np=S.projects.length;
+  const go=async t=>{d.querySelector(`[data-tab="${t}"]`).click();await wait(100)};
+  const type=async(id,v)=>{const x=d.getElementById(id);x.value=v;x.dispatchEvent(new Event("input"));await wait(50)};
+  S.prep=ym;await go("budget");
+  ok(!!d.getElementById("prepSave")&&/Pas définitif/.test(d.getElementById("prep").innerText),"prepare: the page says the budget can still be changed after validating");
+  await type("pqSave","1111");await type("pqEvL","Fête");await type("pqEvA","40");
+  const cat=d.getElementById("pqEvC").value,r0=d.querySelector("[data-pr]");await type(r0.id||(r0.id="tstPr"),"77");const rn=r0.dataset.pr;
+  await go("today");await go("budget");
+  ok(d.getElementById("pqSave").value==="1111"&&d.getElementById("pqEvA").value==="40"&&d.querySelector(`[data-pr="${CSS.escape(rn)}"]`).value==="77","prepare: typed amounts survive a change of tab");
+  ok(JSON.parse(localStorage.getItem(KEY)).settings.prepDraft[ym].answers.save===1111,"prepare: the draft is saved, so it survives closing the app");
+  d.getElementById("prepSave").click();await wait(150);
+  const b1=JSON.stringify(S.budgets[ym]);
+  ok(S.budgets[ym]["Assurance vie"]===1111&&!(S.settings.prepDraft||{})[ym]&&S.settings.prep[ym].done,"prepare: validating keeps what was typed and clears the draft");
+  S.prep=ym;await go("budget");
+  ok(d.getElementById("pqSave").value==="1111"&&d.getElementById("pqEvA").value==="40"&&d.querySelector(`[data-pr="${CSS.escape(rn)}"]`).value==="77","prepare: reopening after validating shows the amounts chosen (got "+d.querySelector(`[data-pr="${CSS.escape(rn)}"]`).value+")");
+  d.getElementById("prepSave").click();await wait(150);
+  ok(JSON.stringify(S.budgets[ym])===b1&&S.projects.length===np,"prepare: validating twice changes nothing and adds nothing twice");
+  delete S.budgets[ym];delete S.settings.prep[ym];S.prep=null;B.invalidate();}
  // 5. unreadable data is never overwritten
  await clean();localStorage.setItem(KEY,"{broken json");
  [w,d]=await open();
@@ -396,11 +455,16 @@ function fakeSB(store){
  ok(JSON.parse(localStorage.getItem(KEY)).tx.length===saved.tx.length,"mailbox: nothing added twice");
  {const B=w.__budget,n=()=>store.inbox.filter(r=>r.kind==="export"&&r.payload.month==="2026-11").length;
   await B.autoExcel("2026-12-03");const a=n();await B.autoExcel("2026-12-06");const b=n();await B.autoExcel("2026-12-07");const c=n();
-  ok(a===0&&b===1&&c===1&&B.S.settings.xlAuto["2026-11"],"Excel: last month sent to the Mac once, from the 5th");}
+  ok(a===0&&b===1&&c===1&&B.S.settings.xlAuto["2026-11"],"Excel: last month sent to the Mac once, from the 5th");
+  const m10=()=>store.inbox.filter(r=>r.kind==="export"&&r.payload.month==="2026-10").length,x0=m10();
+  B.S.settings.xlAuto["2026-10"]="2026-12-16T18:14:17.157Z";await B.autoExcel("2026-12-20");const x1=m10();await B.autoExcel("2026-12-21");const x2=m10();
+  ok(x1===x0+1&&x2===x1&&B.S.settings.xlAuto["2026-10"]>"2026-12-19","Excel: a month written before planned/actual columns is sent again, once");}
  d.querySelector('[data-tab="budget"]').click();await wait(200);
  d.getElementById("expMac").click();await wait(300);
  const er=store.inbox.find(r=>r.kind==="export"&&r.payload.month==="2026-11");
  ok(er&&er.payload.ops.length>0&&er.payload.budgets.length>0,"one click asks the Mac to fill the Excel tab, with the month's rows");
+ {const L=er.payload.lignes||[],g=k=>L.filter(l=>l.groupe===k);
+  ok(g("fixes").length+g("vie").length>0&&L.every(l=>typeof l.prevu==="number"&&typeof l.reel==="number")&&g("revenus").length===2,"Excel: planned and actual of each budget line go with the request");}
  d.querySelector('[data-tab="today"]').click();await wait(200);
  d.getElementById("syncNow").click();await wait(300);d.getElementById("syncNow").click();await wait(300);
  ok(store.inbox.filter(r=>r.kind==="sync"&&!r.done_at).length===1,"'sync now' asks the Mac once, even if pressed twice");
