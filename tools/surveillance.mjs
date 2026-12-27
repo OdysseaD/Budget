@@ -76,6 +76,9 @@ if (bilanYm) view.bilan = await page.evaluate((ym) => {
   const lignes = T.rows.filter((r) => r.total || r.budget).map((r) => ({ cat: r.name, groupe: r.group, prevu: r.budget, reel: r.reel, total: r.total, par_poche: r.pocket }));
   const line = (o) => `${o.d} ${String(o.cp || o.label).replace(/\s+/g, " ").slice(0, 45)} ${o.amount} → ${o.cat} (${o.via}, ${(S.accounts[o.acc] || {}).name || o.acc})`;
   const grosses = ops.filter((o) => o.d.slice(0, 7) === ym && o.amount <= -60 && o.cat !== "Interne").map(line);
+  /* every expense of the month with its id: the review lists them, so a later check can spot operations that arrived after it */
+  const operations = ops.filter((o) => o.d.slice(0, 7) === ym && o.amount < 0 && o.cat !== "Interne").sort((a, b) => (a.d < b.d ? -1 : 1))
+    .map((o) => `${o.d} | ${String(o.cp || o.label).replace(/\s+/g, " ").slice(0, 40)} | ${o.amount} | ${o.cat} | ${o.id}`);
   const autres = ops.filter((o) => o.d.slice(0, 7) === ym && o.amount < 0 && (!o.cat || o.cat === "Autres")).map(line);
   /* fixed costs month by month over the last 12 months: shows what is quarterly or yearly */
   const lo = `${y - 1}-${String(m).padStart(2, "0")}`, fixesNames = S.categories.filter((c) => c.group === "fixes").map((c) => c.name);
@@ -88,7 +91,7 @@ if (bilanYm) view.bilan = await page.evaluate((ym) => {
   const fl = B.monthFlow(ym);
   return { mois: ym, suivant: nx, lignes, vie: T.vie, fixes: T.fixes, flux: fl,
     resume: { revenus: bil.income, depenses: bil.spent, epargne_nette: bil.total, assurance_vie_marches: bil.avGain, poches: bil.pockets },
-    grosses_depenses: grosses, non_classees: autres, charges_fixes_12_mois: fixes12, syndic, historique_mois: mois,
+    grosses_depenses: grosses, operations, non_classees: autres, charges_fixes_12_mois: fixes12, syndic, historique_mois: mois,
     proposition_mois_suivant: B.prepRows(nx).map((r) => ({ cat: r.name, prevu_avant: r.plan, moyenne_3_mois: r.avg, proposition: r.prop })),
     deja_pris_mois_suivant: B.prepBase(nx), projets: S.projects, epargne_releves: (S.savings || []).slice(-3), dernier_salaire: ops.filter((o) => o.cat === "Salaire" && o.amount > 500).map((o) => `${o.d} ${o.amount}`).sort().slice(-3) };
 }, bilanYm);
