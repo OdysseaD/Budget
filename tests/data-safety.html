@@ -397,6 +397,16 @@ function fakeSB(store){
   const x=B.projectsForMonth("2026-11").find(x=>x.p.id==="t1");
   ok(x&&x.pl.date==="2027-09-15","tax balance keeps its date set by the tax office even if it was cleared (got "+(x&&x.pl.date)+")");
   B.S.projects.splice(B.S.projects.findIndex(p=>p.id==="t1"),1)}
+ // 9c''. projects paid with savings (Livret A / LDD): nothing to set aside, savings must cover them
+ {const B=w.__budget,S=B.S,ns=S.savings.length,np=S.projects.length;
+  S.savings.push({date:"2026-11-30",assurance_vie:1000,livret_a:5000,ldd:2000,poches_epargne:0});
+  S.projects.push({id:"s1",kind:"cadeau",label:"Gift",amount:1500,date:"2027-03-01",pocket:"Livret A",saved:0},{id:"s2",kind:"achat",label:"Works",amount:4000,date:null,pocket:"Livret A + LDD",saved:4000});
+  ok(!B.projectsForMonth("2026-12").some(x=>x.p.id==="s1"||x.p.id==="s2"),"savings-paid projects add nothing to the month's set-aside");
+  ok(B.projectPlan(S.projects.find(p=>p.id==="s2")).done===false,"savings-paid project is never 'ready' because of a typed 'already saved'");
+  let R=B.savReserve();ok(R&&R.have===7000&&R.need===5500&&R.rest===1500,"savings reserve: 7 000 in savings, 5 500 to pay, 1 500 left (got "+JSON.stringify(R&&[R.have,R.need,R.rest])+")");
+  S.projects.find(p=>p.id==="s2").amount=6000;R=B.savReserve();ok(R.rest===-500,"savings reserve: shortfall shown when savings do not cover the projects");
+  S.projects.find(p=>p.id==="s1").date="2026-11-20";ok(B.savReserve().need===6000,"a savings-paid project dated before the last statement is taken as paid");
+  S.savings.splice(ns);S.projects.splice(np)}
  // 9d. copy to the tracker: operations with mapped names, positive amounts, source
  w.__budget.S.settings.exportMap={cats:{"Interne":"Exclu - interne"},via:{"Salaire":"Revenu"}};
  const ex=w.__budget.exportRows("2026-11");
