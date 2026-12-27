@@ -386,6 +386,13 @@ function fakeSB(store){
   ok(B.prepBase("2026-11").projT===20,"project counts with the amount decided, not the ideal (got "+B.prepBase("2026-11").projT+")");
   ok(B.prepBase("2026-11",{proj:{p1:10}}).projT===10,"preparation: the amount typed for a project is the one counted");
   if(old)pr["2026-11"]=old;else delete pr["2026-11"];}
+ // 9c'. "someday" wishes: no date needed, monthly amounts shown for a few horizons, never counted in the set-aside total
+ {const B=w.__budget,h=B.horizonsLine({amount:1200,saved:0});
+  ok(h.length===4&&h[0].m===400&&h[1].m===200&&h[2].m===100&&h[3].m===50,"wish: 1 200 € = 400/200/100/50 € a month in 3/6/12/24 months (got "+h.map(x=>x.m)+")");
+  ok(B.horizonsLine({amount:1200,saved:600})[1].m===100,"wish: what is already set aside is deducted");
+  B.S.projects.push({id:"w1",kind:"envie",label:"Vélo",amount:600,date:"2027-01-15",pocket:"",saved:0});
+  ok(!B.projectsForMonth("2026-11").some(x=>x.p.id==="w1"),"wish with a date stays out of the month's set-aside");
+  B.S.projects.splice(B.S.projects.findIndex(p=>p.id==="w1"),1)}
  // 9d. copy to the tracker: operations with mapped names, positive amounts, source
  w.__budget.S.settings.exportMap={cats:{"Interne":"Exclu - interne"},via:{"Salaire":"Revenu"}};
  const ex=w.__budget.exportRows("2026-11");
