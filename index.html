@@ -209,11 +209,12 @@ details summary{cursor:pointer;font-weight:600}
   <div class="field" id="prPersonW"><label for="prPerson">Pour qui</label><input id="prPerson" placeholder="ex. Maman"></div>
   <div class="two">
     <div class="field"><label for="prAmount">Montant (€)</label><input id="prAmount" type="number" min="0" step="1" inputmode="decimal" required></div>
-    <div class="field"><label for="prDate">Pour quand</label><input id="prDate" type="date"></div>
+    <div class="field"><label for="prDate" id="prDateL">Pour quand</label><input id="prDate" type="date"></div>
   </div>
+  <div class="field" id="prCalc" aria-live="polite"></div>
   <div class="two">
     <div class="field"><label for="prPocket">Payé par</label><select id="prPocket"></select></div>
-    <div class="field"><label for="prSaved">Déjà de côté (€)</label><input id="prSaved" type="number" min="0" step="1" inputmode="decimal"></div>
+    <div class="field" id="prSavedW"><label for="prSaved">Déjà de côté (€)</label><input id="prSaved" type="number" min="0" step="1" inputmode="decimal"></div>
   </div>
   <div class="field"><label for="prNote">Idées, lien, note</label><textarea id="prNote" rows="2"></textarea></div>
   <label class="toolbar" style="font-size:.9rem" id="prYearlyW"><input type="checkbox" id="prYearly"> Revient chaque année (anniversaire, Noël…)</label>
@@ -533,7 +534,8 @@ function monthTrack(ym){
      count as overspending of this month's salary. The full amount stays visible ("total"). */
   const rows=names.map(name=>{const c=S.categories.find(c=>c.name===name)||{group:"vie",pace:false};const nd=noDebitMonth(ym,name),budget=planOf(ym,name),total=r2(spent[name]||0),pk=r2(byPocket[name]||0);
     const covered=r2(Math.min(Math.max(0,total-budget),pk)),reel=nd?setAsideIn(ym,name,budget):r2(total-covered);
-    const proj=c.pace&&isCur?r2(Math.max(reel,(total-pk)/day*days+Math.min(pk,budget))):reel;
+    /* projection: only the salary-paid part follows the pace; the pocket then covers what goes beyond the plan, exactly as for "reel" */
+    const projTot=c.pace&&isCur&&!nd?(total-pk)/day*days+pk:total,proj=c.pace&&isCur&&!nd?r2(Math.max(reel,projTot-Math.min(Math.max(0,projTot-budget),pk))):reel;
     let statut="ok";if(reel>budget+Math.max(2,budget*.05))statut="over";else if(proj>budget*1.1&&proj-budget>10)statut="risk";
     const niv=levelOf(reel,proj,budget,day,days,c.pace&&isCur);
     return {name,group:c.group||"vie",budget,nd,plan:budgetOf(ym,name),setAside:nd?budget:0,by:nd?c.paidBy:"",reel,total,covered,proj,reste:r2(budget-reel),pocket:pk,statut,niv,pace:!!c.pace}});
@@ -654,9 +656,20 @@ function salaryInfo(){
   return {last,due,avg:r2(avg),late,got}
 }
 /* ================= model: projects ================= */
+/* the income tax balance is taken from September of the next year: its date is set by the tax office, never by the user */
+const taxDate=p=>p.taxYear?(p.date||(+p.taxYear+1)+"-09-15"):null;
+/* a project paid with money already saved (Livret A, LDD): nothing to set aside each month; the savings must cover it */
+const SAV_SRC={"Livret A":["livret_a"],"LDD":["ldd"],"Livret A + LDD":["livret_a","ldd"]};
+const fromSav=p=>!!SAV_SRC[p.pocket];
+function lastSav(){return [...S.savings].filter(x=>num(x.livret_a)>0||num(x.ldd)>0).sort((a,b)=>a.date<b.date?-1:1).pop()||null}
+/* what the savings accounts hold (last statement) against what is planned to be paid with them and not yet paid;
+   a project dated before that statement is taken as already paid (it is in the statement) */
+function savReserve(){const sv=lastSav(),L=S.projects.filter(p=>fromSav(p)&&num(p.amount)>0&&!(p.date&&sv&&p.date<=sv.date));if(!L.length)return null;
+  const have=sv?r2(num(sv.livret_a)+num(sv.ldd)):0,need=r2(L.reduce((s,p)=>s+num(p.amount),0));return {date:sv&&sv.date,have,need,rest:r2(have-need),list:L}}
 function projectPlan(p){
-  const left=Math.max(0,num(p.amount)-num(p.saved));
-  let date=p.date||null;if(p.yearly&&date){while(date<TODAY)date=(+date.slice(0,4)+1)+date.slice(4)}
+  const left=fromSav(p)?num(p.amount):Math.max(0,num(p.amount)-num(p.saved));
+  if(fromSav(p)){const date=taxDate(p)||p.date||null;return {left,date,months:null,monthly:null,done:false,fromSav:true}}
+  let date=taxDate(p)||p.date||null;if(p.yearly&&date){while(date<TODAY)date=(+date.slice(0,4)+1)+date.slice(4)}
   const months=date?Math.max(1,(+date.slice(0,4)-+TODAY.slice(0,4))*12+(+date.slice(5,7)-+TODAY.slice(5,7))+(date.slice(8)>=TODAY.slice(8)?0:0)):null;
   return {left,date,months,monthly:months?r2(left/months):null,done:left<=0}
 }
@@ -705,7 +718,8 @@ function checks(){
   const si=salaryInfo();if(si.late)out.push({t:`Ton salaire n'est pas encore arrivé (attendu le ${dLong(si.due)})`,go:"ops"});
   {const at=(BB||{}).at;if(at&&syncStale(at)&&!(lastSync()&&diffDays(lastSync(),TODAY)>2))out.push({t:`La synchro bancaire (8 h et 17 h) n'a rien apporté depuis ${hm(at)}. Les soldes ne bougent qu'avec tes paiements Apple Pay en attendant (un virement depuis une poche n'est pas vu). Rien à faire : le contrôle du matin s'en occupe.`,go:"settings"})}
   const ls=lastSync();if(ls&&diffDays(ls,TODAY)>2)out.push({t:`Dernières opérations reçues le ${dLong(ls)} : la synchro bancaire est peut-être en panne (serveur ou accord bancaire expiré)`,go:"settings"});
-  for(const p of S.projects){const pl=projectPlan(p);if(pl.date&&!pl.done&&diffDays(TODAY,pl.date)<=21&&diffDays(TODAY,pl.date)>=0)out.push({t:`${p.kind==="cadeau"?"Cadeau":"Projet"} bientôt : ${p.label}${p.person?" pour "+p.person:""}, le ${dLong(pl.date)}`,go:"projects"})}
+  {const R=savReserve();if(R&&R.rest<0)out.push({t:`Tes livrets (${money(R.have)}) ne couvrent pas ce que tu prévois de payer avec (${money(R.need)}) : il manque ${money(-R.rest)}`,go:"projects"})}
+  for(const p of S.projects){const pl=projectPlan(p);if(pl.date&&!pl.done&&!pl.fromSav&&diffDays(TODAY,pl.date)<=21&&diffDays(TODAY,pl.date)>=0)out.push({t:`${p.kind==="cadeau"?"Cadeau":"Projet"} bientôt : ${p.label}${p.person?" pour "+p.person:""}, le ${dLong(pl.date)}`,go:"projects"})}
   return out;
 }
 function renderToday(){
@@ -1292,27 +1306,45 @@ function renderProjects(){
   const P=S.projects.map(p=>({p,pl:projectPlan(p)})).sort((a,b)=>(a.pl.date||"9")<(b.pl.date||"9")?-1:1);
   const sect=(kind,title,hint)=>{const L=P.filter(x=>x.p.kind===kind);
     return `<section class="panel" id="pr-${kind}"><div class="top"><h2>${title}</h2><button data-add="${kind}">+ Ajouter</button></div><p class="hint">${hint}</p>${L.length?`<div class="list">${L.map(({p,pl})=>`<div class="row click" data-pr="${esc(p.id)}"><div class="l"><div class="t">${esc(p.label)}${p.person?` <span class="muted">pour ${esc(p.person)}</span>`:""}</div>
-      <div class="s">${pl.date?esc(dLong(pl.date))+(p.yearly?" (chaque année)":""):"Pas de date"}${p.pocket?" · "+esc(p.pocket):""}${pl.done?` · <span class="ok">prêt</span>`:pl.monthly!=null?` · <b>${money(pl.monthly)}/mois</b> à mettre de côté`:""}</div>
-      ${num(p.amount)>0?bar(num(p.saved),num(p.amount)):""}${p.note?`<div class="s">${esc(p.note)}</div>`:""}</div><span class="n">${money(num(p.amount))}</span></div>`).join("")}</div>`:`<p class="hint">Rien pour l'instant.</p>`}</section>`};
-  const gifts=P.filter(x=>x.p.kind==="cadeau"),yearGifts=r2(gifts.reduce((s,x)=>s+num(x.p.amount),0)),poche=S.categories.find(c=>/cadeau|gift/i.test(c.name)&&(c.group==="poches"));
+      <div class="s">${pl.date?esc(dLong(pl.date))+(p.yearly?" (chaque année)":""):"Pas de date"}${p.pocket?" · "+esc(p.pocket):""}${pl.fromSav?` · rien à mettre de côté`:pl.done?` · <span class="ok">prêt</span>`:pl.monthly!=null?` · <b>${money(pl.monthly)}/mois</b> à mettre de côté${p.kind==="envie"?" si tu te décides":""}`:""}</div>
+      ${!pl.date&&!pl.done&&!pl.fromSav&&num(p.amount)>0?`<div class="s">Par mois pour l'acheter dans ${horizonsLine(p).map(h=>`${h.l} : <b>${money(h.m)}</b>`).join(" · ")}</div>`:""}
+      ${num(p.amount)>0&&!pl.fromSav?bar(num(p.saved),num(p.amount)):""}${p.note?`<div class="s">${esc(p.note)}</div>`:""}</div><span class="n">${money(num(p.amount))}</span></div>`).join("")}</div>`:`<p class="hint">Rien pour l'instant.</p>`}</section>`};
+  const gifts=P.filter(x=>x.p.kind==="cadeau"&&!x.pl.fromSav),R=savReserve(),yearGifts=r2(gifts.reduce((s,x)=>s+num(x.p.amount),0)),poche=S.categories.find(c=>/cadeau|gift/i.test(c.name)&&(c.group==="poches"));
   const monthlyAll=r2(P.filter(x=>x.p.kind!=="envie"&&x.pl.monthly).reduce((s,x)=>s+x.pl.monthly,0));
-  el.innerHTML=`<div class="cards"><div class="card"><span class="eyebrow">À mettre de côté par mois</span><span class="v">${money(monthlyAll)}</span><span class="hint">pour tes gros achats et cadeaux datés</span></div>
-    <div class="card"><span class="eyebrow">Cadeaux sur l'année</span><span class="v">${money(yearGifts)}</span><span class="hint">soit ${money(yearGifts/12)}/mois${poche?` · ta poche « ${esc(poche.name)} » reçoit ${money(num(poche.budget))}/mois`:""}</span></div></div>
+  el.innerHTML=`<div class="cards"><div class="card"><span class="eyebrow">À mettre de côté par mois</span><span class="v">${money(monthlyAll)}</span><span class="hint">pour tes gros achats et cadeaux datés${R?" (sans ce qui est payé avec tes livrets)":""}</span></div>
+    <div class="card"><span class="eyebrow">Cadeaux sur l'année</span><span class="v">${money(yearGifts)}</span><span class="hint">soit ${money(yearGifts/12)}/mois${poche?` · ta poche « ${esc(poche.name)} » reçoit ${money(num(poche.budget))}/mois`:""}</span></div>
+    ${R?`<div class="card"><span class="eyebrow">Payé avec tes livrets</span><span class="v ${R.rest<0?"bad":""}">${R.rest<0?"Il manque "+money(-R.rest):"Il restera "+money(R.rest)}</span><span class="hint">${R.date?`Livret A + LDD : ${money(R.have)} au ${esc(dLong(R.date))}`:"Pas encore de relevé de tes livrets (onglet Évolution)"} · à payer : ${money(R.need)} (${R.list.map(p=>esc(p.label)).join(", ")}).</span></div>`:""}</div>
     ${sect("achat","Gros achats","Un objectif, une date, la poche qui le paie : l'appli calcule ce qu'il faut mettre de côté chaque mois.")}
     ${sect("cadeau","Cadeaux","Les personnes, leurs dates et ton budget. Un rappel apparaît dans « À vérifier » 3 semaines avant.")}
-    ${sect("envie","Envies","Les achats « un jour peut-être ». Note-les, laisse passer un peu de temps, décide ensuite.")}`;
+    ${sect("envie","Envies","Les achats « un jour peut-être ». Pas besoin de date : l'appli montre ce qu'il faudrait mettre de côté par mois selon quand tu l'achèterais. Les envies ne comptent pas dans le total à mettre de côté.")}`;
   el.querySelectorAll("[data-add]").forEach(x=>x.onclick=()=>openPr(null,x.dataset.add));
   el.querySelectorAll("[data-pr]").forEach(x=>x.onclick=()=>openPr(x.dataset.pr));
 }
 function openPr(id,kind){const p=id?S.projects.find(p=>p.id===id):{kind:kind||"achat",label:"",amount:"",date:"",pocket:"",saved:"",note:"",person:"",yearly:kind==="cadeau"};if(!p)return;S.editPr=id;
   $("prTitle").textContent=id?"Modifier":"Ajouter";$("prKind").value=p.kind;$("prLabel").value=p.label;$("prPerson").value=p.person||"";$("prAmount").value=p.amount;$("prDate").value=p.date||"";
-  $("prPocket").innerHTML=`<option value="">Le salaire</option>`+S.categories.filter(c=>c.group==="poches").map(c=>`<option${c.name===p.pocket?" selected":""}>${esc(c.name)}</option>`).join("");
+  $("prPocket").innerHTML=`<option value="">Le salaire</option><optgroup label="Une poche">`+S.categories.filter(c=>c.group==="poches").map(c=>`<option${c.name===p.pocket?" selected":""}>${esc(c.name)}</option>`).join("")+`</optgroup><optgroup label="Mon épargne (argent déjà là)">`+Object.keys(SAV_SRC).map(k=>`<option${k===p.pocket?" selected":""}>${k}</option>`).join("")+`</optgroup>`;
   $("prSaved").value=p.saved||"";$("prNote").value=p.note||"";$("prYearly").checked=!!p.yearly;$("prDelete").hidden=!id;prUi();$("prDlg").showModal()}
-function prUi(){const g=$("prKind").value==="cadeau";$("prPersonW").hidden=!g;$("prYearlyW").hidden=!g}
-$("prKind").onchange=prUi;
+const prTax=()=>{const p=S.editPr&&S.projects.find(p=>p.id===S.editPr);return p&&p.taxYear?p:null};
+function prUi(){const k=$("prKind").value,g=k==="cadeau",tx=prTax();$("prPersonW").hidden=!g;$("prYearlyW").hidden=!g;
+  $("prDate").readOnly=!!tx;$("prDateL").textContent=tx?"Date fixée par les impôts":k==="envie"?"Quand (facultatif)":"Pour quand";if(tx)$("prDate").value=taxDate(tx);prCalc()}
+/* "someday" purchases: a date is optional; what to set aside per month for a few horizons, or for the date picked */
+const PR_HORIZONS=[[3,"3 mois"],[6,"6 mois"],[12,"1 an"],[24,"2 ans"]];
+function inMonths(n){const d=parse(TODAY);d.setDate(1);d.setMonth(d.getMonth()+n);return iso(d)}
+function horizonsLine(p){return PR_HORIZONS.map(([n,l])=>({n,l,m:projectPlan({...p,date:inMonths(n),yearly:false}).monthly}))}
+function prCalc(){const el=$("prCalc"),p={amount:$("prAmount").value,saved:$("prSaved").value,date:$("prDate").value||null,yearly:$("prYearly").checked&&$("prKind").value==="cadeau",pocket:$("prPocket").value};
+  $("prSavedW").hidden=fromSav(p);
+  if(!(num(p.amount)>0)){el.innerHTML="";return}
+  if(fromSav(p)){const sv=lastSav(),others=S.projects.filter(x=>x.id!==S.editPr&&fromSav(x)&&num(x.amount)>0&&!(x.date&&sv&&x.date<=sv.date)).reduce((s,x)=>s+num(x.amount),0),rest=sv?r2(num(sv.livret_a)+num(sv.ldd)-others-num(p.amount)):null;
+    el.innerHTML=`<p style="margin:0">Payé avec ton épargne : <b>rien à mettre de côté par mois</b>.${rest==null?"":rest<0?` <span class="bad">Tes livrets ne suffisent pas : il manque ${money(-rest)}.</span>`:` Après tes projets payés avec tes livrets, il y restera ${money(rest)}.`}</p>`;return}
+  const pl=projectPlan(p);
+  if(pl.done){el.innerHTML=`<p class="hint" style="margin:0"><span class="ok">Déjà tout mis de côté.</span></p>`;return}
+  if(pl.date){const tx=prTax();el.innerHTML=`<p style="margin:0">À mettre de côté : <b>${money(pl.monthly)}/mois</b> pendant ${pl.months} mois${tx?", d'ici le prélèvement de septembre":$("prKind").value==="envie"?" (si tu te décides)":""}.</p>${tx?"":`<div class="toolbar"><button type="button" class="ghost" id="prNoDate">Pas de date</button></div>`}`;if(!tx)$("prNoDate").onclick=()=>{$("prDate").value="";prCalc()};return}
+  el.innerHTML=`<p class="hint" style="margin:0">Combien mettre de côté par mois pour l'acheter dans… (touche pour choisir)</p><div class="toolbar">${horizonsLine(p).map(h=>`<button type="button" class="ghost" data-in="${h.n}">${h.l} : <b>${money(h.m)}</b>/mois</button>`).join("")}</div>`;
+  el.querySelectorAll("[data-in]").forEach(b=>b.onclick=()=>{$("prDate").value=inMonths(+b.dataset.in);prCalc()})}
+$("prKind").onchange=prUi;["prAmount","prSaved","prDate"].forEach(i=>$(i).addEventListener("input",prCalc));$("prPocket").addEventListener("change",prCalc);$("prDate").addEventListener("change",prCalc);$("prYearly").addEventListener("change",prCalc);
 $("prDlg").addEventListener("close",()=>{const v=$("prDlg").returnValue;
   if(v==="delete"&&S.editPr){S.projects=S.projects.filter(p=>p.id!==S.editPr);commit();toast("Supprimé");return}
-  if(v!=="save")return;const o={kind:$("prKind").value,label:$("prLabel").value.trim(),person:$("prPerson").value.trim(),amount:num($("prAmount").value),date:$("prDate").value||null,pocket:$("prPocket").value,saved:num($("prSaved").value),note:$("prNote").value.trim(),yearly:$("prYearly").checked&&$("prKind").value==="cadeau"};
+  if(v!=="save")return;const o={kind:$("prKind").value,label:$("prLabel").value.trim(),person:$("prPerson").value.trim(),amount:num($("prAmount").value),date:prTax()?taxDate(prTax()):$("prDate").value||null,pocket:$("prPocket").value,saved:SAV_SRC[$("prPocket").value]?0:num($("prSaved").value),note:$("prNote").value.trim(),yearly:$("prYearly").checked&&$("prKind").value==="cadeau"};
   if(!o.label)return;
   if(S.editPr){const p=S.projects.find(p=>p.id===S.editPr);Object.assign(p,o)}else S.projects.push({id:newId(),...o});commit();toast("Enregistré")});
 function lineChart(rows,keys,labels){
@@ -1888,7 +1920,7 @@ const newerOnline=t=>!!t&&ME.length>1000&&!t.includes(ME);
     const last=+(sessionStorage.getItem("budget.upd")||0);if(Date.now()-last<120000)return; /* never loop */
     sessionStorage.setItem("budget.upd",String(Date.now()));location.replace(location.pathname+"?v="+Date.now()+location.hash)};
   check();setInterval(check,600000);document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")check()})})();
-window.__budget={C,sgRoom,pocketLinks,pocketBal,envelopeLeft,isEnvelope,pocketDupFix,ebAcc,planOf,budgetRows,learnFix,merchant,goodMerch,newerOnline,applyInbox,autoExcel,exportLines,render,autoCover,dLong,ebTx,splitInfo,syncStale,savAsk,bilanOf,liveMonths,monthFlow,flowOf,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,autoPockets,isUpcoming,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck};
+window.__budget={C,sgRoom,pocketLinks,pocketBal,envelopeLeft,isEnvelope,pocketDupFix,ebAcc,planOf,budgetRows,learnFix,merchant,goodMerch,newerOnline,applyInbox,autoExcel,exportLines,render,autoCover,dLong,ebTx,splitInfo,syncStale,savAsk,bilanOf,liveMonths,monthFlow,flowOf,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,autoPockets,isUpcoming,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck,horizonsLine,savReserve,projectPlan};
 })();
 </script>
 </body>
