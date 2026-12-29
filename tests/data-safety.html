@@ -76,6 +76,10 @@ function fakeSB(store){
  ok(!B.allOps().some(o=>o.id==="t2"),"card duplicate removed, the main account line wins");
  {const src=await (await fetch("../index.html",{cache:"no-store"})).text();ok(B.newerOnline(src)===false,"update check: the version online that is the one running is not seen as newer");
   ok(B.newerOnline(src.replace("window.__budget={","window.__budget={x:1,"))===true&&B.newerOnline(src.replace("function monthTrack(ym){","function monthTrack(ym){/*new*/"))===true&&B.newerOnline(src.replace("<script>","<script>/*new*/"))===false,"update check: a change in the code is seen as a newer version");
+  {const before=B.monthTrack("2026-11").rows.find(r=>r.name==="Courses");B.S.tx.push({id:"pc-pace",acc:"#bbb222",bank:"x",date:"2026-11-10",vdate:"",amount:-500,currency:"EUR",label:"GROS ACHAT",cp:"",cat:"Courses",pocketCover:{acc:"#ggg777",amount:500,from:"x"}});B.invalidate();
+   const after=B.monthTrack("2026-11").rows.find(r=>r.name==="Courses");
+   ok(after.total===Math.round((before.total+500)*100)/100&&after.proj<=Math.max(before.proj,after.budget)+0.01&&after.proj>=after.reel,"pace projection: what a pocket pays beyond the plan is not projected as overspending");
+   B.S.tx=B.S.tx.filter(t=>t.id!=="pc-pace");B.invalidate();}
   ok(B.newerOnline(null)===false,"update check: offline, no reload")}
  {const vt=T.rows.filter(r=>r.group==="vie").reduce((s,r)=>s+r.total,0),bk=T.vie.bank;ok(Math.abs(bk.sg+bk.revolut+bk.cash-vt)<0.01,"everyday spending split by bank adds up to the total ("+JSON.stringify(bk)+" vs "+vt+")")}
  ok(B.allOps().find(o=>o.id==="t3").d==="2026-11-15","card purchase counted on the purchase date");
