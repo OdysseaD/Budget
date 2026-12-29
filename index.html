@@ -526,7 +526,10 @@ function levelOf(reel,proj,budget,day,days,pace){
 function monthTrack(ym){
   const ops=allOps().filter(o=>o.d.slice(0,7)===ym&&isSpend(o));
   const isCur=ym===TODAY.slice(0,7),days=daysIn(ym),day=isCur?Math.max(1,+TODAY.slice(8,10)):days;
-  const spent={},byPocket={};for(const o of ops){spent[o.cat]=(spent[o.cat]||0)-o.amount;if(o.via!=="Salaire")byPocket[o.cat]=(byPocket[o.cat]||0)-o.amount;else if(o.pocketCover)byPocket[o.cat]=(byPocket[o.cat]||0)+Math.min(num(o.pocketCover.amount),-o.amount)}
+  /* a spending pocket (one per everyday category, filled from the month's salary) holds this month's plan, not a reserve:
+     what it pays is ordinary spending of the month and never "covered" */
+  const PL=pocketLinks(),env=new Set(Object.keys(PL).filter(k=>PL[k].length&&PL[k].every(isEnvelope)));
+  const spent={},byPocket={};for(const o of ops){spent[o.cat]=(spent[o.cat]||0)-o.amount;if(o.via!=="Salaire"){if(!env.has(o.acc))byPocket[o.cat]=(byPocket[o.cat]||0)-o.amount}else if(o.pocketCover&&!env.has(o.pocketCover.acc))byPocket[o.cat]=(byPocket[o.cat]||0)+Math.min(num(o.pocketCover.amount),-o.amount)}
   const names=[...S.categories.filter(c=>c.group==="fixes"||c.group==="vie").map(c=>c.name)];
   for(const k of Object.keys(spent))if(!names.includes(k)&&catGroup(k)!=="poches"&&catGroup(k)!=="epargne")names.push(k);
   /* a pocket is money set aside in earlier months for this kind of expense (Casa for the house, Shopping…).
