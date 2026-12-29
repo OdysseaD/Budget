@@ -534,7 +534,8 @@ function monthTrack(ym){
      count as overspending of this month's salary. The full amount stays visible ("total"). */
   const rows=names.map(name=>{const c=S.categories.find(c=>c.name===name)||{group:"vie",pace:false};const nd=noDebitMonth(ym,name),budget=planOf(ym,name),total=r2(spent[name]||0),pk=r2(byPocket[name]||0);
     const covered=r2(Math.min(Math.max(0,total-budget),pk)),reel=nd?setAsideIn(ym,name,budget):r2(total-covered);
-    const proj=c.pace&&isCur?r2(Math.max(reel,(total-pk)/day*days+Math.min(pk,budget))):reel;
+    /* projection: only the salary-paid part follows the pace; the pocket then covers what goes beyond the plan, exactly as for "reel" */
+    const projTot=c.pace&&isCur&&!nd?(total-pk)/day*days+pk:total,proj=c.pace&&isCur&&!nd?r2(Math.max(reel,projTot-Math.min(Math.max(0,projTot-budget),pk))):reel;
     let statut="ok";if(reel>budget+Math.max(2,budget*.05))statut="over";else if(proj>budget*1.1&&proj-budget>10)statut="risk";
     const niv=levelOf(reel,proj,budget,day,days,c.pace&&isCur);
     return {name,group:c.group||"vie",budget,nd,plan:budgetOf(ym,name),setAside:nd?budget:0,by:nd?c.paidBy:"",reel,total,covered,proj,reste:r2(budget-reel),pocket:pk,statut,niv,pace:!!c.pace}});
