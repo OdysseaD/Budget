@@ -79,6 +79,14 @@ if (bilanYm) view.bilan = await page.evaluate((ym) => {
   /* every expense of the month with its id: the review lists them, so a later check can spot operations that arrived after it */
   const operations = ops.filter((o) => o.d.slice(0, 7) === ym && o.amount < 0 && o.cat !== "Interne").sort((a, b) => (a.d < b.d ? -1 : 1))
     .map((o) => `${o.d} | ${String(o.cp || o.label).replace(/\s+/g, " ").slice(0, 40)} | ${o.amount} | ${o.cat} | ${o.id}`);
+  /* what really left each pocket this month (its own bank lines), next to what the app says the pocket paid */
+  const poches_reel = {};
+  for (const t of S.tx) { const a = S.accounts[t.acc] || {}; if (a.ignore || (a.type !== "pocket" && a.type !== "shared") || String(t.date || t.vdate || "").slice(0, 7) !== ym) continue;
+    const k = a.name || t.acc, p = (poches_reel[k] = poches_reel[k] || { entrees: 0, sorties: 0, lignes: [] }), v = Number(t.amount) || 0;
+    if (v >= 0) p.entrees = r2(p.entrees + v); else { p.sorties = r2(p.sorties - v); p.lignes.push(`${t.date || t.vdate} ${String(t.label).slice(0, 35)} ${v}`) } }
+  const poches_appli = {};
+  for (const o of ops) if (o.d.slice(0, 7) === ym && o.amount < 0 && o.cat !== "Interne") { const who = o.via !== "Salaire" ? o.via : o.pocketCover ? (S.accounts[o.pocketCover.acc] || {}).name || o.pocketCover.acc : null;
+    if (who) poches_appli[who] = r2((poches_appli[who] || 0) + (o.via !== "Salaire" ? -o.amount : Math.min(Number(o.pocketCover.amount) || 0, -o.amount))) }
   const autres = ops.filter((o) => o.d.slice(0, 7) === ym && o.amount < 0 && (!o.cat || o.cat === "Autres")).map(line);
   /* fixed costs month by month over the last 12 months: shows what is quarterly or yearly */
   const lo = `${y - 1}-${String(m).padStart(2, "0")}`, fixesNames = S.categories.filter((c) => c.group === "fixes").map((c) => c.name);
@@ -91,7 +99,7 @@ if (bilanYm) view.bilan = await page.evaluate((ym) => {
   const fl = B.monthFlow(ym);
   return { mois: ym, suivant: nx, lignes, vie: T.vie, fixes: T.fixes, flux: fl,
     resume: { revenus: bil.income, depenses: bil.spent, epargne_nette: bil.total, assurance_vie_marches: bil.avGain, poches: bil.pockets },
-    grosses_depenses: grosses, operations, non_classees: autres, charges_fixes_12_mois: fixes12, syndic, historique_mois: mois,
+    grosses_depenses: grosses, operations, poches_reel, poches_appli, non_classees: autres, charges_fixes_12_mois: fixes12, syndic, historique_mois: mois,
     proposition_mois_suivant: B.prepRows(nx).map((r) => ({ cat: r.name, prevu_avant: r.plan, moyenne_3_mois: r.avg, proposition: r.prop })),
     deja_pris_mois_suivant: B.prepBase(nx), projets: S.projects, epargne_releves: (S.savings || []).slice(-3), dernier_salaire: ops.filter((o) => o.cat === "Salaire" && o.amount > 500).map((o) => `${o.d} ${o.amount}`).sort().slice(-3) };
 }, bilanYm);
