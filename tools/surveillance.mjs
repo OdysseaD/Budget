@@ -57,7 +57,7 @@ const view = await page.evaluate((inbox) => {
   const B = window.__budget, waiting = { operations: 0, paiement: 0, liquide: 0 };
   for (const r of inbox) waiting[r.kind] = (waiting[r.kind] || 0) + 1;
   let filed = null;
-  if (inbox.length) { filed = B.applyInbox(inbox); B.invalidate(); }
+  if (inbox.length) { filed = B.applyInbox(inbox); B.autoPockets(); B.payReconcile(); B.autoCover(); B.invalidate(); } /* as the phone's commit() after reading the mailbox */
   B.render();
   const txt = (id) => (document.getElementById(id)?.innerText || "").replace(/\n{2,}/g, "\n").trim();
   const m0 = new Date(Date.now() - 20 * 864e5).toISOString().slice(0, 10);
