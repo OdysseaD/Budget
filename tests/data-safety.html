@@ -149,6 +149,7 @@ function fakeSB(store){
   {const bb=B.S.settings.bankBal,a0=JSON.stringify(B.S.accounts),T=new Date().toISOString(),day=T.slice(0,10);
    B.S.accounts["#eee555"]={name:"Courses",type:"pocket",bank:"revolut",auto:true};B.S.accounts["#eee556"]={name:"Poche #eee556",type:"pocket",bank:"revolut",auto:true};
    B.S.settings.bankBal={at:T,by:{"#eee555":0,"#eee556":900},dates:{"#eee555":day,"#eee556":day}};B.invalidate();
+   {const V={};B.S.categories.filter(c=>c.group==="vie").forEach(c=>V[c.name]=10);const RA=B.prepRevolut("2026-12",PB2,V,null);ok(Math.abs(RA.vie-Object.keys(V).length*10)<.01,"transfer to Revolut: all everyday spending is sent to Revolut, even categories paid by SG card before (got "+RA.vie+")")}
    const base=B.prepRevolut("2026-12",PB2,{Courses:300},null);ok(base.kept===0&&base.wanted>=300,"transfer to Revolut: a category with its own pocket is filled there in full (got "+base.wanted+")");
    B.S.settings.bankBal.by["#eee555"]=42;B.invalidate();
    const R2=B.prepRevolut("2026-12",PB2,{Courses:300},null),PL=B.pocketLinks();
