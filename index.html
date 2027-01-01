@@ -95,6 +95,7 @@ tr.grp td{background:var(--sunk);font-weight:700;font-size:.85rem}
 .bdet{padding:4px 0 10px 14px;border-bottom:1px solid var(--line)}.bdet .row{padding:8px 0}.brow .s{font-size:.8rem;color:var(--muted)}
 .bi{display:flex;flex-direction:column;align-items:flex-end;font-size:.7rem;color:var(--muted)}
 .bi input{width:5.2rem;text-align:right;padding:6px 8px}
+.when{font-family:var(--body);font-size:.68rem;font-weight:600;letter-spacing:0;text-transform:none;background:var(--sunk);color:var(--muted);border-radius:99px;padding:2px 8px;vertical-align:middle;white-space:nowrap}
 .gh{margin-top:10px;font-size:.78rem;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
 .tabs{position:fixed;left:0;right:0;bottom:0;z-index:20;display:flex;justify-content:center;padding:8px 8px calc(8px + env(safe-area-inset-bottom));background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(10px);border-top:1px solid var(--line)}
 .tabs div{display:flex;gap:2px;max-width:640px;width:100%}
@@ -486,9 +487,9 @@ function autoCover(){let n=0;for(const w of pocketOuts()){const left=r2(-w.amoun
   const pick=ex.length===1?ex[0]:ct.length===1?ct[0]:cl.length===1?cl[0]:null;if(!pick)continue;const x=S.tx.find(t=>t.id===pick.id);if(!x||x.pocketCover)continue;
   x.pocketCover={acc:w.acc,amount:r2(Math.min(left,-x.amount)),from:w.id,auto:true};(w.coverFor||(w.coverFor=[])).push(x.id);n++;invalidate()}return n}
 function pocketPanel(){const W=pocketOuts();if(!W.length)return "";
-  return `<section class="panel" id="pocketOuts"><h2>Sorties de poches : pour quoi ?</h2><p class="hint">Tu as sorti de l'argent d'une poche vers ton compte. Touche l'achat qu'il a payé : cette part ne comptera pas sur ton budget du mois.</p><div class="list">${W.map(w=>{const left=r2(-w.amount-coverUsed(w)),C=coverCands(w);
+  return `<section class="panel" id="pocketOuts"><details><summary><h2 style="display:inline">Sorties de poches : pour quoi ?</h2> <span class="when">${W.length} à expliquer</span></summary><p class="hint">Pour chaque sortie, touche l'achat qu'elle a payé : il ne comptera pas dans le budget du mois.</p><div class="list">${W.map(w=>{const left=r2(-w.amount-coverUsed(w)),C=coverCands(w);
     return `<div class="row" style="flex-direction:column;align-items:stretch;gap:6px"><div><b>${money(left)}</b> sortis de ${esc((accOf(w)||{}).name||"ta poche")} le ${esc(dShort(w.date||w.vdate))}${left< -w.amount-0.01?` (reste de ${money(-w.amount)})`:""}</div>
-    <div class="toolbar">${C.map(o=>`<button data-lk="${esc(w.id)}" data-lko="${esc(o.id)}">${esc(cleanLabel(o))} · ${money(-o.amount)} · ${esc(dShort(o.d))}</button>`).join("")}<button class="ghost" data-pn="${esc(w.id)}">Pas pour un achat</button></div></div>`}).join("")}</div></section>`}
+    <div class="toolbar">${C.map(o=>`<button data-lk="${esc(w.id)}" data-lko="${esc(o.id)}">${esc(cleanLabel(o))} · ${money(-o.amount)} · ${esc(dShort(o.d))}</button>`).join("")}<button class="ghost" data-pn="${esc(w.id)}">Pas pour un achat</button></div></div>`}).join("")}</div></details></section>`}
 
 /* ================= model: budget of a month ================= */
 function budgetOf(ym,name){const b=S.budgets[ym];if(b&&b[name]!=null)return num(b[name]);const c=S.categories.find(c=>c.name===name);return c?num(c.budget):0}
@@ -526,7 +527,10 @@ function levelOf(reel,proj,budget,day,days,pace){
 function monthTrack(ym){
   const ops=allOps().filter(o=>o.d.slice(0,7)===ym&&isSpend(o));
   const isCur=ym===TODAY.slice(0,7),days=daysIn(ym),day=isCur?Math.max(1,+TODAY.slice(8,10)):days;
-  const spent={},byPocket={};for(const o of ops){spent[o.cat]=(spent[o.cat]||0)-o.amount;if(o.via!=="Salaire")byPocket[o.cat]=(byPocket[o.cat]||0)-o.amount;else if(o.pocketCover)byPocket[o.cat]=(byPocket[o.cat]||0)+Math.min(num(o.pocketCover.amount),-o.amount)}
+  /* a spending pocket (one per everyday category, filled from the month's salary) holds this month's plan, not a reserve:
+     what it pays is ordinary spending of the month and never "covered" */
+  const PL=pocketLinks(),env=new Set(Object.keys(PL).filter(k=>PL[k].length&&PL[k].every(isEnvelope)));
+  const spent={},byPocket={};for(const o of ops){spent[o.cat]=(spent[o.cat]||0)-o.amount;if(o.via!=="Salaire"){if(!env.has(o.acc))byPocket[o.cat]=(byPocket[o.cat]||0)-o.amount}else if(o.pocketCover&&!env.has(o.pocketCover.acc))byPocket[o.cat]=(byPocket[o.cat]||0)+Math.min(num(o.pocketCover.amount),-o.amount)}
   const names=[...S.categories.filter(c=>c.group==="fixes"||c.group==="vie").map(c=>c.name)];
   for(const k of Object.keys(spent))if(!names.includes(k)&&catGroup(k)!=="poches"&&catGroup(k)!=="epargne")names.push(k);
   /* a pocket is money set aside in earlier months for this kind of expense (Casa for the house, Shopping…).
@@ -553,8 +557,8 @@ function adjustments(T){
   return T.rows.filter(r=>r.statut!=="ok"&&Math.max(r.reel,r.proj)-r.budget>=10).map(r=>{const need=Math.round(Math.max(r.reel,r.proj)-r.budget);
     if(r.pocket>0&&Math.abs(r.pocket-r.total)<.01)return {r,need,txt:"Payé par une poche : rien à prendre sur ton salaire. Vérifie juste que la poche suit."};
     let left=need;const took=[];for(const m of room){if(left<=0||m.left<=0)continue;const x=Math.min(left,m.left);took.push(x+" € de "+m.name);m.left-=x;left-=x}
-    let txt=took.length?"Prendre "+took.join(" et ")+", où il reste de la marge.":"Aucune autre catégorie n'a assez de marge.";
-    if(left>0)txt+=" Il manque encore "+left+" €.";
+    let txt=took.length?"Prendre "+took.join(" et ")+".":"Pas de marge ailleurs.";
+    if(left>0&&took.length)txt+=" Il manque encore "+left+" €.";
     const rest=T.days-T.day;if(r.group==="vie"&&r.statut==="risk"&&rest>0)txt+=" Ou ralentir : pas plus de "+Math.max(0,Math.round((r.budget-r.reel)/rest))+" € par jour jusqu'à la fin du mois.";
     return {r,need,txt}}).sort((a,b)=>b.need-a.need);
 }
@@ -574,6 +578,14 @@ function treasuryNow(){
   const cardBank=-s(t=>A(t).type==="card"&&(()=>{const m=String(t.label).match(/comptabilisé le (\d\d)\/(\d\d)\/(\d{4})/);return m&&(m[3]+"-"+m[2]+"-"+m[1])>=(ls||TODAY)})());
   /* Apple Pay paid with the deferred-debit card and not yet seen by the bank: it will be debited too (abroad: in euros) */
   const cardPay=-S.tx.filter(t=>t.src==="applepay"&&t.pending&&A(t).type==="card"&&!A(t).ignore).reduce((x,t)=>x+num(t.amount),0),card=cardBank+cardPay;
+  /* the deferred card is debited in several goes (SG: purchases from about the 24th go to the month after next): by debit day */
+  const cardDue=(()=>{const by={},last={};for(const t of S.tx){const a=A(t);if(a.type!=="card"||a.ignore||!isEur(t))continue;const m=String(t.label).match(/comptabilisé le (\d\d)\/(\d\d)\/(\d{4})/);if(!m)continue;const d=m[3]+"-"+m[2]+"-"+m[1];if(d<(ls||TODAY))continue;
+      by[d]=r2((by[d]||0)-num(t.amount));const pd=t.date||t.vdate||"";if(pd&&(!last[d]||pd>last[d]))last[d]=pd}
+    const days=Object.keys(by).sort();
+    /* an Apple Pay the bank has not seen yet goes with the first debit whose purchases reach its date, else the last one known */
+    for(const t of S.tx.filter(t=>t.src==="applepay"&&t.pending&&A(t).type==="card"&&!A(t).ignore)){const later=days.find((d,i)=>i>0&&last[days[i-1]]&&t.date>last[days[i-1]]&&(!last[d]||t.date<=last[d]));
+      const d=later||days[0]||"?";by[d]=r2((by[d]||0)-num(t.amount))}
+    return Object.entries(by).sort((a,b)=>a[0]<b[0]?-1:1).map(([d,amount])=>({d,amount}))})();
   /* the bank's own balances when the Mac sent them: exact, nothing to rebuild. Only Apple Pay payments made since are taken off. */
   const BB=S.settings.bankBal;if(BB&&BB.by&&BB.at){const E=Object.entries(BB.by).filter(([k])=>S.accounts[k]&&!S.accounts[k].ignore);
     /* a balance read earlier (SG: once a week) is brought up to date with the bank lines booked since the day it was read
@@ -587,8 +599,8 @@ function treasuryNow(){
     const isRev=a=>a.type==="main"&&a.bank==="revolut",isSg=a=>a.type==="main"&&a.bank==="sg",isPk=a=>a.type==="pocket"||a.type==="shared";
     if(E.some(([k])=>isRev(S.accounts[k]))&&E.some(([k])=>isSg(S.accounts[k]))){const ann=allOps().filter(o=>isUpcoming(o)&&isSg(A(o))).reduce((x,o)=>x+num(o.amount),0); /* direct debits SG has announced: not in its balance yet */
       const sg2=bal(isSg)+since(isSg)+ann,rev2=bal(isRev)+since(isRev),pk2=E.some(([k])=>isPk(S.accounts[k]))?bal(isPk):poches;
-      return {ref,sg:r2(sg2),revolut:r2(rev2),poches:r2(pk2),card:r2(card),cardPay:r2(cardPay),sgLast:sgLast(),total:r2(sg2+rev2+pk2),asOf:BB.at,bank:true}}}
-  return {ref,sg:r2(sg),revolut:r2(rev),poches:r2(poches),card:r2(card),cardPay:r2(cardPay),sgLast:sgLast(),total:r2(sg+rev+poches),asOf:ls};
+      return {ref,sg:r2(sg2),revolut:r2(rev2),poches:r2(pk2),card:r2(card),cardPay:r2(cardPay),cardDue,sgLast:sgLast(),total:r2(sg2+rev2+pk2),asOf:BB.at,bank:true}}}
+  return {ref,sg:r2(sg),revolut:r2(rev),poches:r2(poches),card:r2(card),cardPay:r2(cardPay),cardDue,sgLast:sgLast(),total:r2(sg+rev+poches),asOf:ls};
 }
 /* months after the imported history, computed from the operations: the salary that paid the month (received from the
    15th of the month before), what everyday life and fixed costs took on it (what pockets paid left out), pocket top-ups
@@ -716,12 +728,19 @@ function checks(){
     if(real!=null&&real>=0&&late.length)out.push({t:`Revolut affiché à ${money(TR.revolut)} alors que la banque dit ${money(real)} : « ${late[late.length-1].label} » a peut-être été payé depuis une poche. Vérifie le compte.`,op:late[late.length-1].id})}
   const unnamed=Object.values(S.accounts).filter(a=>a.auto&&!a.ignore&&/^Poche #/.test(a.name));if(unnamed.length)out.push({t:`${plural(unnamed.length,"poche Revolut sans nom","poches Revolut sans nom")} : donne-leur un nom une fois`,go:"settings"});
   const si=salaryInfo();if(si.late)out.push({t:`Ton salaire n'est pas encore arrivé (attendu le ${dLong(si.due)})`,go:"ops"});
-  {const at=(BB||{}).at;if(at&&syncStale(at)&&!(lastSync()&&diffDays(lastSync(),TODAY)>2))out.push({t:`La synchro bancaire (8 h et 17 h) n'a rien apporté depuis ${hm(at)}. Les soldes ne bougent qu'avec tes paiements Apple Pay en attendant (un virement depuis une poche n'est pas vu). Rien à faire : le contrôle du matin s'en occupe.`,go:"settings"})}
+  {const at=(BB||{}).at;if(at&&syncStale(at)&&!(lastSync()&&diffDays(lastSync(),TODAY)>2))out.push({t:`La synchro bancaire n'a rien apporté depuis ${hm(at)}. Rien à faire : le contrôle du matin s'en occupe.`,go:"settings"})}
   const ls=lastSync();if(ls&&diffDays(ls,TODAY)>2)out.push({t:`Dernières opérations reçues le ${dLong(ls)} : la synchro bancaire est peut-être en panne (serveur ou accord bancaire expiré)`,go:"settings"});
   {const R=savReserve();if(R&&R.rest<0)out.push({t:`Tes livrets (${money(R.have)}) ne couvrent pas ce que tu prévois de payer avec (${money(R.need)}) : il manque ${money(-R.rest)}`,go:"projects"})}
   for(const p of S.projects){const pl=projectPlan(p);if(pl.date&&!pl.done&&!pl.fromSav&&diffDays(TODAY,pl.date)<=21&&diffDays(TODAY,pl.date)>=0)out.push({t:`${p.kind==="cadeau"?"Cadeau":"Projet"} bientôt : ${p.label}${p.person?" pour "+p.person:""}, le ${dLong(pl.date)}`,go:"projects"})}
   return out;
 }
+/* Aujourd'hui = where you stand + what to do now. Cards that only appear at some moments of the month say when. */
+function todoHtml(ck){const d=+TODAY.slice(8,10),pt=prepTarget();
+  const B=[pt?`<section class="panel" id="prepCall"><div class="top"><h2>Prépare ton budget de ${esc(monthLbl(pt).split(" ")[0].toLowerCase())} <span class="when">${d>=20?"après ta paie":"jusqu'au 10"}</span></h2><button class="primary" data-prep="${pt}">Préparer</button></div><p class="hint" style="margin:0">Deux minutes, montants proposés d'après tes 3 derniers mois.</p></section>`:"",
+    savAskHtml(),splitHtml(),pocketPanel()].filter(Boolean);
+  return `<h3 class="gh">À faire</h3>
+  ${ck.length||!B.length?`<section class="panel" id="toCheck">${ck.length?`<div class="list">${ck.map((c,i)=>`<div class="row click" data-ck="${i}"><div class="l"><div>${esc(c.t)}</div></div><span class="muted">›</span></div>`).join("")}</div>`:`<p class="hint" style="margin:0">Rien à faire pour l'instant.</p>`}</section>`:""}
+  ${B.join("")}`}
 function renderToday(){
   const el=$("tab-today");
   if(!hasData()){el.innerHTML=`<section class="panel"><h2>Bienvenue</h2><p class="hint">L'appli est vide sur cet appareil. Ajoute ton fichier de données dans Réglages, ou connecte-toi à ton compte en ligne.</p></section>`;return}
@@ -731,32 +750,25 @@ function renderToday(){
   <div class="hero l${T.vie.niv}" id="heroLeft">
     <span class="eyebrow">Vie courante · ${LEVEL_TXT[T.vie.niv]} · reste jusqu'au ${esc(dLong(ym+"-"+daysIn(ym)))}</span>
     <span class="big ${left<0?"neg":""}">${money(left)}</span>
-    <p>${money(T.vie.reel)} dépensés sur ${money(T.vie.budget)} prévus${T.isCur&&left>0?`, soit <b>${money(left/rest)} par jour</b> sur ${rest} jour${rest>1?"s":""}`:""}.${T.vie.pocket>0?` Tes poches ont payé ${money(T.vie.pocket)}${T.vie.covered>0&&T.vie.covered<T.vie.pocket-0.01?` : ${money(r2(T.vie.pocket-T.vie.covered))} entrent dans ce qui était prévu pour leurs catégories, et ${money(T.vie.covered)} en plus, hors budget du mois`:T.vie.covered>0?`, hors budget du mois`:`, dans ce qui était prévu pour leurs catégories`}.`:""}</p>
+    <p>${money(T.vie.reel)} dépensés sur ${money(T.vie.budget)} prévus${T.isCur&&left>0?`, soit <b>${money(left/rest)} par jour</b> sur ${rest} jour${rest>1?"s":""}`:""}.${T.vie.pocket>0?` Tes poches de réserve ont payé ${money(T.vie.pocket)}${T.vie.covered>0.01?`, dont ${money(T.vie.covered)} hors budget du mois`:""}.`:""}</p>
     ${(()=>{const B=T.vie.bank,parts=[["SG",B.sg],["Revolut",B.revolut],["liquide",B.cash]].filter(x=>Math.abs(x[1])>=0.01);return parts.length>1?`<p id="vieBanks" style="font-size:.8rem;opacity:.8">Payé avec ${parts.map(([n,v])=>`${n==="liquide"?"du liquide":n} ${money(v)}`).join(" · ")}${T.vie.covered>0?" (poches comprises)":""}.</p>`:""})()}
     <p>${T.isCur?(projGap>10?`Au rythme actuel, tu finirais le mois à ${money(T.vie.proj)} : ${money(projGap)} de plus que prévu.`:`Au rythme actuel, tu restes dans ton budget.`):""}</p>
+    ${(()=>{const O=overs();return O.length?`<p id="overs">Au-dessus du prévu : ${O.slice(0,3).map(o=>`${esc(o.name)} +${money(o.gap)}`).join(" · ")}${O.length>3?` et ${O.length-3} autre${O.length>4?"s":""}`:""}. <button class="link" data-go="budget" style="color:inherit">Voir le budget</button></p>`:""})()}
   </div>
   <div class="cards">
-    <div class="card" id="cSG"><span class="eyebrow">Reste sur SG</span><span class="v">${tr?money(tr.sg):"—"}</span><span class="hint">${tr&&tr.card?`Carte à débiter : ${money(tr.card)}${tr.cardPay>=0.01?` (dont ${money(tr.cardPay)} d'Apple Pay pas encore vus par la banque)`:""}, soit ${money(tr.sg-tr.card)} après.`:""}${tr&&tr.sgLast&&diffDays(tr.sgLast,TODAY)>2?` <b class="bad">Aucune nouvelle opération SG depuis le ${esc(dLong(tr.sgLast))}</b> (SG est bien lue chaque matin, elle n'a rien publié de nouveau) : ce que la carte SG a payé sans Apple Pay depuis (carte enregistrée dans une appli comme Uber ou le train, carte physique) n'est pas compté, vérifie le montant dans l'appli SG.`:""}${si.due?` Paie le ${esc(dLong(si.due))}${si.late?` <b class="bad">en retard</b>`:""}.`:""}</span></div>
-    <div class="card" id="cRev"><span class="eyebrow">Reste sur Revolut</span><span class="v">${tr?money(tr.revolut):"—"}</span><span class="hint">${tr?`Compte courant. Poches : ${money(tr.poches)}.`:""}${tr&&syncStale(tr.asOf)?` <b class="bad">Banque pas relue depuis ${esc(hm(tr.asOf))}</b> : un virement depuis une poche fait depuis n'est pas encore compté, tes paiements Apple Pay oui.`:""}</span></div>
-    <div class="card" id="cFixes"><span class="eyebrow">Charges fixes du mois</span><span class="v">${money(T.fixes.reel)}</span><span class="hint">sur ${money(T.fixes.budget)} prévus</span></div>
+    <div class="card" id="cSG"><span class="eyebrow">Reste sur SG</span><span class="v">${tr?money(tr.sg):"—"}</span><span class="hint">${tr&&tr.card?`Carte à débiter : ${tr.cardDue&&tr.cardDue.filter(x=>x.d!=="?").length>1?tr.cardDue.map(x=>`${money(x.amount)}${x.d!=="?"?" le "+esc(dShort(x.d)):""}`).join(" + "):money(tr.card)}${tr.cardPay>=0.01?` (dont ${money(tr.cardPay)} d'Apple Pay en attente)`:""}, soit ${money(tr.sg-tr.card)} après.`:""}${tr&&tr.sgLast&&diffDays(tr.sgLast,TODAY)>2?` <b class="bad">Aucune nouvelle opération SG depuis le ${esc(dLong(tr.sgLast))}</b> : un paiement carte SG sans Apple Pay peut manquer.`:""}${si.due?` Paie le ${esc(dLong(si.due))}${si.late?` <b class="bad">en retard</b>`:""}.`:""}</span></div>
+    <div class="card" id="cRev"><span class="eyebrow">Reste sur Revolut</span><span class="v">${tr?money(tr.revolut):"—"}</span><span class="hint">${tr?`Compte courant. Poches : ${money(tr.poches)}.`:""}${tr&&syncStale(tr.asOf)?` <b class="bad">Banque pas relue depuis ${esc(hm(tr.asOf))}</b> : un virement de poche peut manquer.`:""}</span></div>
   </div>
-  ${(()=>{const pt=prepTarget();return pt?`<section class="panel" id="prepCall"><div class="top"><h2>Prépare ton budget de ${esc(monthLbl(pt).split(" ")[0].toLowerCase())}</h2><button class="primary" data-prep="${pt}">Préparer</button></div><p class="hint" style="margin:0">Deux minutes : l'appli propose les montants d'après tes 3 derniers mois et vérifie que ton salaire couvre tout.</p></section>`:""})()}
-  ${savAskHtml()}
-  ${+TODAY.slice(8,10)<=5?bilanHtml(addMonths(TODAY.slice(0,7),-1),true):""}
-  ${savCard()}
-  ${(()=>{const O=overs();return O.length?`<section class="panel" id="overs"><div class="top"><h2>Au-dessus du budget</h2><button class="ghost" data-go="budget">Voir le budget</button></div><div class="list">${O.map(o=>`<div class="row"><div class="l"><div class="t">${esc(o.name)}</div><div class="s">${o.risk?`Au rythme actuel : ${money(o.proj)} pour ${money(o.budget)} prévus`:`${money(o.reel)} dépensés pour ${money(o.budget)} prévus`}</div></div><span class="n l${Math.max(1,o.niv)}">+${money(o.gap)}</span></div>`).join("")}</div></section>`:""})()}
-  ${splitHtml()}
-  ${pocketPanel()}
-  <section class="panel" id="toCheck"><h2>À faire</h2>${ck.length?`<div class="list">${ck.map((c,i)=>`<div class="row click" data-ck="${i}"><div class="l"><div>${esc(c.t)}</div></div><span class="muted">›</span></div>`).join("")}</div>`:`<p class="hint">Rien à faire.</p>`}</section>
+  ${todoHtml(ck)}
+  ${+TODAY.slice(8,10)<=5?`<h3 class="gh">Le mois dernier <span class="when">du 1er au 5</span></h3>`+bilanHtml(addMonths(TODAY.slice(0,7),-1),true):""}
   <section class="panel sec" style="gap:10px" id="cashPanel"><div class="top"><h2>Liquide</h2><button class="primary" id="cashAdd">+ Dépense en liquide</button></div>
-    <p class="hint" style="margin:0">${money(cashMonth(ym))} payés en liquide ce mois-ci. Ajoute une dépense ici, ou colle le texte de ta note : les lignes déjà présentes ne sont jamais ajoutées deux fois.</p>
+    <p class="hint" style="margin:0">${money(cashMonth(ym))} payés en liquide ce mois-ci. Une ligne de ta note déjà saisie n'est jamais ajoutée deux fois.</p>
     <details id="noteBox"${S.notePlan?" open":""}><summary>Coller ma note « liquide »</summary><div class="sec" style="gap:8px;margin-top:8px"><textarea id="noteText" rows="5" placeholder="Colle ici tout le texte de ta note"></textarea><div><button id="noteRead">Lire la note</button></div></div></details>
     <div id="noteConfirm"></div></section>
   <div class="toolbar"><span class="hint" style="margin:0;flex:1">Opérations bancaires jusqu'au ${tr&&tr.asOf?esc(dLong(tr.asOf)):"—"}.</span>${cloudOn()&&C.user?`<button id="syncNow">Synchroniser maintenant</button>`:""}</div>
   <p class="hint" id="syncStatus" style="margin:0"></p>`;
   el.querySelectorAll("[data-ck]").forEach(x=>x.onclick=()=>{const c=ck[+x.dataset.ck];if(c.op){openOp(c.op);return}if(c.filter)S.opsFilter=c.filter;setTab(c.go)});
-  const sc=$("cSav");if(sc)sc.onclick=()=>setTab("history");
-  el.querySelectorAll("[data-go]").forEach(x=>{if(x.id!=="cSav")x.onclick=()=>setTab(x.dataset.go)});
+  el.querySelectorAll("[data-go]").forEach(x=>x.onclick=()=>setTab(x.dataset.go));
   const sn=$("syncNow");if(sn){sn.onclick=()=>requestSync(false);loadSyncStatus()}
   el.querySelectorAll("[data-lk]").forEach(x=>x.onclick=()=>linkCover(x.dataset.lk,x.dataset.lko));
   el.querySelectorAll("[data-pn]").forEach(x=>x.onclick=()=>{const w=S.tx.find(t=>t.id===x.dataset.pn);if(w){w.coverDone=true;commit()}});
@@ -789,22 +801,20 @@ function splitInfo(){const si=salaryInfo(),sal=si.last;if(!sal||diffDays(sal.d,T
   return {key,ym,sal,got,amount,lines,pockets,left:r2(amount-pockets),allDone:lines.length>0&&lines.every(l=>l.done),hidden:!!st.hidden}}
 function splitHtml(){const X=splitInfo();if(!X||X.hidden||!X.lines.length)return "";
   const todo=X.lines.filter(l=>!l.done);
-  return `<section class="panel sec" style="gap:8px" id="split"><h2>Répartir dans tes poches</h2>
-    <p class="hint" style="margin:0">Ton salaire est arrivé le ${esc(dLong(X.sal.d))}. Voici quoi mettre dans chaque poche Revolut pour ${esc(monthLbl(X.ym).split(" ")[0].toLowerCase())}. Coche au fur et à mesure.</p>
+  return `<section class="panel sec" style="gap:8px" id="split"><h2>Répartir dans tes poches <span class="when">après ta paie</span></h2>
+    <p class="hint" style="margin:0">Paie du ${esc(dLong(X.sal.d))} : quoi mettre dans chaque poche pour ${esc(monthLbl(X.ym).split(" ")[0].toLowerCase())}. Coche au fur et à mesure.</p>
     <div class="field"><label for="spAmt">Arrivé sur ton compte Revolut</label><input id="spAmt" type="text" inputmode="decimal" autocomplete="off" value="${X.amount?String(X.amount).replace(".",","):""}" placeholder="ex. 1 650"></div>
     ${X.got>0&&Math.abs(X.got-X.amount)>.01?`<p class="hint" style="margin:0">La banque montre ${money(X.got)} reçus depuis SG. <a href="#" id="spBank">Utiliser ce montant</a></p>`:""}
-    <div class="list">${X.lines.map(l=>`<label class="row" style="cursor:pointer"><span class="l"><span class="t">${esc(l.name)}</span>${l.proj>0?`<span class="s"><br>dont ${money(l.proj)} pour ${esc(l.projNames.join(", "))}</span>`:""}${l.already>0?`<span class="s"><br>${l.amount>0?`il reste ${money(l.already,true)} dedans : on complète jusqu'à ${money(l.plan+l.proj,true)}`:`il reste ${money(l.already,true)} dedans : rien à ajouter`}</span>`:""}${l.bank?`<span class="s"><br>vu sur la poche ✓</span>`:""}</span><span class="n">${money(l.amount,true)}</span><input type="checkbox" data-sp="${esc(l.name)}"${l.done?" checked":""}${l.bank?" disabled":""} aria-label="${esc(l.name)} fait" style="margin-left:10px;width:22px;height:22px"></label>`).join("")}
+    <div class="list">${X.lines.map(l=>`<label class="row" style="cursor:pointer"><span class="l"><span class="t">${esc(l.name)}</span>${l.proj>0?`<span class="s"><br>dont ${money(l.proj)} pour ${esc(l.projNames.join(", "))}</span>`:""}${l.already>0?`<span class="s"><br>${l.amount>0?`déjà ${money(l.already,true)} dedans, on complète à ${money(l.plan+l.proj,true)}`:`déjà ${money(l.already,true)} dedans, rien à ajouter`}</span>`:""}${l.bank?`<span class="s"><br>vu sur la poche ✓</span>`:""}</span><span class="n">${money(l.amount,true)}</span><input type="checkbox" data-sp="${esc(l.name)}"${l.done?" checked":""}${l.bank?" disabled":""} aria-label="${esc(l.name)} fait" style="margin-left:10px;width:22px;height:22px"></label>`).join("")}
       <div class="row"><span class="l"><b>Reste sur le compte Revolut</b><span class="s"><br>pour ta vie courante</span></span><b class="n ${X.left<0?"bad":""}">${X.amount?money(X.left,true):"—"}</b></div></div>
     ${X.amount&&X.left<0?`<p class="hint" style="margin:0"><b class="bad">Il manque ${money(-X.left,true)}</b> pour remplir toutes les poches : vire-les en plus depuis SG, ou mets moins dans une poche.</p>`:""}
-    <p class="hint" style="margin:0">Total des poches : ${money(X.pockets,true)}${X.amount?` · avec le reste, ça tombe pile sur ${money(X.amount,true)}`:""}.${todo.length?"":" Tout est fait."}</p>
+    <p class="hint" style="margin:0">Total des poches : ${money(X.pockets,true)}.${todo.length?"":" Tout est fait."}</p>
     ${X.allDone?`<div class="toolbar"><button class="ghost" id="spHide">C'est fait, masquer</button></div>`:""}</section>`}
 function bindSplit(){const X=splitInfo();if(!X||!$("split"))return;const st=()=>{const a=S.settings.split||(S.settings.split={});return a[X.key]||(a[X.key]={done:{}})};
   $("spAmt").onchange=e=>{const v=$("spAmt").value.trim();const o=st();if(v)o.amount=num(v);else delete o.amount;commit()};
   const b=$("spBank");if(b)b.onclick=e=>{e.preventDefault();delete st().amount;commit()};
   document.querySelectorAll("#split [data-sp]").forEach(x=>x.onchange=()=>{const o=st();(o.done||(o.done={}))[x.dataset.sp]=x.checked;commit()});
   const h=$("spHide");if(h)h.onclick=()=>{st().hidden=true;commit()}}
-function savCard(){const sv=[...S.savings].sort((a,b)=>a.date<b.date?-1:1);if(!sv.length)return "";const tot=x=>r2(num(x.assurance_vie)+num(x.livret_a)+num(x.ldd)+num(x.poches_epargne)),l=sv[sv.length-1],p=sv.length>1?sv[sv.length-2]:null;
-  return `<div class="card" id="cSav" style="cursor:pointer" data-go="history"><span class="eyebrow">Ton épargne au ${esc(dLong(l.date))}</span><span class="v">${money(tot(l))}</span><span class="hint">Assurance vie ${money(num(l.assurance_vie))} · Livret A ${money(num(l.livret_a))} · LDD ${money(num(l.ldd))} · poches ${money(num(l.poches_epargne))}${p?` · ${tot(l)-tot(p)>=0?"+":""}${money(tot(l)-tot(p))} depuis le ${esc(dShort(p.date))}`:""}</span></div>`}
 function monthPicker(id,ym,list){return `<select id="${id}" aria-label="Mois">${list.map(m=>`<option value="${m}"${m===ym?" selected":""}>${esc(monthLbl(m))}</option>`).join("")}</select>`}
 function renderBudget(){
   const el=$("tab-budget");if(!hasData()){el.innerHTML="";return}
@@ -813,7 +823,7 @@ function renderBudget(){
   const T=monthTrack(ym),adj=T.isCur?adjustments(T):[];
   const open=S.openCat&&S.openCat.ym===ym?S.openCat.name:null;
   const rowsOf=g=>T.rows.filter(r=>r.group===g).map(r=>`<div class="brow" data-cat="${esc(r.name)}"><div class="bl" data-det="${esc(r.name)}" role="button" tabindex="0" aria-expanded="${open===r.name}"><div class="t"><span class="chev${open===r.name?" on":""}" aria-hidden="true">›</span>${esc(r.name)} ${pillLv(r)}</div>
-    <div class="s">${r.nd?`Pas ${T.isCur?"encore ":""}de prélèvement du syndic ce mois-ci : ${money(r.reel)} mis de côté dans ${esc(r.by)}${r.reel<r.budget-0.01?` (${money(r.budget)} prévus)`:""}.`:`${money(r.total,true)} dépensés · ${r.reste< -Math.max(2,r.budget*.01)?`<b class="bad">${money(-r.reste)} de trop</b>`:r.reste<=Math.max(2,r.budget*.01)&&r.budget>0&&r.total>0?`pile le prévu`:`reste ${money(r.reste)}`}${r.pocket>0?` · ${Math.abs(r.pocket-r.total)<.01?"payé par une poche":"dont "+money(r.pocket)+" par une poche"}${r.covered>0?` (${money(r2(r.pocket-r.covered))} dans le prévu, ${money(r.covered)} en plus, hors budget)`:""}`:""}`}</div>
+    <div class="s">${r.nd?`Pas ${T.isCur?"encore ":""}de prélèvement du syndic ce mois-ci : ${money(r.reel)} mis de côté dans ${esc(r.by)}${r.reel<r.budget-0.01?` (${money(r.budget)} prévus)`:""}.`:`${money(r.total,true)} dépensés · ${r.reste< -Math.max(2,r.budget*.01)?`<b class="bad">${money(-r.reste)} de trop</b>`:r.reste<=Math.max(2,r.budget*.01)&&r.budget>0&&r.total>0?`pile le prévu`:`reste ${money(r.reste)}`}${r.pocket>0?` · ${Math.abs(r.pocket-r.total)<.01?"payé par une poche":"dont "+money(r.pocket)+" par une poche"}${r.covered>0?` (${money(r.covered)} hors budget)`:""}`:""}`}</div>
     ${bar(r.reel,r.budget,"l"+r.niv)}</div>
     <label class="bi"><span>${r.nd?"mis de côté":"prévu"}</span><input class="bud" data-bud="${esc(r.nd?r.by:r.name)}" type="number" step="1" inputmode="decimal" value="${r.budget}" aria-label="Prévu pour ${esc(r.name)}"></label></div>${open===r.name?catDetail(ym,r.name):""}`).join("");
   el.innerHTML=`
@@ -822,11 +832,14 @@ function renderBudget(){
     ${ym>=TODAY.slice(0,7)?`<div class="toolbar"><button class="${prepDone(ym)?"ghost":"primary"}" data-prep="${ym}">${prepDone(ym)?"Refaire la préparation":"Préparer ce mois"}</button>${ym===TODAY.slice(0,7)&&+TODAY.slice(8,10)>=20?`<button class="ghost" data-prep="${addMonths(ym,1)}">Préparer ${esc(monthLbl(addMonths(ym,1)).split(" ")[0].toLowerCase())}</button>`:""}</div>`:""}
     <div class="cards"><div class="card l${T.vie.niv}"><span class="eyebrow">Vie courante · <span class="lv${T.vie.niv}">${LEVEL_TXT[T.vie.niv]}</span></span><span class="v">${money(T.vie.reel)}</span><span class="hint">sur ${money(T.vie.budget)}${T.isCur?` · au rythme actuel ${money(T.vie.proj)}`:""}</span></div>
       <div class="card"><span class="eyebrow">Charges fixes</span><span class="v">${money(T.fixes.reel)}</span><span class="hint">sur ${money(T.fixes.budget)}</span></div></div>
-    <p class="hint" style="margin:0">Touche une catégorie pour voir ses opérations, ou un montant « prévu » pour le changer pour ce mois. Les catégories au rythme (courses, restos…) sont projetées jusqu'à la fin du mois.</p>
+  </section>
+  ${salaryPlanHtml(ym,T)}
+  <section class="panel sec" style="gap:10px" id="budCats"><h2>Catégorie par catégorie</h2>
+    <p class="hint" style="margin:0">Touche une catégorie pour voir ses opérations, ou un « prévu » pour le changer.</p>
     <div id="budTable"><h3 class="gh">Vie courante</h3>${rowsOf("vie")}<h3 class="gh">Charges fixes</h3>${rowsOf("fixes")}</div>
   </section>
   ${adj.length?`<section class="panel" id="adjust"><h2>Propositions d'ajustement</h2><div class="list">${adj.map(a=>`<div class="row"><div class="l"><div class="t">${esc(a.r.name)} ${pillOf(a.r.statut)}</div><div class="s">${esc(a.txt)}</div></div><span class="n">${a.need>0?"+"+money(a.need):""}</span></div>`).join("")}</div></section>`:""}
-  ${pocketsHtml(ym)}
+  <h3 class="gh">Outils</h3>
   ${exportHtml(ym)}
   ${taxHtml()}`;
   bindExport(ym);bindTax();bindPrep(el);
@@ -849,15 +862,33 @@ const projName=p=>(p.kind==="cadeau"?"Cadeau : ":"Projet : ")+p.label+(p.person?
 function decidedProj(ym){const st=(S.settings.prep||{})[ym];return st&&st.done&&st.answers&&st.answers.proj?st.answers.proj:null}
 /* at the chosen pace, when the project would be ready */
 function readyAt(p,monthly){const left=Math.max(0,num(p.amount)-num(p.saved));if(!(monthly>0))return null;return addMonths(TODAY.slice(0,7),Math.max(0,Math.ceil(left/monthly-1e-9)-1))}
-function pocketsHtml(ym){
-  const P=S.categories.filter(c=>c.group==="poches"||c.group==="epargne"),ALL=ym>=TODAY.slice(0,7)?projectsForMonth(ym):[];if(!P.length&&!ALL.length)return "";
-  const dec=decidedProj(ym)||{},PR=ALL.filter(x=>num(dec[x.p.id])>0).map(x=>({...x,amt:num(dec[x.p.id])})),WAIT=ALL.filter(x=>dec[x.p.id]==null);
-  const tot=r2(PR.reduce((s,x)=>s+x.amt,0));
-  return `<section class="panel" id="setAside"><h2>Mis de côté ce mois-ci</h2><p class="hint">Ce que tu verses dans tes poches et ton épargne${PR.length?", plus ce qu'il faut pour tes projets et cadeaux":""}.</p><div class="list">${P.map(c=>`<div class="row"><div class="l"><div class="t">${esc(c.name)}</div>${c.note?`<div class="s">${esc(c.note)}</div>`:""}</div><span class="n">${money(budgetOf(ym,c.name))}</span></div>`).join("")}
-    ${PR.map(({p,pl,amt})=>{const r=readyAt(p,amt),late=r&&pl.date&&r>pl.date.slice(0,7);return `<div class="row"><div class="l"><div class="t">${esc(projName(p))}</div><div class="s">${money(num(p.amount))} pour le ${esc(dLong(pl.date))} · ${p.pocket?"à verser dans "+esc(p.pocket):"à garder sur ton salaire"}${amt<pl.monthly-1?`<br>Idéal ${money(pl.monthly)} par mois, tu as décidé ${money(amt)}${late?` : à ce rythme, prêt en ${esc(monthLbl(r).toLowerCase())}`:""}.`:""}</div></div><span class="n">+${money(amt)}</span></div>`}).join("")}</div>
-    ${PR.length?`<p class="hint" style="margin:8px 0 0">Projets et cadeaux : <b>${money(tot)}</b> à mettre de côté ce mois-ci, comme décidé en préparant le mois.</p>`:""}
-    ${WAIT.length?`<div class="banner" style="margin-top:8px"><b>Pas encore dans le budget</b> : ${WAIT.map(x=>esc(projName(x.p))).join(", ")}. Ils n'entrent dans le mois que quand tu le prépares, avec le montant que tu choisis. <button class="ghost" data-prep="${esc(ym)}">${decidedProj(ym)?"Refaire la préparation":"Préparer ce mois"}</button></div>`:""}</section>`;
-}
+/* the salary that pays a month: the one typed when preparing it, else the one received from the 20th of the month before
+   to the 10th of the month, else the last one */
+function salaryOf(ym){const st=(S.settings.prep||{})[ym];if(st&&st.done&&st.answers&&num(st.answers.salary)>0)return {amount:num(st.answers.salary),d:null,other:num(st.answers.other)};
+  const lo=addMonths(ym,-1)+"-20",hi=ym+"-10",op=allOps().filter(o=>o.cat==="Salaire"&&o.amount>500&&o.d>=lo&&o.d<=hi).sort((a,b)=>a.d<b.d?1:-1)[0];
+  const inc=prepIncome(ym);return op?{amount:r2(op.amount),d:op.d,other:inc.other}:{amount:inc.salary,d:inc.salaryDate,other:inc.other,guess:true}}
+/* "Ton salaire de <mois>": what comes in, what is taken first (fixed costs, pockets and savings, projects), what is left
+   for everyday life, and whether the plan fits. The same arithmetic as the preparation (step 5), on the month's plan.
+   It replaces the old "Mis de côté ce mois-ci" list, which only listed amounts without checking they fit. */
+function salaryPlanHtml(ym,T){const B=prepBase(ym),I=salaryOf(ym),income=r2(I.amount+num(I.other));if(!(income>0))return "";
+  const live=r2(income-B.taken),vie=T.vie.budget,m=r2(live-vie),proj=T.isCur?T.vie.proj:T.vie.reel,mReal=r2(live-proj),past=ym<TODAY.slice(0,7),mName=monthLbl(ym).split(" ")[0].toLowerCase();
+  const ALL=ym>=TODAY.slice(0,7)?projectsForMonth(ym):[],dec=decidedProj(ym)||{},WAIT=ALL.filter(x=>dec[x.p.id]==null);
+  const det=(lbl,amt,L)=>`<details><summary class="row"><span class="l">${lbl}</span><span class="n">−${money(amt)}</span></summary>${L.map(f=>`<div class="row"><span class="l s">${esc(f.name)}</span><span class="n s">${money(f.amount)}</span></div>`).join("")}</details>`;
+  return `<section class="panel sec" style="gap:10px" id="salaryPlan"><h2>Ton salaire de ${esc(mName)}, où il va</h2>
+    <p class="hint" style="margin:0">${I.guess?"Ton dernier salaire":`Salaire${I.d?` reçu le ${esc(dLong(I.d))}`:""}`}${num(I.other)>0?" et autres rentrées":""}. Touche une ligne pour le détail.</p>
+    <div class="list">
+      <div class="row"><span class="l"><b>Ce qui rentre</b></span><b class="n">${money(income)}</b></div>
+      ${det("Charges fixes",B.fixesT,B.fixes)}
+      ${det("Poches et épargne",B.setsT,B.sets.filter(f=>num(f.amount)>0))}
+      ${B.projT>0?det("Projets et cadeaux",B.projT,B.projects.filter(p=>!p.shifted&&p.amount>0)):""}
+      <div class="row"><span class="l"><b>Reste pour vivre</b></span><b class="n">${money(live)}</b></div>
+      <div class="row"><span class="l">Vie courante prévue</span><span class="n">−${money(vie)}</span></div>
+    </div>
+    <div class="card ${m>=0?"l0":"l3"}"><span class="eyebrow">${m>=0?"Ton plan tient":"Ton plan dépasse ton salaire"}</span><span class="v ${m>=0?"lv0":"lv3"}">${m>=0?"+":"−"}${money(Math.abs(m))}</span>
+      <span class="hint">${m>=0?`de marge prévue sur ton salaire.`:`à trouver ailleurs (ton compte SG baisse d'autant).`}${T.isCur||past?` ${past?"Au final":"Au rythme actuel"}, avec ${money(proj)} de vie courante : <b class="${mReal>=0?"lv0":"lv3"}">${mReal>=0?"+":"−"}${money(Math.abs(mReal))}</b>.`:""}</span></div>
+    ${B.shared.length?`<p class="hint" style="margin:0">${B.shared.map(f=>`${esc(f.name)} (${money(f.amount)})`).join(", ")} pas comptée : tes dépenses en sortent déjà dans tes catégories.</p>`:""}
+    ${WAIT.length&&(ym>TODAY.slice(0,7)||+TODAY.slice(8,10)<=10)?`<div class="banner" style="margin-top:4px"><span><b>Pas encore dans ce calcul</b> : ${WAIT.map(x=>esc(projName(x.p))).join(", ")}. Ils n'entrent dans le mois que quand tu le prépares, avec le montant que tu choisis.</span> <button class="ghost" data-prep="${esc(ym)}">${decidedProj(ym)?"Refaire la préparation":"Préparer ce mois"}</button></div>`:""}
+  </section>`}
 
 /* ================= month change: review of a month, and preparing the next one =================
    Plain arithmetic, no AI. The review sums up a finished month; the preparation proposes next month's plan from the last
@@ -881,7 +912,7 @@ function bilanHtml(ym,withPrep){const B=bilanOf(ym),T=B.T,gap=r2(T.vie.reel-T.vi
       <div class="card"><span class="eyebrow">Payé par tes poches</span><span class="v">${money(B.pockets)}</span><span class="hint">de l'argent mis de côté avant</span></div></div>
     ${(()=>{const tot=x=>r2(num(x.assurance_vie)+num(x.livret_a)+num(x.ldd)+num(x.poches_epargne)),end=ym+"-"+pad(daysIn(ym)),sv=[...S.savings].sort((a,b)=>a.date<b.date?-1:1);
       const at=snapAt(end);
-      return at?`<p class="hint" style="margin:0">Total de ton épargne fin ${esc(monthLbl(ym).split(" ")[0].toLowerCase())} : ${money(tot(at))}, dont assurance vie ${money(num(at.assurance_vie))}. Les dépenses comptent aussi ce que tes poches ont payé : c'est normal de s'en servir.</p>`:(ym===addMonths(TODAY.slice(0,7),-1)&&savAsk()?`<p class="hint" style="margin:0">Indique la valeur de ton assurance vie juste au-dessus pour compléter ce bilan.</p>`:"")})()}
+      return at?`<p class="hint" style="margin:0">Total de ton épargne fin ${esc(monthLbl(ym).split(" ")[0].toLowerCase())} : ${money(tot(at))}, dont assurance vie ${money(num(at.assurance_vie))}.</p>`:(ym===addMonths(TODAY.slice(0,7),-1)&&savAsk()?`<p class="hint" style="margin:0">Indique la valeur de ton assurance vie juste au-dessus pour compléter ce bilan.</p>`:"")})()}
     ${B.over.length?`<div><b>Ce qui a dépassé</b><div class="list">${B.over.map(r=>`<div class="row"><div class="l">${esc(r.name)}</div><span class="n lv3">+${money(r.reel-r.budget)}</span></div>`).join("")}</div></div>`:""}
     ${B.under.length?`<div><b>Ce qui a laissé de la marge</b><div class="list">${B.under.map(r=>`<div class="row"><div class="l">${esc(r.name)}</div><span class="n lv0">${money(r.budget-r.reel)}</span></div>`).join("")}</div></div>`:""}
   </section>`}
@@ -891,7 +922,7 @@ function savAsk(){const d=+TODAY.slice(8,10),cur=TODAY.slice(0,7),last=d===daysI
   const ym=last?cur:addMonths(cur,-1),end=ym+"-"+pad(daysIn(ym));
   if(S.savings.some(x=>x.date>=addDays(end,-2)))return null;return end}
 function savAskHtml(){const end=savAsk();if(!end)return "";const l=[...S.savings].sort((a,b)=>a.date<b.date?-1:1).pop()||{};
-  return `<section class="panel sec" style="gap:8px" id="savAsk"><h2>Ton épargne au ${esc(dLong(end))}</h2><p class="hint" style="margin:0">Une photo par mois pour ton bilan. Recopie la valeur de ton assurance vie depuis ton espace en ligne ; le reste est prérempli, change-le seulement s'il a bougé.</p>
+  return `<section class="panel sec" style="gap:8px" id="savAsk"><h2>Ton épargne au ${esc(dLong(end))} <span class="when">fin de mois, jusqu'au 5</span></h2><p class="hint" style="margin:0">Recopie la valeur de ton assurance vie. Le reste est prérempli.</p>
     <div class="two"><div class="field"><label for="saAv">Assurance vie</label><input id="saAv" type="text" inputmode="decimal" placeholder="${l.assurance_vie?String(num(l.assurance_vie)).replace(".",","):""}"></div><div class="field"><label for="saLa">Livret A</label><input id="saLa" type="text" inputmode="decimal" value="${l.livret_a!=null?String(num(l.livret_a)).replace(".",","):""}"></div><div class="field"><label for="saLdd">LDD</label><input id="saLdd" type="text" inputmode="decimal" value="${l.ldd!=null?String(num(l.ldd)).replace(".",","):""}"></div><div class="field"><label for="saPo">Poches d'épargne</label><input id="saPo" type="text" inputmode="decimal" value="${l.poches_epargne!=null?String(num(l.poches_epargne)).replace(".",","):""}"></div></div>
     <div class="toolbar"><button class="primary" id="saSave" data-end="${end}">Enregistrer</button></div></section>`}
 function bindSavAsk(){const b=$("saSave");if(!b)return;b.onclick=()=>{const av=num($("saAv").value);if(!(av>0)){toast("Indique la valeur de ton assurance vie");return}
@@ -956,7 +987,9 @@ function envelopeLeft(from){const PL=pocketLinks(),out=[];for(const [k,cats] of 
 function salaryFrom(){const sal=(salaryInfo()||{}).last;return sal&&diffDays(sal.d,TODAY)<=12?addDays(sal.d,-1):null}
 function prepRevolut(ym,B,vals,extra,salary){const lines=[],need={},PL=pocketLinks(),linked=new Set(Object.values(PL).flat().filter(isEnvelope));
   /* a line kept in a pocket of its own is filled there in full, so all of it goes to Revolut */
-  const shOf=(name,group)=>linked.has(name)?1:revShare(name,group,ym);
+  /* everyday life is all paid from Revolut (Ulysse, 31/12/2026: SG's deferred card debit is hard to follow), whatever card
+     was used before; fixed costs and savings keep the share learned from where they were paid */
+  const shOf=(name,group)=>linked.has(name)||group==="vie"||catGroup(name)==="vie"?1:revShare(name,group,ym);
   const add=(name,group,amount,lbl)=>{const sh=shOf(name,group),x=r2(num(amount)*sh);need[name]=r2((need[name]||0)+x);if(x>=1)lines.push({name:lbl||name,amount:x,part:sh<.99})};
   for(const f of B.fixes)add(f.name,"fixes",f.amount);
   for(const f of B.sets.concat(B.shared||[])){const c=S.categories.find(c=>c.name===f.name)||{};add(f.name,c.group||"poches",f.amount)}
@@ -984,8 +1017,10 @@ function sgRoom(ym,B,shOf,salary){const tr=treasuryNow();if(!tr)return null;cons
   const rest=[];for(const f of B.fixes.concat(B.sets)){const part=r2(num(f.amount)*(1-shOf(f.name,catGroup(f.name))));if(part<1)continue;
     const done=-allOps().filter(o=>o.cat===f.name&&o.amount<0&&isSg(o)&&o.d>=since&&o.d<=hi).reduce((x,o)=>x+o.amount,0);const x=r2(Math.max(0,part-done));if(x>=1)rest.push({name:f.name,amount:x})}
   const plan=r2(rest.reduce((x,r)=>x+r.amount,0)),cushion=num(S.settings.buffer!=null?S.settings.buffer:300);
-  const room=r2(Math.max(0,tr.sg+sal-num(tr.card)-plan-cushion));
-  return {sg:tr.sg,salary:sal,card:r2(num(tr.card)),plan,rest,cushion,room}}
+  /* only the card debits that fall before the next salary (the end of the month); a later one is paid from that salary */
+  const card=tr.cardDue&&tr.cardDue.length?r2(tr.cardDue.filter(x=>x.d==="?"||x.d<=hi).reduce((s,x)=>s+x.amount,0)):r2(num(tr.card));
+  const room=r2(Math.max(0,tr.sg+sal-card-plan-cushion));
+  return {sg:tr.sg,salary:sal,card,plan,rest,cushion,room}}
 function prepBase(ym,o){o=o||{};const shift=o.shift||[];
   const fixes=S.categories.filter(c=>c.group==="fixes"&&!c.paidBy).map(c=>({name:c.name,amount:budgetOf(ym,c.name)}));
   const sets=S.categories.filter(c=>(c.group==="poches"&&!isSharedCat(c.name))||c.group==="epargne").map(c=>({name:c.name,amount:c.name==="Assurance vie"&&o.save!=null?num(o.save):budgetOf(ym,c.name)}));
@@ -1067,13 +1102,13 @@ function renderPrep(el,ym){const st=((S.settings.prep||{})[ym]||{}),A0=st.answer
     const RV=prepRevolut(ym,B,X.V,{amount:X.ea,cat:$("pqEvC").value},num($("piSal").value));
     $("prepRev").innerHTML=`<div class="card"><span class="eyebrow">À virer sur Revolut pour ${esc(mName)}</span><span class="v">${money(RV.total)}</span>
       ${RV.kept>0?`<span class="hint">${money(RV.kept)} de moins grâce à ce qui reste dans tes poches.</span>`:""}
-      ${RV.capped?`<span class="hint"><b class="bad">Plafonné</b> : il faudrait ${money(RV.wanted)}, mais SG ne peut pas donner plus sans passer sous ${money(RV.cap.cushion)} avant ta prochaine paie (${money(RV.cap.sg)} sur SG${RV.cap.salary?` + paie ${money(RV.cap.salary)}`:""} − carte à débiter ${money(RV.cap.card)} − prélèvements et épargne encore à venir ${money(RV.cap.plan)}). Pour combler les ${money(RV.wanted-RV.total)}, ajuste le mois à l'étape 5 (projets, catégories, assurance vie).</span>`:""}
+      ${RV.capped?`<span class="hint"><b class="bad">Plafonné</b> : il faudrait ${money(RV.wanted)}, mais SG passerait sous ${money(RV.cap.cushion)} (${money(RV.cap.sg)} sur SG${RV.cap.salary?` + paie ${money(RV.cap.salary)}`:""} − carte à débiter ${money(RV.cap.card)} − prélèvements et épargne à venir ${money(RV.cap.plan)}). Pour les ${money(RV.wanted-RV.total)} manquants, ajuste l'étape 5.</span>`:""}
       ${RV.sent>0?`<span class="hint">Déjà viré ce mois-ci : ${money(RV.sent)}. ${RV.left>0?`Il reste ${money(RV.left)} à virer.`:"C'est bon, rien à ajouter."}</span>`:""}</div>
       <details><summary class="row"><span class="l">Le détail</span></summary>
       ${RV.lines.map(l=>`<div class="row"><span class="l s">${esc(l.name)}${l.part?" (la part payée par Revolut)":""}</span><span class="n s">${money(l.amount)}</span></div>`).join("")}
-      <div class="row"><span class="l s">Vie courante payée avec la carte Revolut</span><span class="n s">${money(RV.vie)}</span></div>
+      <div class="row"><span class="l s">Toute la vie courante, payée depuis Revolut</span><span class="n s">${money(RV.vie)}</span></div>
       ${RV.inPockets.map(l=>`<div class="row"><span class="l s">Déjà dans la poche ${esc(l.name)}${l.bal>l.amount+0.5?` (${money(l.bal)} dedans, le surplus reste de côté)`:""}</span><span class="n s">−${money(l.amount)}</span></div>`).join("")}
-      <p class="hint" style="margin:4px 0">Calculé d'après où tu as payé chaque catégorie ces 3 derniers mois. Le reste (charges prélevées sur SG, carte SG, liquide) reste sur SG.${RV.kept>0?" Ce qui reste dans une poche de dépenses (Restaurants, Trasporto…) compte d'abord : on ne vire que de quoi la remplir jusqu'au prévu. Les poches qui s'accumulent exprès (Vacanza, Co-pro, Casa…) reçoivent leur montant habituel.":""} Arrondi à 5 €.</p></details>`;
+      <p class="hint" style="margin:4px 0">Toute la vie courante part sur Revolut ; les charges prélevées sur SG restent sur SG.${RV.kept>0?" Ce qui reste dans une poche de dépenses compte d'abord.":""} Arrondi à 5 €.</p></details>`;
     $("prepSum").querySelectorAll("[data-arb]").forEach(b=>b.onclick=()=>{const a=arbs[+b.dataset.arb];
       if(a.k==="set")for(const c of a.ch){const x=el.querySelector(`[data-pr="${CSS.escape(c.cat)}"]`);if(x)x.value=c.to;if(a.cut)W.cut.push(c.cat)}
       else if(a.k==="proj"){const x=el.querySelector(`[data-pj="${CSS.escape(a.id)}"]`);if(x)x.value=a.to}
@@ -1232,8 +1267,8 @@ function taxCheck(t){/* t: {month (1-12), cumNet, cumPas, extra} from the latest
 const pct=x=>(Math.round(x*1000)/10).toLocaleString("fr-FR")+" %";
 function taxHtml(){const t=S.settings.tax||{},R=taxCheck(t),yr=t.year||TODAY.slice(0,4);
   const MO=["janvier","février","mars","avril","mai","juin","juillet","août","septembre","octobre","novembre","décembre"];
-  return `<section class="panel sec" style="gap:10px" id="taxPanel"><h2>Ton taux de prélèvement à la source</h2>
-  <p class="hint" style="margin:0">Recopie 2 chiffres de ta dernière fiche de paie, en bas, dans les cumuls de l'année. Ils restent dans l'appli. Calcul pour une personne seule (1 part), sans autres revenus ni réductions d'impôt.</p>
+  return `<section class="panel" id="taxPanel"><details${S.taxOpen?" open":""}><summary><h2 style="display:inline">Ton taux de prélèvement à la source</h2> <span class="when">${R?`bon taux ${pct(R.rate)}${Math.abs(R.gap)<50?" ✓":""}`:"une fois par an"}</span></summary><div class="sec" style="gap:10px;margin-top:10px">
+  <p class="hint" style="margin:0">Recopie 2 chiffres des cumuls de l'année, en bas de ta dernière fiche de paie. Calcul pour 1 part, sans autres revenus ni réductions.</p>
   <form id="taxForm" class="sec" style="gap:8px">
     <label class="hint" style="margin:0">Fiche de paie de <select id="txMonth">${MO.map((m,i)=>`<option value="${i+1}"${+t.month===i+1?" selected":""}>${m}</option>`).join("")}</select> ${esc(String(yr))}</label>
     <label class="hint" style="margin:0">Net imposable cumulé <input id="txNet" inputmode="decimal" placeholder="ex. 42 500,00" value="${esc(t.cumNet||"")}"></label>
@@ -1250,17 +1285,16 @@ function taxHtml(){const t=S.settings.tax||{},R=taxCheck(t),yr=t.year||TODAY.sli
   </div>${R.gap>=50?(()=>{const lbl="Solde d'impôt "+yr,ex=S.projects.find(p=>p.taxYear===String(yr));
     return ex?`<p class="hint" style="margin:0">Prévu dans tes projets : ${money(num(ex.amount))} pour septembre ${+yr+1}, mis de côté chaque mois dans ton budget.${Math.abs(num(ex.amount)-R.gap)>=50?` <button class="ghost" id="taxPlan">Mettre à jour (${money(R.gap)})</button>`:""}</p>`
       :`<div class="toolbar"><button id="taxPlan">Prévoir ${money(R.gap)} dans mes budgets</button><span class="hint" style="margin:0">Ajouté à tes projets pour septembre ${+yr+1} : un petit montant mis de côté chaque mois.</span></div>`})():""}
-  <p class="hint" style="margin:0">Barème des revenus ${TAX.year}, le plus récent connu, avec l'abattement de 10 % et la décote. C'est une estimation : ta déclaration au printemps donne le chiffre exact.</p>`:""}</section>`}
-function bindTax(){const f=$("taxForm");if(!f)return;
+  <p class="hint" style="margin:0">Barème des revenus ${TAX.year}, le plus récent connu, avec l'abattement de 10 % et la décote. C'est une estimation : ta déclaration au printemps donne le chiffre exact.</p>`:""}</div></details></section>`}
+function bindTax(){const f=$("taxForm");if(!f)return;S.taxOpen=false;
   const tp=$("taxPlan");if(tp)tp.onclick=()=>{const t=S.settings.tax||{},R=taxCheck(t),yr=String(t.year||TODAY.slice(0,4));if(!R||R.gap<50)return;
     let p=S.projects.find(p=>p.taxYear===yr);if(!p){p={id:newId(),kind:"achat",label:"Solde d'impôt "+yr,amount:"",date:"",pocket:"",saved:0,note:"Reste d'impôt sur le revenu, prélevé à partir de septembre",person:"",taxYear:yr};S.projects.push(p)}
-    p.amount=String(R.gap);p.date=(+yr+1)+"-09-15";commit();toast("Ajouté à tes projets : mis de côté chaque mois")};f.onsubmit=e=>{e.preventDefault();
+    p.amount=String(R.gap);p.date=(+yr+1)+"-09-15";S.taxOpen=true;commit();toast("Ajouté à tes projets : mis de côté chaque mois")};f.onsubmit=e=>{e.preventDefault();
   S.settings.tax={year:TODAY.slice(0,4),month:+$("txMonth").value,cumNet:$("txNet").value.trim(),cumPas:$("txPas").value.trim(),rate:$("txRate").value.trim(),monthNet:$("txMonthNet").value.trim(),extra:$("txExtra").value.trim()};
-  if(!taxCheck(S.settings.tax)){toast("Il manque le net imposable cumulé");return}if(!num(S.settings.tax.cumPas)&&!num(S.settings.tax.rate)){toast("Ajoute l'impôt prélevé cumulé, ou ton taux actuel");return}commit();setTimeout(()=>{const r=$("taxResult");if(r)r.scrollIntoView({block:"nearest"})},50)}}
-function exportHtml(ym){return `<section class="panel sec" style="gap:10px" id="exportPanel"><h2>Copier vers ton Excel</h2>
-  <p class="hint" style="margin:0">L'appli est la référence. Pour archiver ${esc(monthLbl(ym).toLowerCase())} dans ton tracker : duplique ton dernier onglet mensuel, puis colle les opérations en <b>H3</b> (Date, Description, Category, Amount, Source, Finance par) et les budgets dans la colonne C. Les totaux de l'onglet se recalculent tout seuls.</p>
-  ${cloudOn()&&C.user?`<div class="toolbar"><button class="primary" id="expMac">Envoyer vers l'Excel</button></div><p class="hint" style="margin:0">Le mois précédent part tout seul le 5. Ton Mac crée l'onglet « MMAA Appli » dans ton tracker (une sauvegarde est faite avant), en 10 minutes s'il est allumé.</p><div id="expStatus"></div><details><summary>Ou copier à la main</summary>`:""}
-  <div class="toolbar"><button class="${cloudOn()&&C.user?"":"primary"}" id="expOps">Copier les opérations (${allOps().filter(o=>o.d.slice(0,7)===ym).length})</button><button id="expBud">Copier les budgets</button><button class="ghost" id="expCsv">Télécharger en fichier</button></div>${cloudOn()&&C.user?"</details>":""}</section>`}
+  if(!taxCheck(S.settings.tax)){toast("Il manque le net imposable cumulé");return}if(!num(S.settings.tax.cumPas)&&!num(S.settings.tax.rate)){toast("Ajoute l'impôt prélevé cumulé, ou ton taux actuel");return}S.taxOpen=true;commit();setTimeout(()=>{const r=$("taxResult");if(r)r.scrollIntoView({block:"nearest"})},50)}}
+function exportHtml(ym){return `<section class="panel" id="exportPanel"><details><summary><h2 style="display:inline">Copier vers ton Excel</h2> <span class="when">${cloudOn()&&C.user?"tout seul le 5":"à la main"}</span></summary><div class="sec" style="gap:10px;margin-top:10px">
+  ${cloudOn()&&C.user?`<div class="toolbar"><button class="primary" id="expMac">Envoyer vers l'Excel</button></div><p class="hint" style="margin:0">Le mois précédent part tout seul le 5 : ton Mac crée l'onglet « MMAA Appli » (sauvegarde avant).</p><div id="expStatus"></div><details><summary>Ou copier à la main</summary>`:""}<p class="hint" style="margin:6px 0">Duplique ton dernier onglet mensuel, colle les opérations en <b>H3</b> et les budgets en colonne C.</p>
+  <div class="toolbar"><button class="${cloudOn()&&C.user?"":"primary"}" id="expOps">Copier les opérations (${allOps().filter(o=>o.d.slice(0,7)===ym).length})</button><button id="expBud">Copier les budgets</button><button class="ghost" id="expCsv">Télécharger en fichier</button></div>${cloudOn()&&C.user?"</details>":""}</div></details></section>`}
 function bindExport(ym){const em=$("expMac");if(em){em.onclick=()=>requestExport(ym);loadExports()}$("expOps").onclick=()=>copyText(tsv(exportRows(ym)),"Opérations");$("expBud").onclick=()=>copyText(tsv(budgetRows(ym)),"Lignes de budget");
   $("expCsv").onclick=()=>{const q=x=>/[;"\n]/.test(x)?'"'+x.replace(/"/g,'""')+'"':x;download("budget-"+ym+".csv","\ufeff"+[["Date","Description","Category","Amount (EUR)","Source","Finance par"],...exportRows(ym)].map(r=>r.map(q).join(";")).join("\r\n"),"text/csv")}}
 
@@ -1622,7 +1656,7 @@ function learnFix(){if(S.settings.prelevFix===3)return 0;let n=0;
     const nv=S.rules.find(r=>/SERVICE NAVIGO/.test(r.re));if(nv&&!/IDFM/.test(nv.re)){nv.re+="|IDFM";n++}
     if(n)ruleCache=null}catch(e){}
   S.settings.prelevFix=3;return n}
-function applyInbox(rows){let nOps=0,nCash=0,nFix=0,nPay=0;learnFix();pocketDupFix();
+function applyInbox(rows){let nOps=0,nCash=0,nFix=0,nPay=0;learnFix();pocketDupFix();potNameFix();
   for(const row of rows){const pl=row.payload||{};
     if(row.kind==="operations"&&row.created_at&&!(S.settings.macSyncAt>row.created_at))S.settings.macSyncAt=row.created_at; /* the Mac's own fetch takes its part of the day too */
     /* balances as the bank gives them (Mac fetch): {at, soldes:{"<account label>":amount}, dates:{"<account label>":"YYYY-MM-DD" read on}} */
@@ -1653,7 +1687,7 @@ async function inboxCheck(force){
     const x=r&&!r.error&&(r.data||[])[0];if(x&&x.payload&&x.payload.text!=null){const P=noteDiff(String(x.payload.text));if(P.add.length){addNoteItems(P.add);nCash+=P.add.length}nFix+=P.fixed}S.settings.noteFix=2}catch(e){}}
   if(rows.some(r=>r.kind==="liquide"))S.settings.noteFix=2;
   /* once: Apple Pay payments made abroad before amounts in other currencies were understood (25 kr. read as 25 €) */
-  if(learnFix()+pocketDupFix())commit();
+  if(learnFix()+pocketDupFix()+potNameFix())commit();
   if(S.settings.fxFix!==1){try{const P=S.tx.filter(t=>t.src==="applepay"&&t.pending&&!t.fx&&/^pay:\d+$/.test(t.id));let n=0;
     if(P.length){const r=await C.sb.from("budget_inbox").select("id,payload,created_at").eq("kind","paiement").in("id",P.map(t=>+t.id.slice(4)));
       if(r.error)throw r.error;for(const row of r.data||[]){const f=payTx(row),t=f&&f.fx&&P.find(x=>x.id===f.id);if(t){t.amount=f.amount;t.fx=f.fx;n++}}}
@@ -1767,6 +1801,15 @@ const baseId=id=>String(id).replace(/\|[0-9a-z]{6}$/i,"");
 const otherSide=(id,acc,amount)=>S.tx.some(t=>t.id!==id&&t.acc===acc&&Math.abs(t.amount-amount)<0.005&&baseId(t.id)===baseId(id)&&t.id!==baseId(id));
 /* one-time: after Revolut's 02/12 migration and the new consent, the other side of a move was filed twice (old and new pocket
    uid) and lines whose uid was unknown went to Co-pro. Put each line on the account its uid names, then keep one per side. */
+/* one-time: the real Revolut names of the pockets (Ulysse's Revolut screens, 01/01/2027), matched by their December moves.
+   Several were guessed wrongly: #82967f "Poche Vacanza" (first top-up = Vacanza plan) is the Spesa groceries envelope,
+   #d06250 "Poche commune Selma" is Cadeaux. Each renamed pocket keeps the category it served ("Sert pour"), Spesa → Groceries. */
+const POT_NAMES={"#82967f":"Spesa","#c04c7b":"Ristorante","#d280ed":"Shopping pocket","#decbee":"Vacanza pocket","#480817":"Casa Fond","#8d883a":"Co-pro","#d06250":"Cadeaux","#6a8635":"Subscriptions","#557611":"Risparmi","#5ec813":"Casa Pocket"};
+function potNameFix(){if(S.settings.potNameFix===1)return 0;S.settings.potNameFix=1;const PL=pocketLinks();let n=0;
+  for(const [k,name] of Object.entries(POT_NAMES)){const a=S.accounts[k];if(!a||a.name===name)continue;
+    if(!Array.isArray(a.cats))a.cats=k==="#82967f"?(S.categories.some(c=>c.name==="Groceries")?["Groceries"]:[]):k==="#d06250"?S.categories.filter(c=>c.name==="Cadeaux").map(c=>c.name):(PL[k]||[]);
+    a.name=name;a.named=true;delete a.fromPlan;n++}
+  if(n)invalidate();return n}
 function pocketDupFix(){if(S.settings.pocketDupFix===1)return 0;let n=0;
   try{const M=S.settings.ebAcc||{},uids=Object.keys(M).filter(u=>/^[0-9a-f-]{36}$/i.test(u));
     for(const u of uids){const k=uidAcc(u);if(k&&M[u]!==k){M[u]=k;n++}}
@@ -1920,7 +1963,7 @@ const newerOnline=t=>!!t&&ME.length>1000&&!t.includes(ME);
     const last=+(sessionStorage.getItem("budget.upd")||0);if(Date.now()-last<120000)return; /* never loop */
     sessionStorage.setItem("budget.upd",String(Date.now()));location.replace(location.pathname+"?v="+Date.now()+location.hash)};
   check();setInterval(check,600000);document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")check()})})();
-window.__budget={C,sgRoom,pocketLinks,pocketBal,envelopeLeft,isEnvelope,pocketDupFix,ebAcc,planOf,budgetRows,learnFix,merchant,goodMerch,newerOnline,applyInbox,autoExcel,exportLines,render,autoCover,dLong,ebTx,splitInfo,syncStale,savAsk,bilanOf,liveMonths,monthFlow,flowOf,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,autoPockets,isUpcoming,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck,horizonsLine,savReserve,projectPlan};
+window.__budget={C,potNameFix,sgRoom,pocketLinks,pocketBal,envelopeLeft,isEnvelope,pocketDupFix,ebAcc,planOf,budgetRows,learnFix,merchant,goodMerch,newerOnline,applyInbox,autoExcel,exportLines,render,autoCover,dLong,ebTx,splitInfo,syncStale,savAsk,bilanOf,liveMonths,monthFlow,flowOf,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,autoPockets,isUpcoming,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck,horizonsLine,savReserve,projectPlan};
 })();
 </script>
 </body>
