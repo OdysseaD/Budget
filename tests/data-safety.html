@@ -83,6 +83,13 @@ function fakeSB(store){
    const after=B.monthTrack("2026-11").rows.find(r=>r.name==="Courses");
    ok(after.pocket===before.pocket&&after.total===Math.round((before.total+500)*100)/100,"a spending pocket filled from the month's salary is the month's money: what it pays counts as normal spending");
    B.S.tx=B.S.tx.filter(t=>t.id!=="pc-env");delete B.S.accounts["#env111"];B.invalidate();}
+  {const sb=JSON.stringify(B.S.balances),bb=B.S.settings.bankBal,n0=B.S.tx.length,A0=JSON.stringify(B.S.accounts);
+   B.S.accounts["#mm1111"]={name:"SG test",type:"main",bank:"sg"};B.S.accounts["#mm2222"]={name:"Poche test",type:"pocket",bank:"revolut"};
+   B.S.balances=[{date:"2026-09-30",sg:1,revolut:1,poches:1}];B.S.settings.bankBal={at:"2026-11-02T07:00:00Z",by:{"#mm1111":1000,"#mm2222":300},dates:{"#mm1111":"2026-11-02","#mm2222":"2026-11-02"}};
+   B.S.tx.push({id:"me1",acc:"#mm1111",bank:"x",date:"2026-11-01",vdate:"2026-11-01",amount:-200,currency:"EUR",label:"X",cp:""},{id:"me2",acc:"#mm2222",bank:"x",date:"2026-11-02",vdate:"",amount:50,currency:"EUR",label:"To EUR",cp:""},{id:"x|2026-11-01|-99|PRELEVEMENT EUROPEEN DE: Y",acc:"#mm1111",bank:"x",date:"2026-11-01",vdate:"",amount:-99,currency:"EUR",label:"PRELEVEMENT EUROPEEN DE: Y",cp:""});
+   const n=B.monthEnds(),e=B.S.balances.find(b=>b.date==="2026-10-31");
+   ok(n===1&&e&&e.auto&&e.sg===1200&&e.poches===250&&!B.S.balances.some(b=>b.date==="2026-11-30"),"month-end treasury written by itself from the bank balances minus later lines (announced debits ignored)");
+   B.S.tx.length=n0;B.S.balances=JSON.parse(sb);B.S.settings.bankBal=bb;B.S.accounts=JSON.parse(A0);B.invalidate();}
   {const save=JSON.stringify(B.S.accounts),f=B.S.settings.potNameFix;B.S.accounts["#82967f"]={name:"Poche Vacanza",type:"pocket",bank:"revolut",auto:true,fromPlan:true};delete B.S.settings.potNameFix;B.potNameFix();
    const a=B.S.accounts["#82967f"];ok(a.name==="Spesa"&&a.named===true&&!a.fromPlan&&B.S.settings.potNameFix===2,"pocket wrongly named from its first top-up: renamed Spesa once"+(a.cats&&a.cats.length<=1?"":" cats"));
    a.name="Autre";B.S.settings.potNameFix=2;B.potNameFix();ok(B.S.accounts["#82967f"].name==="Autre","the renaming runs only once");
