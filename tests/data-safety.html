@@ -657,6 +657,11 @@ function fakeSB(store){
    const f1=w.fetch;w.fetch=async()=>({ok:true,json:async()=>({orders:[o3]})});await B.ordersCheck();w.fetch=f1;
    ok(S.months.some(m=>m.mois==="2031-03")&&S.settings.chanDone.t3.v===3,"orders: past months in an order already read by an older version are still added");S.months.splice(M0);}
   delete S.budgets["2031-05"];delete S.settings.chanDone;B.invalidate();}
+ // a month the Excel only lists expenses for: no salary line, no "over budget", nothing invented
+ {const B=w.__budget,S=B.S,M0=S.months.length,H0=S.history.length;S.months.push({mois:"2030-07",depenses_totales:50,source:"excel-liste"});S.history.push({mois:"2030-07",categorie:"Culture",groupe:"vie",reel:50,budget:null});
+  const t=B.importedBilanHtml("2030-07").replace(/<[^>]+>/g," ");
+  ok(/que la liste de tes dépenses/.test(t)&&!/salaire a absorbé/.test(t)&&!/dépassé/.test(t)&&/50/.test(t),"Excel months with only an expense list: spending shown, no salary or budget made up");
+  S.months.splice(M0);S.history.splice(H0);B.invalidate();}
  // savings total: the savings pockets are read from the bank at month end, not copied from the previous snapshot
  {const B=w.__budget,S=B.S,A0=JSON.stringify(S.accounts),BB0=S.settings.bankBal,SV0=S.savings,F0=S.settings.savFix,n0=S.tx.length;
   S.accounts["#sav111"]={name:"Risparmi",bank:"revolut",type:"pocket"};S.accounts["#cop111"]={name:"Co-pro",bank:"revolut",type:"pocket"};
