@@ -84,11 +84,11 @@ function fakeSB(store){
    ok(after.pocket===before.pocket&&after.total===Math.round((before.total+500)*100)/100,"a spending pocket filled from the month's salary is the month's money: what it pays counts as normal spending");
    B.S.tx=B.S.tx.filter(t=>t.id!=="pc-env");delete B.S.accounts["#env111"];B.invalidate();}
   {const sb=JSON.stringify(B.S.balances),bb=B.S.settings.bankBal,n0=B.S.tx.length,A0=JSON.stringify(B.S.accounts);
-   B.S.accounts["#mm1111"]={name:"SG test",type:"main",bank:"sg"};B.S.accounts["#mm2222"]={name:"Poche test",type:"pocket",bank:"revolut"};
-   B.S.balances=[{date:"2026-09-30",sg:1,revolut:1,poches:1}];B.S.settings.bankBal={at:"2026-11-02T07:00:00Z",by:{"#mm1111":1000,"#mm2222":300},dates:{"#mm1111":"2026-11-02","#mm2222":"2026-11-02"}};
+   B.S.accounts["#mm1111"]={name:"SG test",type:"main",bank:"sg"};B.S.accounts["#mm2222"]={name:"Poche test",type:"pocket",bank:"revolut"};B.S.accounts["#mm3333"]={name:"Poche commune test",type:"shared",bank:"revolut"};
+   B.S.balances=[{date:"2026-09-30",sg:1,revolut:1,poches:1}];B.S.settings.bankBal={at:"2026-11-02T07:00:00Z",by:{"#mm1111":1000,"#mm2222":300,"#mm3333":80},dates:{"#mm1111":"2026-11-02","#mm2222":"2026-11-02","#mm3333":"2026-11-02"}};
    B.S.tx.push({id:"me1",acc:"#mm1111",bank:"x",date:"2026-11-01",vdate:"2026-11-01",amount:-200,currency:"EUR",label:"X",cp:""},{id:"me2",acc:"#mm2222",bank:"x",date:"2026-11-02",vdate:"",amount:50,currency:"EUR",label:"To EUR",cp:""},{id:"x|2026-11-01|-99|PRELEVEMENT EUROPEEN DE: Y",acc:"#mm1111",bank:"x",date:"2026-11-01",vdate:"",amount:-99,currency:"EUR",label:"PRELEVEMENT EUROPEEN DE: Y",cp:""});
    const n=B.monthEnds(),e=B.S.balances.find(b=>b.date==="2026-10-31");
-   ok(n===1&&e&&e.auto&&e.sg===1200&&e.poches===250&&!B.S.balances.some(b=>b.date==="2026-11-30"),"month-end treasury written by itself from the bank balances minus later lines (announced debits ignored)");
+   ok(n===1&&e&&e.auto&&e.sg===1200&&e.poches===250&&e.commune===80&&!B.S.balances.some(b=>b.date==="2026-11-30"),"month-end treasury written by itself from the bank balances minus later lines (announced debits ignored), shared pocket apart");
    B.S.tx.length=n0;B.S.balances=JSON.parse(sb);B.S.settings.bankBal=bb;B.S.accounts=JSON.parse(A0);B.invalidate();}
   {const save=JSON.stringify(B.S.accounts),f=B.S.settings.potNameFix;B.S.accounts["#82967f"]={name:"Poche Vacanza",type:"pocket",bank:"revolut",auto:true,fromPlan:true};delete B.S.settings.potNameFix;B.potNameFix();
    const a=B.S.accounts["#82967f"];ok(a.name==="Spesa"&&a.named===true&&!a.fromPlan&&B.S.settings.potNameFix===2,"pocket wrongly named from its first top-up: renamed Spesa once"+(a.cats&&a.cats.length<=1?"":" cats"));
@@ -252,7 +252,7 @@ function fakeSB(store){
   B.S.tx.push({id:"pay:x1",acc:"#bbb222",bank:"applepay",date:"2026-12-09",vdate:"",amount:-4,currency:"EUR",label:"KIOSQUE",cp:"",src:"applepay",pending:true,at:"2026-12-09T09:00:00Z"},
    {id:"pay:x0",acc:"#bbb222",bank:"applepay",date:"2026-12-08",vdate:"",amount:-9,currency:"EUR",label:"VIEUX",cp:"",src:"applepay",pending:true,at:"2026-12-08T09:00:00Z"});
   B.S.tx.push({id:"SG|u|2026-12-10|100.00|PRELEVEMENT X",acc:"#aaa111",bank:"x",date:"2026-12-10",vdate:"",amount:-100,currency:"EUR",label:"PRELEVEMENT X",cp:""});B.invalidate();
-  const tb=B.treasuryNow();B.S.tx.pop();B.invalidate();ok(tb.bank&&tb.sg===265.5&&tb.revolut===1.13&&tb.poches===120,"bank balances used as they are, minus Apple Pay payments made since and SG announced debits (got "+tb.revolut+")");
+  const tb=B.treasuryNow();B.S.tx.pop();B.invalidate();ok(tb.bank&&tb.sg===265.5&&tb.revolut===1.13&&tb.poches===100&&tb.commune===20&&tb.total===366.63,"bank balances used as they are, minus Apple Pay payments made since and SG announced debits; shared pocket apart (got "+tb.revolut+")");
   // SG balance read a week ago (previous evening's balance): SG lines booked since, and SG Apple Pay since, are added
   B.S.settings.bankBal.dates={"#aaa111":"2026-12-02","#bbb222":"2026-12-09"};
   B.S.tx.push({id:"sgw1",acc:"#aaa111",bank:"x",date:"2026-12-02",vdate:"2026-12-02",amount:-15,currency:"EUR",label:"CARTE X1 BOULANGERIE",cp:""},

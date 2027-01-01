@@ -566,17 +566,20 @@ function adjustments(T){
    this morning minus the bank lines booked after that day. SG gives the previous evening's balance (lines of the read day not in it),
    Revolut the live one. Stored once in S.balances ({auto:true}); the Évolution page lists it like the imported ones. */
 function monthEnds(){const BB=S.settings.bankBal;if(!BB||!BB.by||!BB.dates)return 0;
-  const known=[...S.balances].filter(b=>!b.estimate).map(b=>b.date).sort(),last=known[known.length-1];if(!last)return 0;
-  const accs=Object.keys(BB.by).filter(k=>S.accounts[k]&&!S.accounts[k].ignore&&BB.dates[k]);if(!accs.length)return 0;
-  const readMin=accs.map(k=>BB.dates[k]).sort()[0];let n=0;
+  let n=0;const before=S.balances.length;S.balances=S.balances.filter(b=>!(b.auto&&!("commune" in b)));n+=before-S.balances.length; /* first version counted the shared pocket in the pockets */
+  const known=[...S.balances].filter(b=>!b.estimate).map(b=>b.date).sort(),last=known[known.length-1];if(!last)return n;
+  const accs=Object.keys(BB.by).filter(k=>S.accounts[k]&&!S.accounts[k].ignore&&BB.dates[k]);if(!accs.length)return n;
+  const readMin=accs.map(k=>BB.dates[k]).sort()[0];
   for(let ym=last.slice(0,7);;){const [y,m]=ym.split("-").map(Number),nx=m===12?`${y+1}-01`:`${y}-${String(m+1).padStart(2,"0")}`;ym=nx;
     const end=`${ym}-${String(daysIn(ym)).padStart(2,"0")}`;if(end>=readMin)break;if(known.includes(end))continue;
-    const g={sg:0,revolut:0,poches:0};
-    for(const k of accs){const a=S.accounts[k],D=BB.dates[k],sg=a.bank==="sg";const key=a.type==="main"?(sg?"sg":"revolut"):(a.type==="pocket"||a.type==="shared")?"poches":null;if(!key)continue;
+    const g={sg:0,revolut:0,poches:0,commune:0};
+    for(const k of accs){const a=S.accounts[k],D=BB.dates[k],sg=a.bank==="sg";const key=a.type==="main"?(sg?"sg":"revolut"):a.type==="pocket"?"poches":a.type==="shared"?"commune":null;if(!key)continue;
       const since=S.tx.filter(t=>t.acc===k&&isEur(t)&&!t.src&&!isUpcoming(t)&&(()=>{const d=sg?(t.vdate||t.date):(t.date||t.vdate);return d>end&&(sg?d<D:d<=D)})()).reduce((x,t)=>x+num(t.amount),0);
       g[key]=r2(g[key]+num(BB.by[k])-since)}
-    S.balances.push({date:end,sg:g.sg,revolut:g.revolut,poches:g.poches,auto:true});n++}
+    S.balances.push({date:end,sg:g.sg,revolut:g.revolut,poches:g.poches,commune:g.commune,auto:true});n++}
   return n}
+/* what you put into the shared pocket in the month of day d (your top-ups; Selma's own money and migrations left out) */
+const comIn=d=>r2(S.tx.filter(t=>(accOf(t)||{}).type==="shared"&&num(t.amount)>0&&(t.date||t.vdate||"").slice(0,7)===String(d||"").slice(0,7)&&!/selma|migration/i.test(t.label||"")).reduce((x,t)=>x+num(t.amount),0));
 /* ================= model: money available today ================= */
 function treasuryNow(){
   const base=[...S.balances].filter(b=>!b.estimate).sort((a,b)=>a.date<b.date?-1:1),ref=base[base.length-1];if(!ref)return null;
@@ -611,10 +614,12 @@ function treasuryNow(){
     const upd=k=>old(k)?S.tx.filter(t=>t.acc===k&&isEur(t)&&t.src!=="applepay"&&!isUpcoming(t)&&(t.vdate||t.date)>=from(k)).reduce((x,t)=>x+num(t.amount),0):0;
     const bal=f=>E.filter(([k])=>f(S.accounts[k])).reduce((x,[k,v])=>x+num(v)+upd(k),0);
     const since=f=>S.tx.filter(t=>{if(!(t.src==="applepay"&&t.pending&&!t.fx&&f(A(t))))return false;const k=t.acc;return old(k)?t.date>=from(k):!!t.at&&t.at>BB.at}).reduce((x,t)=>x+num(t.amount),0);
-    const isRev=a=>a.type==="main"&&a.bank==="revolut",isSg=a=>a.type==="main"&&a.bank==="sg",isPk=a=>a.type==="pocket"||a.type==="shared";
+    const isRev=a=>a.type==="main"&&a.bank==="revolut",isSg=a=>a.type==="main"&&a.bank==="sg",isPk=a=>a.type==="pocket",isCom=a=>a.type==="shared";
     if(E.some(([k])=>isRev(S.accounts[k]))&&E.some(([k])=>isSg(S.accounts[k]))){const ann=allOps().filter(o=>isUpcoming(o)&&isSg(A(o))).reduce((x,o)=>x+num(o.amount),0); /* direct debits SG has announced: not in its balance yet */
       const sg2=bal(isSg)+since(isSg)+ann,rev2=bal(isRev)+since(isRev),pk2=E.some(([k])=>isPk(S.accounts[k]))?bal(isPk):poches;
-      return {ref,sg:r2(sg2),revolut:r2(rev2),poches:r2(pk2),card:r2(card),cardPay:r2(cardPay),cardDue,sgLast:sgLast(),total:r2(sg2+rev2+pk2),asOf:BB.at,bank:true}}}
+      /* the pocket shared with Selma is shown apart, out of the total: what she takes out of it is hers and must not move your money (Ulysse, 01/01/2027) */
+      const com=E.some(([k])=>isCom(S.accounts[k]))?r2(bal(isCom)):null;
+      return {ref,sg:r2(sg2),revolut:r2(rev2),poches:r2(pk2),commune:com,card:r2(card),cardPay:r2(cardPay),cardDue,sgLast:sgLast(),total:r2(sg2+rev2+pk2),asOf:BB.at,bank:true}}}
   return {ref,sg:r2(sg),revolut:r2(rev),poches:r2(poches),card:r2(card),cardPay:r2(cardPay),cardDue,sgLast:sgLast(),total:r2(sg+rev+poches),asOf:ls};
 }
 /* months after the imported history, computed from the operations: the salary that paid the month (received from the
@@ -772,7 +777,7 @@ function renderToday(){
   </div>
   <div class="cards">
     <div class="card" id="cSG"><span class="eyebrow">Reste sur SG</span><span class="v">${tr?money(tr.sg):"—"}</span><span class="hint">${tr&&tr.card?`Carte à débiter : ${tr.cardDue&&tr.cardDue.filter(x=>x.d!=="?").length>1?tr.cardDue.map(x=>`${money(x.amount)}${x.d!=="?"?" le "+esc(dShort(x.d)):""}`).join(" + "):money(tr.card)}${tr.cardPay>=0.01?` (dont ${money(tr.cardPay)} d'Apple Pay en attente)`:""}, soit ${money(tr.sg-tr.card)} après.`:""}${tr&&tr.sgLast&&diffDays(tr.sgLast,TODAY)>2?` <b class="bad">Aucune nouvelle opération SG depuis le ${esc(dLong(tr.sgLast))}</b> : un paiement carte SG sans Apple Pay peut manquer.`:""}${si.due?` Paie le ${esc(dLong(si.due))}${si.late?` <b class="bad">en retard</b>`:""}.`:""}</span></div>
-    <div class="card" id="cRev"><span class="eyebrow">Reste sur Revolut</span><span class="v">${tr?money(tr.revolut):"—"}</span><span class="hint">${tr?`Compte courant. Poches : ${money(tr.poches)}.`:""}${tr&&syncStale(tr.asOf)?` <b class="bad">Banque pas relue depuis ${esc(hm(tr.asOf))}</b> : un virement de poche peut manquer.`:""}</span></div>
+    <div class="card" id="cRev"><span class="eyebrow">Reste sur Revolut</span><span class="v">${tr?money(tr.revolut):"—"}</span><span class="hint">${tr?`Compte courant. Poches : ${money(tr.poches)}.${tr.commune!=null?` Poche commune à part : ${money(tr.commune)}.`:""}`:""}${tr&&syncStale(tr.asOf)?` <b class="bad">Banque pas relue depuis ${esc(hm(tr.asOf))}</b> : un virement de poche peut manquer.`:""}</span></div>
   </div>
   ${todoHtml(ck)}
   ${+TODAY.slice(8,10)<=5?`<h3 class="gh">Le mois dernier <span class="when">du 1er au 5</span></h3>`+bilanHtml(addMonths(TODAY.slice(0,7),-1),true):""}
@@ -1457,7 +1462,7 @@ function renderHistory(){
     el.innerHTML=seg+(bs?`<div class="toolbar"><span class="hint" style="margin:0;flex:1">Bilan du mois</span>${monthPicker("bilM",bs,bm)}</div>`+bilanHtml(bs,false):"")+trendsHtml();
     const bp=$("bilM");if(bp)bp.onchange=e=>{S.bilanMonth=e.target.value;render()};el.querySelectorAll("[data-hv]").forEach(b=>b.onclick=()=>{S.histView=b.dataset.hv;render()});return}
   const tr=treasuryNow(),bal=[...S.balances].sort((a,b)=>a.date<b.date?-1:1).map(b=>({...b,lbl:dShort(b.date)}));
-  if(tr)bal.push({date:tr.asOf,lbl:dShort(tr.asOf||TODAY)+" (estimé)",sg:tr.sg,revolut:tr.revolut,poches:tr.poches,carte:tr.card,est:true});
+  if(tr)bal.push({date:tr.asOf,lbl:dShort(tr.asOf||TODAY)+" (estimé)",sg:tr.sg,revolut:tr.revolut,poches:tr.poches,commune:tr.commune,carte:tr.card,est:true});
   const sav=[...S.savings].sort((a,b)=>a.date<b.date?-1:1).map(s=>({...s,lbl:dShort(s.date)+" "+s.date.slice(2,4),total:r2(num(s.assurance_vie)+num(s.livret_a)+num(s.ldd)+num(s.poches_epargne))}));
   const last=sav[sav.length-1];
   el.innerHTML=seg+`
@@ -1468,9 +1473,9 @@ function renderHistory(){
     <form id="savForm" class="sec" hidden style="gap:8px"><div class="two"><div class="field"><label for="svDate">Date</label><input id="svDate" type="date" value="${TODAY}"></div><div class="field"><label for="svAv">Assurance vie</label><input id="svAv" type="number" step="0.01" value="${last?num(last.assurance_vie):""}"></div><div class="field"><label for="svLa">Livret A</label><input id="svLa" type="number" step="0.01" value="${last?num(last.livret_a):""}"></div><div class="field"><label for="svLdd">LDD</label><input id="svLdd" type="number" step="0.01" value="${last?num(last.ldd):""}"></div><div class="field"><label for="svPo">Poches d'épargne</label><input id="svPo" type="number" step="0.01" value="${last?num(last.poches_epargne):""}"></div></div><div class="toolbar"><button class="primary">Ajouter ce relevé</button></div><p class="hint" style="margin:0">L'assurance vie n'est pas reliée à la banque : recopie sa valeur depuis ton espace en ligne.</p></form>
   </section>
   <section class="panel sec" style="gap:10px" id="treasury"><h2>Ta trésorerie, fin de mois</h2>
-    <p class="hint" style="margin:0">Tout ton argent disponible : comptes SG et Revolut, plus les poches. Le dernier point est l'estimation d'aujourd'hui.</p>
+    <p class="hint" style="margin:0">Tout ton argent disponible : comptes SG et Revolut, plus tes poches. La poche commune avec Selma est à part, hors total (jusqu'au 31 octobre, les chiffres importés l'incluent). Le dernier point est l'estimation d'aujourd'hui.</p>
     ${multiChart(bal.map(b=>({...b,total:r2(num(b.sg)+num(b.revolut)+num(b.poches)),lbl:b.est?"auj.":b.lbl})),[{k:"total",l:"Total",c:"var(--ink)",w:3},{k:"sg",l:"SG",c:"var(--accent)"},{k:"poches",l:"Poches",c:"var(--warn)"},{k:"revolut",l:"Revolut",c:"var(--income)",dash:true}],"lbl")}
-    <div class="list">${[...bal].reverse().map(b=>`<div class="row"><div class="l"><div class="t">${esc(b.lbl)}</div><div class="s">SG ${money(num(b.sg))} · Revolut ${money(num(b.revolut))} · poches ${money(num(b.poches))}</div></div><b class="n">${money(num(b.sg)+num(b.revolut)+num(b.poches))}</b></div>`).join("")}</div>
+    <div class="list">${[...bal].reverse().map(b=>`<div class="row"><div class="l"><div class="t">${esc(b.lbl)}</div><div class="s">SG ${money(num(b.sg))} · Revolut ${money(num(b.revolut))} · poches ${money(num(b.poches))}${b.commune!=null?`<br>À part : poche commune ${money(num(b.commune))}${(()=>{const v=comIn(b.date);return v>0?`, tu y as versé ${money(v)} ce mois-ci`:""})()}`:""}</div></div><b class="n">${money(num(b.sg)+num(b.revolut)+num(b.poches))}</b></div>`).join("")}</div>
   </section>
   ${S.months.length||PM.length?`<section class="panel sec" style="gap:10px" id="pastMonths"><h2>Ce que ton salaire a absorbé, mois par mois</h2>
     <div class="list">${[...S.months,...PM].sort((a,b)=>a.mois<b.mois?1:-1).map(m=>`<div class="row"><div class="l"><div class="t">${esc(monthLbl(m.mois))}</div><div class="s">Salaire ${money(num(m.salaire))}${num(m.autres)>0?` + autres rentrées ${money(num(m.autres))}`:""} · vie courante ${money(num(m.vie_courante_sur_salaire))} · poches ${money(num(m.mis_dans_les_poches))} · assurance vie ${money(num(m.assurance_vie))}</div></div><span class="n ${num(m.reste_sur_salaire)<0?"bad":"ok"}"><b>${num(m.reste_sur_salaire)>0?"+":""}${money(num(m.reste_sur_salaire))}</b></span></div>`).join("")}</div>
@@ -1983,7 +1988,7 @@ const newerOnline=t=>!!t&&ME.length>1000&&!t.includes(ME);
     const last=+(sessionStorage.getItem("budget.upd")||0);if(Date.now()-last<120000)return; /* never loop */
     sessionStorage.setItem("budget.upd",String(Date.now()));location.replace(location.pathname+"?v="+Date.now()+location.hash)};
   check();setInterval(check,600000);document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")check()})})();
-window.__budget={C,monthEnds,potNameFix,sgRoom,pocketLinks,pocketBal,envelopeLeft,isEnvelope,pocketDupFix,ebAcc,planOf,budgetRows,learnFix,merchant,goodMerch,newerOnline,applyInbox,autoExcel,exportLines,render,autoCover,dLong,ebTx,splitInfo,syncStale,savAsk,bilanOf,liveMonths,monthFlow,flowOf,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,autoPockets,isUpcoming,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck,horizonsLine,savReserve,projectPlan};
+window.__budget={C,comIn,monthEnds,potNameFix,sgRoom,pocketLinks,pocketBal,envelopeLeft,isEnvelope,pocketDupFix,ebAcc,planOf,budgetRows,learnFix,merchant,goodMerch,newerOnline,applyInbox,autoExcel,exportLines,render,autoCover,dLong,ebTx,splitInfo,syncStale,savAsk,bilanOf,liveMonths,monthFlow,flowOf,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,autoPockets,isUpcoming,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck,horizonsLine,savReserve,projectPlan};
 })();
 </script>
 </body>
