@@ -57,12 +57,27 @@ const view = await page.evaluate((inbox) => {
   const B = window.__budget, waiting = { operations: 0, paiement: 0, liquide: 0 };
   for (const r of inbox) waiting[r.kind] = (waiting[r.kind] || 0) + 1;
   let filed = null;
-  if (inbox.length) { filed = B.applyInbox(inbox); B.autoPockets(); B.payReconcile(); B.autoCover(); B.invalidate(); } /* as the phone's commit() after reading the mailbox */
+  if (inbox.length) { filed = B.applyInbox(inbox); B.autoPockets(); B.payReconcile(); B.autoCover(); B.monthEnds(); B.invalidate(); } /* as the phone's commit() after reading the mailbox */
   B.render();
   const txt = (id) => (document.getElementById(id)?.innerText || "").replace(/\n{2,}/g, "\n").trim();
   const m0 = new Date(Date.now() - 20 * 864e5).toISOString().slice(0, 10);
   const prelevements = (B.allOps ? B.allOps() : []).filter((o) => /PRELEVEMENT/.test(o.label || "") && (o.date || "") >= m0).map((o) => `${o.date} ${String(o.label).replace(/^PRELEVEMENT EUROPEEN (\d+ )?DE: ?/, "").slice(0, 30)} ${o.amount} → ${o.cat}`);
-  return { waiting, filed, treasury: B.treasuryNow(), today: txt("tab-today"), date: txt("today"), prelevements };
+  /* coherence checks asked by Ulysse (01/01/2027): same rules everywhere, month ends recorded, reserves vs pockets of the month */
+  const coh = [];
+  try {
+    const tr = B.treasuryNow() || {}, r2 = (x) => Math.round(x * 100) / 100;
+    if (tr.bank && Math.abs(r2(tr.sg + tr.revolut + tr.poches) - tr.total) > 0.01) coh.push(`total de trésorerie ≠ SG + Revolut + poches (${tr.total})`);
+    const today = new Date().toISOString().slice(0, 10), m0 = today.slice(0, 7) + "-01", prevEnd = new Date(Date.parse(m0) - 864e5).toISOString().slice(0, 10);
+    if (today.slice(8, 10) !== "01" && !B.S.balances.some((b) => b.date === prevEnd)) coh.push(`fin de mois ${prevEnd} pas enregistrée dans la trésorerie`);
+    const RES = ["Co-pro", "Cadeaux", "Casa Fond", "Vacanza Fondo", "Shopping Fond", "Risparmi"], PL = B.pocketLinks();
+    for (const [k, a] of Object.entries(B.S.accounts)) { if (a.type !== "pocket" || a.ignore) continue; const month = (PL[k] || []).length && PL[k].every(B.isEnvelope), res = RES.includes(a.name);
+      if (month === res) coh.push(`poche « ${a.name} » classée ${month ? "poche du mois" : "réserve"} (règle : ${res ? "réserve" : "poche du mois"})`); }
+    const ym = today.slice(0, 7), prev = prevEnd.slice(0, 7);
+    for (const m of [prev, ym]) { const F = B.monthFlow(m), T = B.monthTrack(m), spentRows = r2(T.rows.filter((r) => r.group === "vie" || r.group === "fixes").reduce((s, r) => s + r.total, 0));
+      if (Math.abs(spentRows - F.spent) > 0.01) coh.push(`${m} : dépensé ${F.spent} ≠ somme des catégories ${spentRows}`);
+      if (Math.abs(r2(F.sal + F.other - F.vie - F.poches - F.av) - F.reste) > 0.01) coh.push(`${m} : « ce que ton salaire a absorbé » ne se recoupe pas`); }
+  } catch (e) { coh.push("recoupements impossibles : " + e.message); }
+  return { waiting, filed, treasury: B.treasuryNow(), today: txt("tab-today"), date: txt("today"), prelevements, coherence: coh };
 }, copy.inbox || []);
 await browser.close(); srv.close();
 
@@ -74,6 +89,7 @@ const ageH = (s) => (s ? (Date.now() - Date.parse(s)) / 36e5 : null);
 if (ageH(copy.updated_at) > 48) flags.push(`appli pas ouverte depuis ${Math.round(ageH(copy.updated_at) / 24)} jours (données en ligne du ${copy.updated_at})`);
 /* warnings the phone would show (the render above already read the waiting mailbox, like the phone does once opened) */
 for (const w of ["pas relue", "n'a rien apporté", "injoignable", "Reconnecte-toi", "Aucune nouvelle opération SG"]) if ((view.today || "").includes(w)) flags.push(`message d'alerte à l'écran : « ${w} »`);
+for (const c of view.coherence || []) flags.push("cohérence : " + c);
 if (errors.length) flags.push(`erreurs dans l'appli : ${errors.slice(0, 3).join(" | ")}`);
 const out = { copie_du: copy.at, donnees_enregistrees_le: copy.updated_at, rev: copy.rev, ...view, erreurs: errors, alertes_controle: flags };
 const s = JSON.stringify(out, null, 1);
