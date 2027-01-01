@@ -296,7 +296,7 @@ function applyData(d){
     if(sn){const old=new Map((JSON.parse(sn.raw).tx||[]).filter(t=>t.src==="applepay").map(t=>[t.id,t.acc]));
       for(const t of S.tx){const o=old.get(t.id),a=S.accounts[o];if(t.src==="applepay"&&t.pending&&o&&o!==t.acc&&a&&!a.ignore&&(a.type==="pocket"||a.type==="shared")){t.acc=o;t.accSet=true}}}
     S.settings.accFix=1}catch(e){}}
-  autoPockets();payReconcile();autoCover(); /* a fix to the matching applies at once, not only at the next change */
+  autoPockets();payReconcile();autoCover();monthEnds(); /* a fix to the matching applies at once, not only at the next change */
   S.lastBackup=d.lastBackup||null;S._extra={};for(const k of Object.keys(d))if(!["app","version","savedAt","settings","lastBackup",...KEYS].includes(k))S._extra[k]=d[k];
   invalidate();
 }
@@ -334,7 +334,7 @@ function autoPockets(){let ch=false;
     const ym=(t.date||t.vdate).slice(0,7),C=S.categories.filter(c=>!BASE_HORS.includes(c.name)&&Math.abs(budgetOf(ym,c.name)-t.amount)<0.005);
     if(C.length===1&&!taken.has(norm(C[0].name))){a.name=C[0].name;a.fromPlan=true;taken.add(norm(a.name));ch=true}}
   if(ch)invalidate();return ch}
-function commit(){autoPockets();payReconcile();autoCover();persist();render()}
+function commit(){autoPockets();payReconcile();autoCover();monthEnds();persist();render()}
 window.addEventListener("storage",e=>{
   if(e.key!==STORE_KEY||!e.newValue)return;
   try{const d=JSON.parse(e.newValue);if((d.version||1)>DATA_VERSION)S.readOnly="newer";else applyData(migrate(d))}catch(err){return}
@@ -562,6 +562,21 @@ function adjustments(T){
     const rest=T.days-T.day;if(r.group==="vie"&&r.statut==="risk"&&rest>0)txt+=" Ou ralentir : pas plus de "+Math.max(0,Math.round((r.budget-r.reel)/rest))+" € par jour jusqu'à la fin du mois.";
     return {r,need,txt}}).sort((a,b)=>b.need-a.need);
 }
+/* month-end treasury, written by itself: for each month end since the last one known (import or earlier), the bank balances read
+   this morning minus the bank lines booked after that day. SG gives the previous evening's balance (lines of the read day not in it),
+   Revolut the live one. Stored once in S.balances ({auto:true}); the Évolution page lists it like the imported ones. */
+function monthEnds(){const BB=S.settings.bankBal;if(!BB||!BB.by||!BB.dates)return 0;
+  const known=[...S.balances].filter(b=>!b.estimate).map(b=>b.date).sort(),last=known[known.length-1];if(!last)return 0;
+  const accs=Object.keys(BB.by).filter(k=>S.accounts[k]&&!S.accounts[k].ignore&&BB.dates[k]);if(!accs.length)return 0;
+  const readMin=accs.map(k=>BB.dates[k]).sort()[0];let n=0;
+  for(let ym=last.slice(0,7);;){const [y,m]=ym.split("-").map(Number),nx=m===12?`${y+1}-01`:`${y}-${String(m+1).padStart(2,"0")}`;ym=nx;
+    const end=`${ym}-${String(daysIn(ym)).padStart(2,"0")}`;if(end>=readMin)break;if(known.includes(end))continue;
+    const g={sg:0,revolut:0,poches:0};
+    for(const k of accs){const a=S.accounts[k],D=BB.dates[k],sg=a.bank==="sg";const key=a.type==="main"?(sg?"sg":"revolut"):(a.type==="pocket"||a.type==="shared")?"poches":null;if(!key)continue;
+      const since=S.tx.filter(t=>t.acc===k&&isEur(t)&&!t.src&&!isUpcoming(t)&&(()=>{const d=sg?(t.vdate||t.date):(t.date||t.vdate);return d>end&&(sg?d<D:d<=D)})()).reduce((x,t)=>x+num(t.amount),0);
+      g[key]=r2(g[key]+num(BB.by[k])-since)}
+    S.balances.push({date:end,sg:g.sg,revolut:g.revolut,poches:g.poches,auto:true});n++}
+  return n}
 /* ================= model: money available today ================= */
 function treasuryNow(){
   const base=[...S.balances].filter(b=>!b.estimate).sort((a,b)=>a.date<b.date?-1:1),ref=base[base.length-1];if(!ref)return null;
@@ -1968,7 +1983,7 @@ const newerOnline=t=>!!t&&ME.length>1000&&!t.includes(ME);
     const last=+(sessionStorage.getItem("budget.upd")||0);if(Date.now()-last<120000)return; /* never loop */
     sessionStorage.setItem("budget.upd",String(Date.now()));location.replace(location.pathname+"?v="+Date.now()+location.hash)};
   check();setInterval(check,600000);document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")check()})})();
-window.__budget={C,potNameFix,sgRoom,pocketLinks,pocketBal,envelopeLeft,isEnvelope,pocketDupFix,ebAcc,planOf,budgetRows,learnFix,merchant,goodMerch,newerOnline,applyInbox,autoExcel,exportLines,render,autoCover,dLong,ebTx,splitInfo,syncStale,savAsk,bilanOf,liveMonths,monthFlow,flowOf,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,autoPockets,isUpcoming,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck,horizonsLine,savReserve,projectPlan};
+window.__budget={C,monthEnds,potNameFix,sgRoom,pocketLinks,pocketBal,envelopeLeft,isEnvelope,pocketDupFix,ebAcc,planOf,budgetRows,learnFix,merchant,goodMerch,newerOnline,applyInbox,autoExcel,exportLines,render,autoCover,dLong,ebTx,splitInfo,syncStale,savAsk,bilanOf,liveMonths,monthFlow,flowOf,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,autoPockets,isUpcoming,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck,horizonsLine,savReserve,projectPlan};
 })();
 </script>
 </body>
