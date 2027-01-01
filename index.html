@@ -1738,12 +1738,14 @@ const b64=u=>btoa(String.fromCharCode(...u)),unb64=s=>Uint8Array.from(atob(s),c=
 function chanKeyMake(){if(S.settings.chanKey||!(self.crypto&&crypto.getRandomValues))return 0;const b=new Uint8Array(32);crypto.getRandomValues(b);S.settings.chanKey=b64(b);return 1}
 async function orderOpen(o,key){const k=await crypto.subtle.importKey("raw",unb64(key),"AES-GCM",false,["decrypt"]);
   return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64(o.iv)},k,unb64(o.data))))}
-/* p = {budgets:{ym:{category:[seen,new]}}, proj:{ym:{projectId:[seen,new]}}, msg} */
+/* p = {budgets:{ym:{category:[seen,new]}}, proj:{ym:{projectId:[seen,new]}}, other:{ym:[seen,new]}, revAdj:{ym:[{amount,label}]}, msg} */
 function orderApply(p){let n=0;const skip=[],same=(a,b)=>Math.abs(num(a)-num(b))<0.005;
   for(const [ym,b] of Object.entries(p.budgets||{}))for(const [c,[from,to]] of Object.entries(b||{})){const cur=budgetOf(ym,c);
     if(same(cur,to))continue;if(same(cur,from)){(S.budgets[ym]||(S.budgets[ym]={}))[c]=num(to);n++}else skip.push(c)}
   for(const [ym,pj] of Object.entries(p.proj||{})){const st=((S.settings.prep||{})[ym]||{}).answers;if(!st)continue;const a=st.proj||(st.proj={});
     for(const [id,[from,to]] of Object.entries(pj||{})){if(same(a[id],to))continue;if(same(a[id],from)){a[id]=num(to);n++}else skip.push(id)}}
+  /* other income typed in "Préparer" for a month: {ym:[seen,new]} */
+  for(const [ym,[from,to]] of Object.entries(p.other||{})){const st=((S.settings.prep||{})[ym]||{}).answers;if(!st)continue;if(same(st.other,to))continue;if(same(st.other,from)){st.other=num(to);n++}else skip.push("autres rentrées "+ym)}
   for(const [ym,L] of Object.entries(p.revAdj||{})){const R=S.settings.revAdj||(S.settings.revAdj={});R[ym]=(L||[]).map(a=>({amount:num(a.amount),label:String(a.label||"")}));n++}
   return {n,skip}}
 async function ordersCheck(){if(!(self.crypto&&crypto.subtle)||!S.settings.chanKey)return 0;let L;

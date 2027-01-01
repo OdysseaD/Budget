@@ -646,6 +646,8 @@ function fakeSB(store){
   ok(!S.settings.chanDone.t2&&n2===0,"orders: an order sealed for other data is ignored, and one already applied is not applied again");
   {const ym="2031-05",V={},R0=B.prepRevolut(ym,B.prepBase(ym),V,null,0).wanted;B.orderApply({revAdj:{[ym]:[{amount:100,label:"Réserve rapatriée"}]}});const R1=B.prepRevolut(ym,B.prepBase(ym),V,null,0);
    ok(R1.wanted===R0-100&&R1.lines.some(l=>l.adj&&l.amount===-100),"orders: money agreed to come back from a reserve is sent that much less from SG ("+R0+" → "+R1.wanted+")");delete S.settings.revAdj;}
+  {const P0=S.settings.prep;S.settings.prep={"2031-05":{done:true,answers:{other:89}}};const a=B.orderApply({other:{"2031-05":[89,0]}}),b=B.orderApply({other:{"2031-05":[50,10]}});
+   ok(a.n===1&&S.settings.prep["2031-05"].answers.other===0&&b.n===0&&b.skip.length===1,"orders: other income of a month corrected only if unchanged");S.settings.prep=P0;if(!P0)delete S.settings.prep;}
   delete S.budgets["2031-05"];delete S.settings.chanDone;B.invalidate();}
  window.__ECH_FAKE_SB=null;
  await clean();
