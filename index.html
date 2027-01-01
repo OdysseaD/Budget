@@ -578,6 +578,14 @@ function treasuryNow(){
   const cardBank=-s(t=>A(t).type==="card"&&(()=>{const m=String(t.label).match(/comptabilisé le (\d\d)\/(\d\d)\/(\d{4})/);return m&&(m[3]+"-"+m[2]+"-"+m[1])>=(ls||TODAY)})());
   /* Apple Pay paid with the deferred-debit card and not yet seen by the bank: it will be debited too (abroad: in euros) */
   const cardPay=-S.tx.filter(t=>t.src==="applepay"&&t.pending&&A(t).type==="card"&&!A(t).ignore).reduce((x,t)=>x+num(t.amount),0),card=cardBank+cardPay;
+  /* the deferred card is debited in several goes (SG: purchases from about the 24th go to the month after next): by debit day */
+  const cardDue=(()=>{const by={},last={};for(const t of S.tx){const a=A(t);if(a.type!=="card"||a.ignore||!isEur(t))continue;const m=String(t.label).match(/comptabilisé le (\d\d)\/(\d\d)\/(\d{4})/);if(!m)continue;const d=m[3]+"-"+m[2]+"-"+m[1];if(d<(ls||TODAY))continue;
+      by[d]=r2((by[d]||0)-num(t.amount));const pd=t.date||t.vdate||"";if(pd&&(!last[d]||pd>last[d]))last[d]=pd}
+    const days=Object.keys(by).sort();
+    /* an Apple Pay the bank has not seen yet goes with the first debit whose purchases reach its date, else the last one known */
+    for(const t of S.tx.filter(t=>t.src==="applepay"&&t.pending&&A(t).type==="card"&&!A(t).ignore)){const later=days.find((d,i)=>i>0&&last[days[i-1]]&&t.date>last[days[i-1]]&&(!last[d]||t.date<=last[d]));
+      const d=later||days[0]||"?";by[d]=r2((by[d]||0)-num(t.amount))}
+    return Object.entries(by).sort((a,b)=>a[0]<b[0]?-1:1).map(([d,amount])=>({d,amount}))})();
   /* the bank's own balances when the Mac sent them: exact, nothing to rebuild. Only Apple Pay payments made since are taken off. */
   const BB=S.settings.bankBal;if(BB&&BB.by&&BB.at){const E=Object.entries(BB.by).filter(([k])=>S.accounts[k]&&!S.accounts[k].ignore);
     /* a balance read earlier (SG: once a week) is brought up to date with the bank lines booked since the day it was read
@@ -591,8 +599,8 @@ function treasuryNow(){
     const isRev=a=>a.type==="main"&&a.bank==="revolut",isSg=a=>a.type==="main"&&a.bank==="sg",isPk=a=>a.type==="pocket"||a.type==="shared";
     if(E.some(([k])=>isRev(S.accounts[k]))&&E.some(([k])=>isSg(S.accounts[k]))){const ann=allOps().filter(o=>isUpcoming(o)&&isSg(A(o))).reduce((x,o)=>x+num(o.amount),0); /* direct debits SG has announced: not in its balance yet */
       const sg2=bal(isSg)+since(isSg)+ann,rev2=bal(isRev)+since(isRev),pk2=E.some(([k])=>isPk(S.accounts[k]))?bal(isPk):poches;
-      return {ref,sg:r2(sg2),revolut:r2(rev2),poches:r2(pk2),card:r2(card),cardPay:r2(cardPay),sgLast:sgLast(),total:r2(sg2+rev2+pk2),asOf:BB.at,bank:true}}}
-  return {ref,sg:r2(sg),revolut:r2(rev),poches:r2(poches),card:r2(card),cardPay:r2(cardPay),sgLast:sgLast(),total:r2(sg+rev+poches),asOf:ls};
+      return {ref,sg:r2(sg2),revolut:r2(rev2),poches:r2(pk2),card:r2(card),cardPay:r2(cardPay),cardDue,sgLast:sgLast(),total:r2(sg2+rev2+pk2),asOf:BB.at,bank:true}}}
+  return {ref,sg:r2(sg),revolut:r2(rev),poches:r2(poches),card:r2(card),cardPay:r2(cardPay),cardDue,sgLast:sgLast(),total:r2(sg+rev+poches),asOf:ls};
 }
 /* months after the imported history, computed from the operations: the salary that paid the month (received from the
    15th of the month before), what everyday life and fixed costs took on it (what pockets paid left out), pocket top-ups
@@ -748,7 +756,7 @@ function renderToday(){
     ${(()=>{const O=overs();return O.length?`<p id="overs">Au-dessus du prévu : ${O.slice(0,3).map(o=>`${esc(o.name)} +${money(o.gap)}`).join(" · ")}${O.length>3?` et ${O.length-3} autre${O.length>4?"s":""}`:""}. <button class="link" data-go="budget" style="color:inherit">Voir le budget</button></p>`:""})()}
   </div>
   <div class="cards">
-    <div class="card" id="cSG"><span class="eyebrow">Reste sur SG</span><span class="v">${tr?money(tr.sg):"—"}</span><span class="hint">${tr&&tr.card?`Carte à débiter : ${money(tr.card)}${tr.cardPay>=0.01?` (dont ${money(tr.cardPay)} d'Apple Pay en attente)`:""}, soit ${money(tr.sg-tr.card)} après.`:""}${tr&&tr.sgLast&&diffDays(tr.sgLast,TODAY)>2?` <b class="bad">Aucune nouvelle opération SG depuis le ${esc(dLong(tr.sgLast))}</b> : un paiement carte SG sans Apple Pay peut manquer.`:""}${si.due?` Paie le ${esc(dLong(si.due))}${si.late?` <b class="bad">en retard</b>`:""}.`:""}</span></div>
+    <div class="card" id="cSG"><span class="eyebrow">Reste sur SG</span><span class="v">${tr?money(tr.sg):"—"}</span><span class="hint">${tr&&tr.card?`Carte à débiter : ${tr.cardDue&&tr.cardDue.filter(x=>x.d!=="?").length>1?tr.cardDue.map(x=>`${money(x.amount)}${x.d!=="?"?" le "+esc(dShort(x.d)):""}`).join(" + "):money(tr.card)}${tr.cardPay>=0.01?` (dont ${money(tr.cardPay)} d'Apple Pay en attente)`:""}, soit ${money(tr.sg-tr.card)} après.`:""}${tr&&tr.sgLast&&diffDays(tr.sgLast,TODAY)>2?` <b class="bad">Aucune nouvelle opération SG depuis le ${esc(dLong(tr.sgLast))}</b> : un paiement carte SG sans Apple Pay peut manquer.`:""}${si.due?` Paie le ${esc(dLong(si.due))}${si.late?` <b class="bad">en retard</b>`:""}.`:""}</span></div>
     <div class="card" id="cRev"><span class="eyebrow">Reste sur Revolut</span><span class="v">${tr?money(tr.revolut):"—"}</span><span class="hint">${tr?`Compte courant. Poches : ${money(tr.poches)}.`:""}${tr&&syncStale(tr.asOf)?` <b class="bad">Banque pas relue depuis ${esc(hm(tr.asOf))}</b> : un virement de poche peut manquer.`:""}</span></div>
   </div>
   ${todoHtml(ck)}
@@ -1009,8 +1017,10 @@ function sgRoom(ym,B,shOf,salary){const tr=treasuryNow();if(!tr)return null;cons
   const rest=[];for(const f of B.fixes.concat(B.sets)){const part=r2(num(f.amount)*(1-shOf(f.name,catGroup(f.name))));if(part<1)continue;
     const done=-allOps().filter(o=>o.cat===f.name&&o.amount<0&&isSg(o)&&o.d>=since&&o.d<=hi).reduce((x,o)=>x+o.amount,0);const x=r2(Math.max(0,part-done));if(x>=1)rest.push({name:f.name,amount:x})}
   const plan=r2(rest.reduce((x,r)=>x+r.amount,0)),cushion=num(S.settings.buffer!=null?S.settings.buffer:300);
-  const room=r2(Math.max(0,tr.sg+sal-num(tr.card)-plan-cushion));
-  return {sg:tr.sg,salary:sal,card:r2(num(tr.card)),plan,rest,cushion,room}}
+  /* only the card debits that fall before the next salary (the end of the month); a later one is paid from that salary */
+  const card=tr.cardDue&&tr.cardDue.length?r2(tr.cardDue.filter(x=>x.d==="?"||x.d<=hi).reduce((s,x)=>s+x.amount,0)):r2(num(tr.card));
+  const room=r2(Math.max(0,tr.sg+sal-card-plan-cushion));
+  return {sg:tr.sg,salary:sal,card,plan,rest,cushion,room}}
 function prepBase(ym,o){o=o||{};const shift=o.shift||[];
   const fixes=S.categories.filter(c=>c.group==="fixes"&&!c.paidBy).map(c=>({name:c.name,amount:budgetOf(ym,c.name)}));
   const sets=S.categories.filter(c=>(c.group==="poches"&&!isSharedCat(c.name))||c.group==="epargne").map(c=>({name:c.name,amount:c.name==="Assurance vie"&&o.save!=null?num(o.save):budgetOf(ym,c.name)}));

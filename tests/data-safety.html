@@ -146,6 +146,9 @@ function fakeSB(store){
   ok(RV.wanted%5===0&&RV.lines.some(l=>l.name===sn&&l.amount===250)&&RV.wanted>=250,"transfer to Revolut includes the shared pocket top-up, rounded to 5 (got "+RV.wanted+")");
   {const R=B.sgRoom("2026-12",PB2,()=>0,0);ok(R&&RV.total<=RV.sent+Math.max(0,R.room)+0.01&&(RV.capped===RV.wanted>RV.sent+R.room)&&Math.abs(R.room-Math.max(0,R.sg-R.card-R.plan-R.cushion))<.02,"transfer to Revolut: never more than SG can give before the next salary (room "+R.room+", advised "+RV.total+" of "+RV.wanted+")");
    const R2=B.prepRevolut("2026-12",PB2,{Courses:300},null,1e6);ok(R2.salary===undefined&&(R2.cap.salary===0||R2.cap.salary===1e6)&&(R2.cap.salary?!R2.capped&&R2.total===R2.wanted:true),"transfer to Revolut: a salary not yet arrived counts in what SG can give");}
+  {B.S.tx.push({id:"cd1",acc:"#ccc333",bank:"x",date:"2099-02-10",vdate:"2099-02-10",amount:-40,currency:"EUR",label:"CARTE X1 10/02 TOTO comptabilisé le 04/03/2099",cp:""},{id:"cd2",acc:"#ccc333",bank:"x",date:"2099-02-26",vdate:"2099-02-26",amount:-7,currency:"EUR",label:"CARTE X1 26/02 TITI comptabilisé le 02/04/2099",cp:""});B.invalidate();
+   const r1=B.sgRoom("2099-03",PB2,()=>0,0).card,tr=B.treasuryNow(),due=tr.cardDue;B.S.tx=B.S.tx.filter(t=>!/^cd\d/.test(t.id));B.invalidate();
+   ok(Math.abs(r1-40)<.01&&Math.abs(tr.card-47)<.01&&due.some(x=>x.d==="2099-04-02"&&Math.abs(x.amount-7)<.01),"transfer to Revolut: a card debit that falls after the next salary is not taken from what SG can give now (got "+r1+" of "+tr.card+")")}
   {const bb=B.S.settings.bankBal,a0=JSON.stringify(B.S.accounts),T=new Date().toISOString(),day=T.slice(0,10);
    B.S.accounts["#eee555"]={name:"Courses",type:"pocket",bank:"revolut",auto:true};B.S.accounts["#eee556"]={name:"Poche #eee556",type:"pocket",bank:"revolut",auto:true};
    B.S.settings.bankBal={at:T,by:{"#eee555":0,"#eee556":900},dates:{"#eee555":day,"#eee556":day}};B.invalidate();
