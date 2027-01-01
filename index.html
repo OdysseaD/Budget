@@ -964,7 +964,7 @@ function importedBilanHtml(ym){const M=S.months.find(m=>m.mois===ym)||{},H=S.his
   return `<section class="panel sec" style="gap:10px" id="bilan"><div class="top"><h2>Bilan de ${esc(monthLbl(ym).toLowerCase())}</h2></div>
     <p class="hint" style="margin:0">D'après ton Excel (onglet du mois), avant la synchro bancaire.</p>
     <div class="cards"><div class="card"><span class="eyebrow">Vie courante</span><span class="v">${money(reel)}</span><span class="hint">toutes sources, sur ${money(bud)} prévus · ${gap>0?`${money(gap)} de plus`:`${money(-gap)} de moins`}</span></div>
-      <div class="card"><span class="eyebrow">Ce que ton salaire a absorbé</span><span class="v ${reste>=0?"lv0":"lv3"}">${reste>=0?"+":"−"}${money(Math.abs(reste))}</span><span class="hint">salaire ${money(num(M.revenu_du_mois))} − vie courante sur salaire ${money(num(M.vie_courante_sur_salaire))} − poches ${money(num(M.mis_dans_les_poches))} − assurance vie ${money(num(M.assurance_vie))}</span></div></div>
+      <div class="card"><span class="eyebrow">Ce que ton salaire a absorbé</span><span class="v ${reste>=0?"lv0":"lv3"}">${reste>=0?"+":"−"}${money(Math.abs(reste))}</span><span class="hint">salaire ${money(num(M.revenu_du_mois))}${M.fixes!=null?` − charges fixes ${money(num(M.fixes))}`:""} − vie courante${M.fixes!=null?"":" sur salaire"} ${money(num(M.vie_courante_sur_salaire))} − poches ${money(num(M.mis_dans_les_poches))} − assurance vie ${money(num(M.assurance_vie))}</span></div></div>
     ${at?`<p class="hint" style="margin:0">Total de ton épargne fin ${esc(monthLbl(ym).split(" ")[0].toLowerCase())} : ${money(tot(at))}, dont assurance vie ${money(num(at.assurance_vie))}.</p>`:""}
     ${over.length?`<div><b>Ce qui a dépassé</b><div class="list">${over.map(h=>`<div class="row"><div class="l">${esc(h.categorie)}</div><span class="n lv3">+${money(num(h.reel)-num(h.budget))}</span></div>`).join("")}</div></div>`:""}
     ${under.length?`<div><b>Ce qui a laissé de la marge</b><div class="list">${under.map(h=>`<div class="row"><div class="l">${esc(h.categorie)}</div><span class="n lv0">${money(num(h.budget)-num(h.reel))}</span></div>`).join("")}</div></div>`:""}
@@ -1537,7 +1537,7 @@ function renderHistory(){
     <div class="list">${[...bal].reverse().map(b=>`<div class="row"><div class="l"><div class="t">${esc(b.lbl)}</div><div class="s">${b.carte!=null?`Solde brut ${money(num(b.sg)+num(b.revolut)+num(b.poches))} − carte SG à prélever ${money(num(b.carte))}<br>`:""}SG ${money(num(b.sg))} · Revolut ${money(num(b.revolut))} · poches ${money(num(b.poches))}${b.commune!=null?`<br>À part : poche commune ${money(num(b.commune))}${(()=>{const v=comIn(b.date);return v>0?`, tu y as versé ${money(v)} ce mois-ci`:""})()}`:" (poche commune incluse)"}</div></div><b class="n">${money(num(b.sg)+num(b.revolut)+num(b.poches)-num(b.carte))}</b></div>`).join("")}</div>
   </section>
   ${S.months.length||PM.length?`<section class="panel sec" style="gap:10px" id="pastMonths"><h2>Ce que ton salaire a absorbé, mois par mois</h2>
-    <div class="list">${[...S.months,...PM].sort((a,b)=>a.mois<b.mois?1:-1).map(m=>`<div class="row"><div class="l"><div class="t">${esc(monthLbl(m.mois))}</div><div class="s">Salaire ${money(num(m.salaire))}${num(m.autres)>0?` + autres rentrées ${money(num(m.autres))}`:""} · vie courante ${money(num(m.vie_courante_sur_salaire))} · poches ${money(num(m.mis_dans_les_poches))} · assurance vie ${money(num(m.assurance_vie))}</div></div><span class="n ${num(m.reste_sur_salaire)<0?"bad":"ok"}"><b>${num(m.reste_sur_salaire)>0?"+":""}${money(num(m.reste_sur_salaire))}</b></span></div>`).join("")}</div>
+    <div class="list">${[...S.months,...PM].sort((a,b)=>a.mois<b.mois?1:-1).map(m=>`<div class="row"><div class="l"><div class="t">${esc(monthLbl(m.mois))}</div><div class="s">Salaire ${money(num(m.salaire))}${num(m.autres)>0?` + autres rentrées ${money(num(m.autres))}`:""} ${m.fixes!=null?` · charges fixes ${money(num(m.fixes))}`:""} · vie courante ${money(num(m.vie_courante_sur_salaire))} · poches ${money(num(m.mis_dans_les_poches))} · assurance vie ${money(num(m.assurance_vie))}</div></div><span class="n ${num(m.reste_sur_salaire)<0?"bad":"ok"}"><b>${num(m.reste_sur_salaire)>0?"+":""}${money(num(m.reste_sur_salaire))}</b></span></div>`).join("")}</div>
     <p class="hint" style="margin:0">À droite : ce qui reste du salaire. Négatif veut dire que le salaire n'a pas tout couvert et que le compte SG a baissé. Depuis novembre, calculé tout seul à partir de tes opérations à la fin de chaque mois (ce que tes poches ont payé ne compte pas dans la vie courante, puisque c'est l'argent déjà versé dans les poches).</p></section>`:""}`;
   el.querySelectorAll("[data-hv]").forEach(b=>b.onclick=()=>{S.histView=b.dataset.hv;render()});
   const fp=$("flowM");if(fp)fp.onchange=e=>{S.flowMonth=e.target.value;render()};
@@ -1768,14 +1768,24 @@ function orderApply(p){let n=0;const skip=[],same=(a,b)=>Math.abs(num(a)-num(b))
   /* other income typed in "Préparer" for a month: {ym:[seen,new]} */
   for(const [ym,[from,to]] of Object.entries(p.other||{})){const st=((S.settings.prep||{})[ym]||{}).answers;if(!st)continue;if(same(st.other,to))continue;if(same(st.other,from)){st.other=num(to);n++}else skip.push("autres rentrées "+ym)}
   for(const [ym,L] of Object.entries(p.revAdj||{})){const R=S.settings.revAdj||(S.settings.revAdj={});R[ym]=(L||[]).map(a=>({amount:num(a.amount),label:String(a.label||"")}));n++}
+  n+=orderImport(p);
   return {n,skip}}
+/* past months taken from the Excel tracker ("months": S.months rows, "history": S.history rows): added only where the app
+   has nothing for that month (or that month and category), never over what is there */
+function orderImport(p){let n=0;if(!p)return 0;
+  const hm=new Set(S.months.map(m=>m.mois)),hh=new Set(S.history.map(h=>h.mois+"|"+h.categorie));
+  for(const m of p.months||[]){if(!m||!/^\d{4}-\d{2}$/.test(m.mois)||hm.has(m.mois))continue;S.months.push({...m});hm.add(m.mois);n++}
+  for(const h of p.history||[]){if(!h||!/^\d{4}-\d{2}$/.test(h.mois)||!h.categorie)continue;const k=h.mois+"|"+h.categorie;if(hh.has(k))continue;S.history.push({...h});hh.add(k);n++}
+  const hs=new Set(S.savings.map(x=>x.date));
+  for(const x of p.savings||[]){if(!x||!/^\d{4}-\d{2}-\d{2}$/.test(x.date)||hs.has(x.date))continue;S.savings.push({...x});hs.add(x.date);n++}
+  return n}
 async function ordersCheck(){if(!(self.crypto&&crypto.subtle)||!S.settings.chanKey)return 0;let L;
   try{const r=await fetch("./reglages.json?t="+Date.now(),{cache:"no-store"});if(!r.ok)return 0;L=(await r.json()).orders||[]}catch(e){return 0}
   const done=S.settings.chanDone||(S.settings.chanDone={}),msgs=[];let ch=0;
-  for(const o of L){if(!o||!o.id||(done[o.id]&&done[o.id].v>=2))continue;let p;try{p=await orderOpen(o,S.settings.chanKey)}catch(e){continue} /* made for other data */
+  for(const o of L){if(!o||!o.id||(done[o.id]&&done[o.id].v>=3))continue;let p;try{p=await orderOpen(o,S.settings.chanKey)}catch(e){continue} /* made for other data */
     /* an order read by an older version (v1) was applied except its "revAdj" part: only that part is applied now */
-    if(done[o.id]){if(p.revAdj){orderApply({revAdj:p.revAdj});if(p.msg)msgs.push(p.msg)}done[o.id].v=2;ch++;continue}
-    const R=orderApply(p);done[o.id]={at:new Date().toISOString(),n:R.n,skip:R.skip,v:2};ch++;if(R.n&&p.msg)msgs.push(p.msg)}
+    if(done[o.id]){if(done[o.id].v<2&&p.revAdj)orderApply({revAdj:p.revAdj});const k=orderImport(p);if((done[o.id].v<2&&p.revAdj||k)&&p.msg)msgs.push(p.msg);done[o.id].v=3;ch++;continue}
+    const R=orderApply(p);done[o.id]={at:new Date().toISOString(),n:R.n,skip:R.skip,v:3};ch++;if(R.n&&p.msg)msgs.push(p.msg)}
   if(ch){commit();if(msgs.length)toast(msgs.join(" · "))}return ch}
 let inboxAt=0;
 async function inboxCheck(force){
@@ -2087,7 +2097,7 @@ const newerOnline=t=>!!t&&ME.length>1000&&!t.includes(ME);
     const last=+(sessionStorage.getItem("budget.upd")||0);if(Date.now()-last<120000)return; /* never loop */
     sessionStorage.setItem("budget.upd",String(Date.now()));location.replace(location.pathname+"?v="+Date.now()+location.hash)};
   check();setInterval(check,600000);document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")check()})})();
-window.__budget={C,savPochesAt,savFix,liveFrom,trackedMonth,importedBilanHtml,chanKeyMake,orderOpen,orderApply,ordersCheck,comIn,monthEnds,potNameFix,sgRoom,pocketLinks,pocketBal,envelopeLeft,isEnvelope,pocketDupFix,ebAcc,planOf,budgetRows,learnFix,merchant,goodMerch,newerOnline,applyInbox,autoExcel,exportLines,render,autoCover,dLong,ebTx,splitInfo,syncStale,savAsk,bilanOf,liveMonths,monthFlow,flowOf,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,autoPockets,isUpcoming,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck,horizonsLine,savReserve,projectPlan};
+window.__budget={C,savPochesAt,savFix,liveFrom,trackedMonth,importedBilanHtml,chanKeyMake,orderOpen,orderApply,orderImport,ordersCheck,comIn,monthEnds,potNameFix,sgRoom,pocketLinks,pocketBal,envelopeLeft,isEnvelope,pocketDupFix,ebAcc,planOf,budgetRows,learnFix,merchant,goodMerch,newerOnline,applyInbox,autoExcel,exportLines,render,autoCover,dLong,ebTx,splitInfo,syncStale,savAsk,bilanOf,liveMonths,monthFlow,flowOf,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,autoPockets,isUpcoming,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck,horizonsLine,savReserve,projectPlan};
 })();
 </script>
 </body>
