@@ -649,6 +649,15 @@ function fakeSB(store){
   {const P0=S.settings.prep;S.settings.prep={"2031-05":{done:true,answers:{other:89}}};const a=B.orderApply({other:{"2031-05":[89,0]}}),b=B.orderApply({other:{"2031-05":[50,10]}});
    ok(a.n===1&&S.settings.prep["2031-05"].answers.other===0&&b.n===0&&b.skip.length===1,"orders: other income of a month corrected only if unchanged");S.settings.prep=P0;if(!P0)delete S.settings.prep;}
   delete S.budgets["2031-05"];delete S.settings.chanDone;B.invalidate();}
+ // savings total: the savings pockets are read from the bank at month end, not copied from the previous snapshot
+ {const B=w.__budget,S=B.S,A0=JSON.stringify(S.accounts),BB0=S.settings.bankBal,SV0=S.savings,F0=S.settings.savFix,n0=S.tx.length;
+  S.accounts["#sav111"]={name:"Risparmi",bank:"revolut",type:"pocket"};S.accounts["#cop111"]={name:"Co-pro",bank:"revolut",type:"pocket"};
+  S.settings.bankBal={at:"2031-02-03T07:00:00Z",by:{"#sav111":150,"#cop111":900},dates:{"#sav111":"2031-02-03","#cop111":"2031-02-03"}};
+  S.tx.push({id:"sv1",acc:"#sav111",date:"2031-02-02",amount:50,label:"Top up",currency:"EUR"});
+  S.savings=[{date:"2031-01-05",assurance_vie:1,livret_a:1,ldd:1,poches_epargne:321},{date:"2031-01-31",assurance_vie:2,livret_a:1,ldd:1,poches_epargne:321}];delete S.settings.savFix;
+  ok(B.savPochesAt("2031-01-31")===100,"savings: savings pockets on a day = bank balance minus the later lines, Co-pro left out ("+B.savPochesAt("2031-01-31")+")");
+  B.savFix();ok(S.savings[1].poches_epargne===100&&S.savings[0].poches_epargne===321,"savings: a month-end snapshot that had copied the previous total is read again");
+  S.accounts=JSON.parse(A0);S.settings.bankBal=BB0;if(!BB0)delete S.settings.bankBal;S.savings=SV0;S.settings.savFix=F0;S.tx.splice(n0);B.invalidate();}
  window.__ECH_FAKE_SB=null;
  await clean();
 }catch(e){ok(false,"exception: "+(e&&e.stack||e))}

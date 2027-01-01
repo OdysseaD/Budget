@@ -487,7 +487,9 @@ function autoCover(){let n=0;for(const w of pocketOuts()){const left=r2(-w.amoun
   const C=coverCands(w),gap=o=>Math.abs(-o.amount-left),ex=C.filter(o=>gap(o)<0.01),ct=pn?C.filter(o=>norm(o.cat)===pn&&gap(o)<=Math.max(5,left*.5)):[],cl=C.filter(o=>gap(o)<=Math.max(2,left*.1));
   const pick=ex.length===1?ex[0]:ct.length===1?ct[0]:cl.length===1?cl[0]:null;if(!pick)continue;const x=S.tx.find(t=>t.id===pick.id);if(!x||x.pocketCover)continue;
   x.pocketCover={acc:w.acc,amount:r2(Math.min(left,-x.amount)),from:w.id,auto:true};(w.coverFor||(w.coverFor=[])).push(x.id);n++;invalidate()}return n}
-function pocketPanel(){const W=pocketOuts();if(!W.length)return "";
+/* only withdrawals from reserve pockets are asked about: what a month pocket (Ristorante, Spesa…) pays is normal spending
+   of the month (rule of 29/12/2026), so linking it changes nothing */
+function pocketPanel(){const PL=pocketLinks(),W=pocketOuts().filter(t=>!(PL[t.acc]&&PL[t.acc].length&&PL[t.acc].every(isEnvelope)));if(!W.length)return "";
   return `<section class="panel" id="pocketOuts"><details><summary><h2 style="display:inline">Sorties de poches : pour quoi ?</h2> <span class="when">${W.length} à expliquer</span></summary><p class="hint">Pour chaque sortie, touche l'achat qu'elle a payé : il ne comptera pas dans le budget du mois.</p><div class="list">${W.map(w=>{const left=r2(-w.amount-coverUsed(w)),C=coverCands(w);
     return `<div class="row" style="flex-direction:column;align-items:stretch;gap:6px"><div><b>${money(left)}</b> sortis de ${esc((accOf(w)||{}).name||"ta poche")} le ${esc(dShort(w.date||w.vdate))}${left< -w.amount-0.01?` (reste de ${money(-w.amount)})`:""}</div>
     <div class="toolbar">${C.map(o=>`<button data-lk="${esc(w.id)}" data-lko="${esc(o.id)}">${esc(cleanLabel(o))} · ${money(-o.amount)} · ${esc(dShort(o.d))}</button>`).join("")}<button class="ghost" data-pn="${esc(w.id)}">Pas pour un achat</button></div></div>`}).join("")}</div></details></section>`}
@@ -681,6 +683,12 @@ function flowHtml(ym){const X=flowOf(ym),mx=Math.max(X.inc,X.spent,1),w=v=>Math.
     ${hist.length>1?`<div><b>Mois par mois</b> <span class="s" style="font-size:.8rem;color:var(--muted)">(rentré − dépensé)</span><div class="list">${hist.map(h=>`<div class="row"><div class="l"><div class="t">${esc(monthLbl(h.ym))}</div><div class="s">rentré ${money(h.inc)} · dépensé ${money(h.spent)}${h.xl?" · d'après ton Excel":""}</div></div><span class="n ${h.net>=0?"lv0":"lv3"}"><b>${sg(h.net)}</b></span></div>`).join("")}</div></div>`:""}
   </section>`}
 /* months after the imported history (only finished ones) */
+/* months up to the last one imported from the Excel tracker (S.months / S.history) are told by the Excel, which is complete;
+   the bank lines before the sync started are partial (a few months of history, cash notes only before July 2026), so the app
+   never recomputes those months from them */
+function importedUpTo(){return S.months.map(m=>m.mois).sort().pop()||null}
+function liveFrom(){const l=importedUpTo();return l?addMonths(l,1):null}
+const trackedMonth=m=>{const f=liveFrom();return !f||m>=f};
 function liveMonths(){const have=new Set(S.months.map(m=>m.mois)),last=[...have].sort().pop()||"2026-10",out=[],cur=TODAY.slice(0,7);
   for(let ym=addMonths(last,1);ym<cur;ym=addMonths(ym,1)){if(have.has(ym))continue;const F=monthFlow(ym);if(!F.sal&&!F.vie)continue;
     out.push({mois:ym,live:true,salaire:F.sal,autres:F.other,vie_courante_sur_salaire:F.vie,mis_dans_les_poches:F.poches,assurance_vie:F.av,reste_sur_salaire:F.reste})}
@@ -853,7 +861,7 @@ function monthPicker(id,ym,list){return `<select id="${id}" aria-label="Mois">${
 function renderBudget(){
   const el=$("tab-budget");if(!hasData()){el.innerHTML="";return}
   if(S.prep){renderPrep(el,S.prep);return}
-  const ms=[...new Set([...monthsWithOps(),TODAY.slice(0,7),...(prepDone(addMonths(TODAY.slice(0,7),1))?[addMonths(TODAY.slice(0,7),1)]:[])])].sort().reverse();const ym=S.month&&ms.includes(S.month)?S.month:curMonth();
+  const ms=[...new Set([...monthsWithOps().filter(trackedMonth),TODAY.slice(0,7),...(prepDone(addMonths(TODAY.slice(0,7),1))?[addMonths(TODAY.slice(0,7),1)]:[])])].sort().reverse();const ym=S.month&&ms.includes(S.month)?S.month:curMonth();
   const T=monthTrack(ym),adj=T.isCur?adjustments(T):[];
   const open=S.openCat&&S.openCat.ym===ym?S.openCat.name:null;
   const rowsOf=g=>T.rows.filter(r=>r.group===g).map(r=>`<div class="brow" data-cat="${esc(r.name)}"><div class="bl" data-det="${esc(r.name)}" role="button" tabindex="0" aria-expanded="${open===r.name}"><div class="t"><span class="chev${open===r.name?" on":""}" aria-hidden="true">›</span>${esc(r.name)} ${pillLv(r)}</div>
@@ -948,6 +956,19 @@ function bilanOf(ym){const T=monthTrack(ym),rows=T.rows.filter(r=>r.group==="vie
   const avGain=at&&before&&num(at.assurance_vie)>0?r2(num(at.assurance_vie)-num(before.assurance_vie)-F.av):null;
   return {ym,T,over,under,saved:F.saved,longTerm:F.longTerm,net:F.net,income:r2(F.sal+F.other),spent:F.spent,pockets,avGain,at,
     total:r2(F.net+(avGain||0))}}
+/* a month imported from the Excel: its own figures, as you kept them */
+function importedBilanHtml(ym){const M=S.months.find(m=>m.mois===ym)||{},H=S.history.filter(h=>h.mois===ym&&h.groupe==="vie");
+  const reel=r2(H.reduce((s,h)=>s+num(h.reel),0)),bud=r2(H.reduce((s,h)=>s+num(h.budget),0)),gap=r2(reel-bud),reste=num(M.reste_sur_salaire);
+  const over=H.filter(h=>num(h.reel)-num(h.budget)>=5).sort((a,b)=>(b.reel-b.budget)-(a.reel-a.budget)).slice(0,3),under=H.filter(h=>num(h.budget)-num(h.reel)>=5).sort((a,b)=>(b.budget-b.reel)-(a.budget-a.reel)).slice(0,3);
+  const end=ym+"-"+pad(daysIn(ym)),at=snapAt(end),tot=x=>r2(num(x.assurance_vie)+num(x.livret_a)+num(x.ldd)+num(x.poches_epargne));
+  return `<section class="panel sec" style="gap:10px" id="bilan"><div class="top"><h2>Bilan de ${esc(monthLbl(ym).toLowerCase())}</h2></div>
+    <p class="hint" style="margin:0">D'après ton Excel (onglet du mois), avant la synchro bancaire.</p>
+    <div class="cards"><div class="card"><span class="eyebrow">Vie courante</span><span class="v">${money(reel)}</span><span class="hint">toutes sources, sur ${money(bud)} prévus · ${gap>0?`${money(gap)} de plus`:`${money(-gap)} de moins`}</span></div>
+      <div class="card"><span class="eyebrow">Ce que ton salaire a absorbé</span><span class="v ${reste>=0?"lv0":"lv3"}">${reste>=0?"+":"−"}${money(Math.abs(reste))}</span><span class="hint">salaire ${money(num(M.revenu_du_mois))} − vie courante sur salaire ${money(num(M.vie_courante_sur_salaire))} − poches ${money(num(M.mis_dans_les_poches))} − assurance vie ${money(num(M.assurance_vie))}</span></div></div>
+    ${at?`<p class="hint" style="margin:0">Total de ton épargne fin ${esc(monthLbl(ym).split(" ")[0].toLowerCase())} : ${money(tot(at))}, dont assurance vie ${money(num(at.assurance_vie))}.</p>`:""}
+    ${over.length?`<div><b>Ce qui a dépassé</b><div class="list">${over.map(h=>`<div class="row"><div class="l">${esc(h.categorie)}</div><span class="n lv3">+${money(num(h.reel)-num(h.budget))}</span></div>`).join("")}</div></div>`:""}
+    ${under.length?`<div><b>Ce qui a laissé de la marge</b><div class="list">${under.map(h=>`<div class="row"><div class="l">${esc(h.categorie)}</div><span class="n lv0">${money(num(h.budget)-num(h.reel))}</span></div>`).join("")}</div></div>`:""}
+  </section>`}
 function bilanHtml(ym,withPrep){const B=bilanOf(ym),T=B.T,gap=r2(T.vie.reel-T.vie.budget),nx=addMonths(ym,1),done=prepDone(nx);
   return `<section class="panel sec" style="gap:10px" id="bilan"><div class="top"><h2>Bilan de ${esc(monthLbl(ym).toLowerCase())}</h2>${withPrep&&nx>=TODAY.slice(0,7)&&prepTarget()!==nx?`<button class="${done?"ghost":"primary"}" data-prep="${nx}">${done?"Revoir":"Préparer"} ${esc(monthLbl(nx).split(" ")[0].toLowerCase())}</button>`:""}</div>
     <div class="cards"><div class="card l${T.vie.niv}"><span class="eyebrow">Vie courante · <span class="lv${T.vie.niv}">${LEVEL_TXT[T.vie.niv]}</span></span><span class="v">${money(T.vie.reel)}</span><span class="hint">sur ${money(T.vie.budget)} prévus · ${gap>0?`${money(gap)} de plus`:`${money(-gap)} de moins`}</span></div>
@@ -967,7 +988,7 @@ function savAsk(){const d=+TODAY.slice(8,10),cur=TODAY.slice(0,7),last=d===daysI
   if(S.savings.some(x=>x.date>=addDays(end,-2)))return null;return end}
 function savAskHtml(){const end=savAsk();if(!end)return "";const l=[...S.savings].sort((a,b)=>a.date<b.date?-1:1).pop()||{};
   return `<section class="panel sec" style="gap:8px" id="savAsk"><h2>Ton épargne au ${esc(dLong(end))} <span class="when">fin de mois, jusqu'au 5</span></h2><p class="hint" style="margin:0">Recopie la valeur de ton assurance vie. Le reste est prérempli.</p>
-    <div class="two"><div class="field"><label for="saAv">Assurance vie</label><input id="saAv" type="text" inputmode="decimal" placeholder="${l.assurance_vie?String(num(l.assurance_vie)).replace(".",","):""}"></div><div class="field"><label for="saLa">Livret A</label><input id="saLa" type="text" inputmode="decimal" value="${l.livret_a!=null?String(num(l.livret_a)).replace(".",","):""}"></div><div class="field"><label for="saLdd">LDD</label><input id="saLdd" type="text" inputmode="decimal" value="${l.ldd!=null?String(num(l.ldd)).replace(".",","):""}"></div><div class="field"><label for="saPo">Poches d'épargne</label><input id="saPo" type="text" inputmode="decimal" value="${l.poches_epargne!=null?String(num(l.poches_epargne)).replace(".",","):""}"></div></div>
+    <div class="two"><div class="field"><label for="saAv">Assurance vie</label><input id="saAv" type="text" inputmode="decimal" placeholder="${l.assurance_vie?String(num(l.assurance_vie)).replace(".",","):""}"></div><div class="field"><label for="saLa">Livret A</label><input id="saLa" type="text" inputmode="decimal" value="${l.livret_a!=null?String(num(l.livret_a)).replace(".",","):""}"></div><div class="field"><label for="saLdd">LDD</label><input id="saLdd" type="text" inputmode="decimal" value="${l.ldd!=null?String(num(l.ldd)).replace(".",","):""}"></div><div class="field"><label for="saPo">Poches d'épargne</label><input id="saPo" type="text" inputmode="decimal" value="${(()=>{const v=savPochesAt(end);return v!=null?String(v).replace(".",","):l.poches_epargne!=null?String(num(l.poches_epargne)).replace(".",","):""})()}"></div></div>
     <div class="toolbar"><button class="primary" id="saSave" data-end="${end}">Enregistrer</button></div></section>`}
 function bindSavAsk(){const b=$("saSave");if(!b)return;b.onclick=()=>{const av=num($("saAv").value);if(!(av>0)){toast("Indique la valeur de ton assurance vie");return}
   S.savings.push({date:b.dataset.end,assurance_vie:av,livret_a:num($("saLa").value),ldd:num($("saLdd").value),poches_epargne:num($("saPo").value)});commit();toast("Relevé de fin de mois enregistré")}}
@@ -1452,7 +1473,7 @@ function lineChart(rows,keys,labels){
 function monthSeries(){
   const hm=new Set(S.history.map(h=>h.mois)),cur=TODAY.slice(0,7),byCat={},grp={};
   for(const h of S.history){if(h.groupe!=="vie"&&h.groupe!=="fixes")continue;(byCat[h.categorie]||(byCat[h.categorie]={}))[h.mois]=num(h.reel);grp[h.categorie]=h.groupe}
-  const om=monthsWithOps().filter(m=>!hm.has(m)&&m<=cur);
+  const om=monthsWithOps().filter(m=>!hm.has(m)&&m<=cur&&trackedMonth(m));
   for(const m of om){for(const r of monthTrack(m).rows){if(!r.total&&!(m===cur&&r.proj))continue;(byCat[r.name]||(byCat[r.name]={}))[m]=m===cur&&r.pace?r.proj:r.total;grp[r.name]=r.group;if(m===cur&&r.pace)(byCat[r.name]._proj=true)}}
   const months=[...new Set([...hm,...om])].sort();const full=months.filter(m=>m<cur);
   return {months,full,cur,byCat,grp}}
@@ -1496,8 +1517,8 @@ function renderHistory(){
   const el=$("tab-history");if(!hasData()){el.innerHTML="";return}
   const view=S.histView||"spend",PM=liveMonths();
   const seg=`<div class="toolbar" role="group" aria-label="Vue">${[["spend","Tes dépenses"],["save","Épargne et trésorerie"]].map(([k,l])=>`<button class="${view===k?"primary":"ghost"}" data-hv="${k}">${l}</button>`).join("")}</div>`;
-  if(view==="spend"){const bm=monthsWithOps().filter(m=>m<TODAY.slice(0,7)),bs=S.bilanMonth&&bm.includes(S.bilanMonth)?S.bilanMonth:bm[0];
-    el.innerHTML=seg+(bs?`<div class="toolbar"><span class="hint" style="margin:0;flex:1">Bilan du mois</span>${monthPicker("bilM",bs,bm)}</div>`+bilanHtml(bs,false):"")+trendsHtml();
+  if(view==="spend"){const imp=new Set(S.months.map(m=>m.mois)),bm=[...new Set([...monthsWithOps().filter(m=>m<TODAY.slice(0,7)&&trackedMonth(m)),...imp])].sort().reverse(),bs=S.bilanMonth&&bm.includes(S.bilanMonth)?S.bilanMonth:bm[0];
+    el.innerHTML=seg+(bs?`<div class="toolbar"><span class="hint" style="margin:0;flex:1">Bilan du mois</span>${monthPicker("bilM",bs,bm)}</div>`+(trackedMonth(bs)?bilanHtml(bs,false):importedBilanHtml(bs)):"")+trendsHtml();
     const bp=$("bilM");if(bp)bp.onchange=e=>{S.bilanMonth=e.target.value;render()};el.querySelectorAll("[data-hv]").forEach(b=>b.onclick=()=>{S.histView=b.dataset.hv;render()});return}
   const tr=treasuryNow(),bal=[...S.balances].sort((a,b)=>a.date<b.date?-1:1).map(b=>({...b,lbl:dShort(b.date)}));
   if(tr)bal.push({date:tr.asOf,lbl:dShort(tr.asOf||TODAY)+" (estimé)",sg:tr.sg,revolut:tr.revolut,poches:tr.poches,commune:tr.commune,carte:tr.card,est:true});
@@ -1714,7 +1735,7 @@ function learnFix(){if(S.settings.prelevFix===3)return 0;let n=0;
     const nv=S.rules.find(r=>/SERVICE NAVIGO/.test(r.re));if(nv&&!/IDFM/.test(nv.re)){nv.re+="|IDFM";n++}
     if(n)ruleCache=null}catch(e){}
   S.settings.prelevFix=3;return n}
-function applyInbox(rows){let nOps=0,nCash=0,nFix=0,nPay=0;learnFix();pocketDupFix();potNameFix();
+function applyInbox(rows){let nOps=0,nCash=0,nFix=0,nPay=0;learnFix();pocketDupFix();potNameFix();savFix();
   for(const row of rows){const pl=row.payload||{};
     if(row.kind==="operations"&&row.created_at&&!(S.settings.macSyncAt>row.created_at))S.settings.macSyncAt=row.created_at; /* the Mac's own fetch takes its part of the day too */
     /* balances as the bank gives them (Mac fetch): {at, soldes:{"<account label>":amount}, dates:{"<account label>":"YYYY-MM-DD" read on}} */
@@ -1772,7 +1793,7 @@ async function inboxCheck(force){
     const x=r&&!r.error&&(r.data||[])[0];if(x&&x.payload&&x.payload.text!=null){const P=noteDiff(String(x.payload.text));if(P.add.length){addNoteItems(P.add);nCash+=P.add.length}nFix+=P.fixed}S.settings.noteFix=2}catch(e){}}
   if(rows.some(r=>r.kind==="liquide"))S.settings.noteFix=2;
   /* once: Apple Pay payments made abroad before amounts in other currencies were understood (25 kr. read as 25 €) */
-  if(learnFix()+pocketDupFix()+potNameFix())commit();
+  if(learnFix()+pocketDupFix()+potNameFix()+savFix())commit();
   await ordersCheck();
   if(S.settings.fxFix!==1){try{const P=S.tx.filter(t=>t.src==="applepay"&&t.pending&&!t.fx&&/^pay:\d+$/.test(t.id));let n=0;
     if(P.length){const r=await C.sb.from("budget_inbox").select("id,payload,created_at").eq("kind","paiement").in("id",P.map(t=>+t.id.slice(4)));
@@ -1891,6 +1912,18 @@ const otherSide=(id,acc,amount)=>S.tx.some(t=>t.id!==id&&t.acc===acc&&Math.abs(t
    Several were guessed wrongly: #82967f "Poche Vacanza" (first top-up = Vacanza plan) is the Spesa groceries envelope,
    #d06250 "Poche commune Selma" is Cadeaux (a reserve). Each renamed pocket keeps the category it served ("Sert pour"), Spesa → Groceries. */
 const POT_NAMES={"#82967f":"Spesa","#c04c7b":"Ristorante","#d280ed":"Shopping pocket","#decbee":"Vacanza pocket","#480817":"Casa Fond","#8d883a":"Co-pro","#d06250":"Cadeaux","#6a8635":"Subscriptions","#557611":"Risparmi","#5ec813":"Casa Pocket"};
+/* savings pockets counted in the savings total, as in the Excel "Evol. epargne" tab (Ulysse, 03/10/2026): Vacanza, Shopping,
+   Casa and Risparmi; not Co-pro, Cadeaux, Subscriptions or the shared pocket. Their balance on a given day = bank balance
+   read − the lines booked after that day. null when the bank balance is unknown. */
+const SAV_POCKETS=/^(VACANZA FONDO|SHOPPING FOND|CASA FOND|RISPARMI)$/;
+function savPochesAt(day){const BB=S.settings.bankBal;if(!BB||!BB.by)return null;let tot=0,n=0;
+  for(const [k,a] of Object.entries(S.accounts)){if(a.type!=="pocket"||!SAV_POCKETS.test(norm(a.name))||BB.by[k]==null)continue;const D=(BB.dates||{})[k]||iso(new Date(BB.at));
+    tot+=num(BB.by[k])-S.tx.filter(t=>t.acc===k&&isEur(t)&&(t.date||t.vdate)>day&&(t.date||t.vdate)<=D).reduce((x,t)=>x+num(t.amount),0);n++}
+  return n?r2(tot):null}
+/* once: month-end snapshots taken since the bank sync had copied the last savings-pocket total instead of reading it */
+function savFix(){if(S.settings.savFix)return 0;S.settings.savFix=1;let n=0;const sv=[...S.savings].sort((a,b)=>a.date<b.date?-1:1),was=sv.map(x=>num(x.poches_epargne));
+  for(let i=1;i<sv.length;i++){const x=sv[i];if(x.date<"2026-11-30")continue;const v=savPochesAt(x.date);if(v!=null&&Math.abs(was[i]-was[i-1])<0.005&&Math.abs(v-num(x.poches_epargne))>=0.01){x.poches_epargne=v;n++}}
+  return n?1:0}
 function potNameFix(){const v=S.settings.potNameFix||0;if(v>=2)return 0;S.settings.potNameFix=2;let n=0;
   /* v2 (Ulysse, 01/01/2027): Subscriptions is a pocket of the month (pays the subscriptions), not a reserve */
   const sub=S.accounts["#6a8635"];if(sub&&S.categories.some(c=>c.name==="Subscriptions"&&c.group!=="poches")&&!(Array.isArray(sub.cats)&&sub.cats.includes("Subscriptions"))){sub.cats=["Subscriptions"];n++}
@@ -2054,7 +2087,7 @@ const newerOnline=t=>!!t&&ME.length>1000&&!t.includes(ME);
     const last=+(sessionStorage.getItem("budget.upd")||0);if(Date.now()-last<120000)return; /* never loop */
     sessionStorage.setItem("budget.upd",String(Date.now()));location.replace(location.pathname+"?v="+Date.now()+location.hash)};
   check();setInterval(check,600000);document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")check()})})();
-window.__budget={C,chanKeyMake,orderOpen,orderApply,ordersCheck,comIn,monthEnds,potNameFix,sgRoom,pocketLinks,pocketBal,envelopeLeft,isEnvelope,pocketDupFix,ebAcc,planOf,budgetRows,learnFix,merchant,goodMerch,newerOnline,applyInbox,autoExcel,exportLines,render,autoCover,dLong,ebTx,splitInfo,syncStale,savAsk,bilanOf,liveMonths,monthFlow,flowOf,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,autoPockets,isUpcoming,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck,horizonsLine,savReserve,projectPlan};
+window.__budget={C,savPochesAt,savFix,liveFrom,trackedMonth,importedBilanHtml,chanKeyMake,orderOpen,orderApply,ordersCheck,comIn,monthEnds,potNameFix,sgRoom,pocketLinks,pocketBal,envelopeLeft,isEnvelope,pocketDupFix,ebAcc,planOf,budgetRows,learnFix,merchant,goodMerch,newerOnline,applyInbox,autoExcel,exportLines,render,autoCover,dLong,ebTx,splitInfo,syncStale,savAsk,bilanOf,liveMonths,monthFlow,flowOf,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,autoPockets,isUpcoming,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck,horizonsLine,savReserve,projectPlan};
 })();
 </script>
 </body>
