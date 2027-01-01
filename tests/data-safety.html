@@ -84,8 +84,10 @@ function fakeSB(store){
    ok(after.pocket===before.pocket&&after.total===Math.round((before.total+500)*100)/100,"a spending pocket filled from the month's salary is the month's money: what it pays counts as normal spending");
    B.S.tx=B.S.tx.filter(t=>t.id!=="pc-env");delete B.S.accounts["#env111"];B.invalidate();}
   {const save=JSON.stringify(B.S.accounts),f=B.S.settings.potNameFix;B.S.accounts["#82967f"]={name:"Poche Vacanza",type:"pocket",bank:"revolut",auto:true,fromPlan:true};delete B.S.settings.potNameFix;B.potNameFix();
-   const a=B.S.accounts["#82967f"];ok(a.name==="Spesa"&&a.named===true&&!a.fromPlan&&B.S.settings.potNameFix===1,"pocket wrongly named from its first top-up: renamed Spesa once"+(a.cats&&a.cats.length<=1?"":" cats"));
-   a.name="Autre";B.S.settings.potNameFix=1;B.potNameFix();ok(B.S.accounts["#82967f"].name==="Autre","the renaming runs only once");
+   const a=B.S.accounts["#82967f"];ok(a.name==="Spesa"&&a.named===true&&!a.fromPlan&&B.S.settings.potNameFix===2,"pocket wrongly named from its first top-up: renamed Spesa once"+(a.cats&&a.cats.length<=1?"":" cats"));
+   a.name="Autre";B.S.settings.potNameFix=2;B.potNameFix();ok(B.S.accounts["#82967f"].name==="Autre","the renaming runs only once");
+   B.S.accounts["#6a8635"]={name:"Subscriptions",type:"pocket",bank:"revolut",cats:["Poche Subscriptions"]};B.S.accounts["#d06250"]={name:"Cadeaux",type:"pocket",bank:"revolut",named:true,cats:["Cadeaux"]};B.S.settings.potNameFix=1;B.potNameFix();
+   ok(B.S.settings.potNameFix===2&&B.S.accounts["#d06250"].cats.length===0&&(!B.S.categories.some(c=>c.name==="Subscriptions"&&c.group!=="poches")||B.S.accounts["#6a8635"].cats[0]==="Subscriptions"),"pockets v2: Cadeaux is a reserve, Subscriptions a pocket of the month");
    B.S.accounts=JSON.parse(save);B.S.settings.potNameFix=f;B.invalidate();}
    B.S.tx=B.S.tx.filter(t=>t.id!=="pc-pace");B.invalidate();}
   ok(B.newerOnline(null)===false,"update check: offline, no reload")}

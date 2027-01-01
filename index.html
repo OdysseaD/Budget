@@ -1803,11 +1803,16 @@ const otherSide=(id,acc,amount)=>S.tx.some(t=>t.id!==id&&t.acc===acc&&Math.abs(t
    uid) and lines whose uid was unknown went to Co-pro. Put each line on the account its uid names, then keep one per side. */
 /* one-time: the real Revolut names of the pockets (Ulysse's Revolut screens, 01/01/2027), matched by their December moves.
    Several were guessed wrongly: #82967f "Poche Vacanza" (first top-up = Vacanza plan) is the Spesa groceries envelope,
-   #d06250 "Poche commune Selma" is Cadeaux. Each renamed pocket keeps the category it served ("Sert pour"), Spesa → Groceries. */
+   #d06250 "Poche commune Selma" is Cadeaux (a reserve). Each renamed pocket keeps the category it served ("Sert pour"), Spesa → Groceries. */
 const POT_NAMES={"#82967f":"Spesa","#c04c7b":"Ristorante","#d280ed":"Shopping pocket","#decbee":"Vacanza pocket","#480817":"Casa Fond","#8d883a":"Co-pro","#d06250":"Cadeaux","#6a8635":"Subscriptions","#557611":"Risparmi","#5ec813":"Casa Pocket"};
-function potNameFix(){if(S.settings.potNameFix===1)return 0;S.settings.potNameFix=1;const PL=pocketLinks();let n=0;
+function potNameFix(){const v=S.settings.potNameFix||0;if(v>=2)return 0;S.settings.potNameFix=2;let n=0;
+  /* v2 (Ulysse, 01/01/2027): Subscriptions is a pocket of the month (pays the subscriptions), not a reserve */
+  const sub=S.accounts["#6a8635"];if(sub&&S.categories.some(c=>c.name==="Subscriptions"&&c.group!=="poches")&&!(Array.isArray(sub.cats)&&sub.cats.includes("Subscriptions"))){sub.cats=["Subscriptions"];n++}
+  /* Cadeaux is a reserve (sinking fund) filled each month, not the month's gift money: linked to no everyday category */
+  const cad=S.accounts["#d06250"];if(cad&&v>=1&&Array.isArray(cad.cats)&&cad.cats.length===1&&cad.cats[0]==="Cadeaux"){cad.cats=[];n++}
+  if(v>=1){if(n)invalidate();return n}const PL=pocketLinks();
   for(const [k,name] of Object.entries(POT_NAMES)){const a=S.accounts[k];if(!a||a.name===name)continue;
-    if(!Array.isArray(a.cats))a.cats=k==="#82967f"?(S.categories.some(c=>c.name==="Groceries")?["Groceries"]:[]):k==="#d06250"?S.categories.filter(c=>c.name==="Cadeaux").map(c=>c.name):(PL[k]||[]);
+    if(!Array.isArray(a.cats))a.cats=k==="#82967f"?(S.categories.some(c=>c.name==="Groceries")?["Groceries"]:[]):k==="#d06250"?[]:(PL[k]||[]);
     a.name=name;a.named=true;delete a.fromPlan;n++}
   if(n)invalidate();return n}
 function pocketDupFix(){if(S.settings.pocketDupFix===1)return 0;let n=0;
