@@ -1656,7 +1656,7 @@ function learnFix(){if(S.settings.prelevFix===3)return 0;let n=0;
     const nv=S.rules.find(r=>/SERVICE NAVIGO/.test(r.re));if(nv&&!/IDFM/.test(nv.re)){nv.re+="|IDFM";n++}
     if(n)ruleCache=null}catch(e){}
   S.settings.prelevFix=3;return n}
-function applyInbox(rows){let nOps=0,nCash=0,nFix=0,nPay=0;learnFix();pocketDupFix();
+function applyInbox(rows){let nOps=0,nCash=0,nFix=0,nPay=0;learnFix();pocketDupFix();potNameFix();
   for(const row of rows){const pl=row.payload||{};
     if(row.kind==="operations"&&row.created_at&&!(S.settings.macSyncAt>row.created_at))S.settings.macSyncAt=row.created_at; /* the Mac's own fetch takes its part of the day too */
     /* balances as the bank gives them (Mac fetch): {at, soldes:{"<account label>":amount}, dates:{"<account label>":"YYYY-MM-DD" read on}} */
@@ -1687,7 +1687,7 @@ async function inboxCheck(force){
     const x=r&&!r.error&&(r.data||[])[0];if(x&&x.payload&&x.payload.text!=null){const P=noteDiff(String(x.payload.text));if(P.add.length){addNoteItems(P.add);nCash+=P.add.length}nFix+=P.fixed}S.settings.noteFix=2}catch(e){}}
   if(rows.some(r=>r.kind==="liquide"))S.settings.noteFix=2;
   /* once: Apple Pay payments made abroad before amounts in other currencies were understood (25 kr. read as 25 €) */
-  if(learnFix()+pocketDupFix())commit();
+  if(learnFix()+pocketDupFix()+potNameFix())commit();
   if(S.settings.fxFix!==1){try{const P=S.tx.filter(t=>t.src==="applepay"&&t.pending&&!t.fx&&/^pay:\d+$/.test(t.id));let n=0;
     if(P.length){const r=await C.sb.from("budget_inbox").select("id,payload,created_at").eq("kind","paiement").in("id",P.map(t=>+t.id.slice(4)));
       if(r.error)throw r.error;for(const row of r.data||[]){const f=payTx(row),t=f&&f.fx&&P.find(x=>x.id===f.id);if(t){t.amount=f.amount;t.fx=f.fx;n++}}}
@@ -1801,6 +1801,15 @@ const baseId=id=>String(id).replace(/\|[0-9a-z]{6}$/i,"");
 const otherSide=(id,acc,amount)=>S.tx.some(t=>t.id!==id&&t.acc===acc&&Math.abs(t.amount-amount)<0.005&&baseId(t.id)===baseId(id)&&t.id!==baseId(id));
 /* one-time: after Revolut's 02/12 migration and the new consent, the other side of a move was filed twice (old and new pocket
    uid) and lines whose uid was unknown went to Co-pro. Put each line on the account its uid names, then keep one per side. */
+/* one-time: the real Revolut names of the pockets (Ulysse's Revolut screens, 01/01/2027), matched by their December moves.
+   Several were guessed wrongly: #82967f "Poche Vacanza" (first top-up = Vacanza plan) is the Spesa groceries envelope,
+   #d06250 "Poche commune Selma" is Cadeaux. Each renamed pocket keeps the category it served ("Sert pour"), Spesa → Groceries. */
+const POT_NAMES={"#82967f":"Spesa","#c04c7b":"Ristorante","#d280ed":"Shopping pocket","#decbee":"Vacanza pocket","#480817":"Casa Fond","#8d883a":"Co-pro","#d06250":"Cadeaux","#6a8635":"Subscriptions","#557611":"Risparmi","#5ec813":"Casa Pocket"};
+function potNameFix(){if(S.settings.potNameFix===1)return 0;S.settings.potNameFix=1;const PL=pocketLinks();let n=0;
+  for(const [k,name] of Object.entries(POT_NAMES)){const a=S.accounts[k];if(!a||a.name===name)continue;
+    if(!Array.isArray(a.cats))a.cats=k==="#82967f"?(S.categories.some(c=>c.name==="Groceries")?["Groceries"]:[]):k==="#d06250"?S.categories.filter(c=>c.name==="Cadeaux").map(c=>c.name):(PL[k]||[]);
+    a.name=name;a.named=true;delete a.fromPlan;n++}
+  if(n)invalidate();return n}
 function pocketDupFix(){if(S.settings.pocketDupFix===1)return 0;let n=0;
   try{const M=S.settings.ebAcc||{},uids=Object.keys(M).filter(u=>/^[0-9a-f-]{36}$/i.test(u));
     for(const u of uids){const k=uidAcc(u);if(k&&M[u]!==k){M[u]=k;n++}}
@@ -1954,7 +1963,7 @@ const newerOnline=t=>!!t&&ME.length>1000&&!t.includes(ME);
     const last=+(sessionStorage.getItem("budget.upd")||0);if(Date.now()-last<120000)return; /* never loop */
     sessionStorage.setItem("budget.upd",String(Date.now()));location.replace(location.pathname+"?v="+Date.now()+location.hash)};
   check();setInterval(check,600000);document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")check()})})();
-window.__budget={C,sgRoom,pocketLinks,pocketBal,envelopeLeft,isEnvelope,pocketDupFix,ebAcc,planOf,budgetRows,learnFix,merchant,goodMerch,newerOnline,applyInbox,autoExcel,exportLines,render,autoCover,dLong,ebTx,splitInfo,syncStale,savAsk,bilanOf,liveMonths,monthFlow,flowOf,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,autoPockets,isUpcoming,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck,horizonsLine,savReserve,projectPlan};
+window.__budget={C,potNameFix,sgRoom,pocketLinks,pocketBal,envelopeLeft,isEnvelope,pocketDupFix,ebAcc,planOf,budgetRows,learnFix,merchant,goodMerch,newerOnline,applyInbox,autoExcel,exportLines,render,autoCover,dLong,ebTx,splitInfo,syncStale,savAsk,bilanOf,liveMonths,monthFlow,flowOf,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,autoPockets,isUpcoming,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck,horizonsLine,savReserve,projectPlan};
 })();
 </script>
 </body>
