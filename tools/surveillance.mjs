@@ -87,6 +87,9 @@ if (bilanYm) view.bilan = await page.evaluate((ym) => {
   const poches_appli = {};
   for (const o of ops) if (o.d.slice(0, 7) === ym && o.amount < 0 && o.cat !== "Interne") { const who = o.via !== "Salaire" ? o.via : o.pocketCover ? (S.accounts[o.pocketCover.acc] || {}).name || o.pocketCover.acc : null;
     if (who) poches_appli[who] = r2((poches_appli[who] || 0) + (o.via !== "Salaire" ? -o.amount : Math.min(Number(o.pocketCover.amount) || 0, -o.amount))) }
+  /* every line of the month with the kind of account it sits on, for the money-flow picture (visu-flux) */
+  const flux_ops = ops.filter((o) => o.d.slice(0, 7) === ym).map((o) => { const a = S.accounts[o.acc] || {};
+    return [o.d, r2(o.amount), o.cat || "", a.type === "card" ? "carte" : o.acc === "liquide" ? "liquide" : a.bank === "sg" ? "sg" : a.type === "main" ? "revolut" : a.type === "shared" ? "commune" : "poche", a.name || "", String(o.label || "").slice(0, 40)] });
   const autres = ops.filter((o) => o.d.slice(0, 7) === ym && o.amount < 0 && (!o.cat || o.cat === "Autres")).map(line);
   /* fixed costs month by month over the last 12 months: shows what is quarterly or yearly */
   const lo = `${y - 1}-${String(m).padStart(2, "0")}`, fixesNames = S.categories.filter((c) => c.group === "fixes").map((c) => c.name);
@@ -99,7 +102,7 @@ if (bilanYm) view.bilan = await page.evaluate((ym) => {
   const fl = B.monthFlow(ym);
   return { mois: ym, suivant: nx, lignes, vie: T.vie, fixes: T.fixes, flux: fl,
     resume: { revenus: bil.income, depenses: bil.spent, epargne_nette: bil.total, assurance_vie_marches: bil.avGain, poches: bil.pockets },
-    grosses_depenses: grosses, operations, poches_reel, poches_appli, non_classees: autres, charges_fixes_12_mois: fixes12, syndic, historique_mois: mois,
+    grosses_depenses: grosses, operations, poches_reel, poches_appli, flux_ops, non_classees: autres, charges_fixes_12_mois: fixes12, syndic, historique_mois: mois,
     proposition_mois_suivant: B.prepRows(nx).map((r) => ({ cat: r.name, prevu_avant: r.plan, moyenne_3_mois: r.avg, proposition: r.prop })),
     deja_pris_mois_suivant: B.prepBase(nx), projets: S.projects, epargne_releves: (S.savings || []).slice(-3), dernier_salaire: ops.filter((o) => o.cat === "Salaire" && o.amount > 500).map((o) => `${o.d} ${o.amount}`).sort().slice(-3) };
 }, bilanYm);
