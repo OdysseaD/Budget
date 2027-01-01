@@ -315,6 +315,7 @@ function load(){
 function persist(skipFile,noCloud){
   invalidate();
   if(S.readOnly)return;
+  if(!noCloud&&!applyingRemote)chanKeyMake(); /* the key for agreed settings rides with the first save that goes online */
   if(S.storageOk){try{localStorage.setItem(STORE_KEY,JSON.stringify(dataObj()))}catch(e){S.storageOk=false;toast("Impossible d'enregistrer dans le navigateur.")}}
   if(!skipFile)autoSave();
   if(!noCloud&&!applyingRemote)cloudDirty();
@@ -334,7 +335,7 @@ function autoPockets(){let ch=false;
     const ym=(t.date||t.vdate).slice(0,7),C=S.categories.filter(c=>!BASE_HORS.includes(c.name)&&Math.abs(budgetOf(ym,c.name)-t.amount)<0.005);
     if(C.length===1&&!taken.has(norm(C[0].name))){a.name=C[0].name;a.fromPlan=true;taken.add(norm(a.name));ch=true}}
   if(ch)invalidate();return ch}
-function commit(){autoPockets();payReconcile();autoCover();monthEnds();chanKeyMake();persist();render()}
+function commit(){autoPockets();payReconcile();autoCover();monthEnds();persist();render()}
 window.addEventListener("storage",e=>{
   if(e.key!==STORE_KEY||!e.newValue)return;
   try{const d=JSON.parse(e.newValue);if((d.version||1)>DATA_VERSION)S.readOnly="newer";else applyData(migrate(d))}catch(err){return}
