@@ -334,7 +334,7 @@ function autoPockets(){let ch=false;
     const ym=(t.date||t.vdate).slice(0,7),C=S.categories.filter(c=>!BASE_HORS.includes(c.name)&&Math.abs(budgetOf(ym,c.name)-t.amount)<0.005);
     if(C.length===1&&!taken.has(norm(C[0].name))){a.name=C[0].name;a.fromPlan=true;taken.add(norm(a.name));ch=true}}
   if(ch)invalidate();return ch}
-function commit(){autoPockets();payReconcile();autoCover();monthEnds();persist();render()}
+function commit(){autoPockets();payReconcile();autoCover();monthEnds();chanKeyMake();persist();render()}
 window.addEventListener("storage",e=>{
   if(e.key!==STORE_KEY||!e.newValue)return;
   try{const d=JSON.parse(e.newValue);if((d.version||1)>DATA_VERSION)S.readOnly="newer";else applyData(migrate(d))}catch(err){return}
@@ -818,7 +818,9 @@ function splitInfo(){const si=salaryInfo(),sal=si.last;if(!sal||diffDays(sal.d,T
   const PL=pocketLinks(),seen=new Set();
   for(const l of lines){const ks=Object.keys(PL).filter(k=>PL[k].includes(l.name));if(!isEnvelope(l.name)||!ks.length)continue;
     l.acc=ks[0];l.already=r2(ks.reduce((x,k)=>x+num(pocketBal(k,from)),0));l.amount=r2(Math.max(0,l.amount-l.already))}
-  for(const [k,cats] of Object.entries(PL)){const cs=cats.filter(c=>isEnvelope(c)&&catGroup(c)!=="poches"&&!seen.has(c));const b=pocketBal(k,from);if(!cs.length||b==null)continue;cs.forEach(c=>seen.add(c));
+  /* a pocket that already has its own line in the plan ("Poche Subscriptions") is not asked a second time */
+  const own=new Set(lines.map(l=>norm(l.name).replace(/^POCHE /,"")));
+  for(const [k,cats] of Object.entries(PL)){const cs=cats.filter(c=>isEnvelope(c)&&catGroup(c)!=="poches"&&!seen.has(c));const b=pocketBal(k,from);if(!cs.length||b==null||own.has(norm(S.accounts[k].name).replace(/^POCHE /,"")))continue;cs.forEach(c=>seen.add(c));
     const plan=r2(cs.reduce((x,c)=>x+budgetOf(ym,c),0));if(plan<=0)continue;
     lines.push({name:S.accounts[k].name,plan,proj:0,projNames:[],acc:k,already:b,amount:r2(Math.max(0,plan-b)),forCats:cs})}
   for(const l of lines){const acc=l.acc?[l.acc]:Object.entries(S.accounts).find(([k,a])=>(a.type==="pocket"||a.type==="shared")&&norm(a.name).replace(/^POCHE /,"")===norm(l.name).replace(/^POCHE /,""));
@@ -1018,7 +1020,9 @@ function prepRevolut(ym,B,vals,extra,salary){const lines=[],need={},PL=pocketLin
      was used before; fixed costs and savings keep the share learned from where they were paid */
   const shOf=(name,group)=>linked.has(name)||group==="vie"||catGroup(name)==="vie"?1:revShare(name,group,ym);
   const add=(name,group,amount,lbl)=>{const sh=shOf(name,group),x=r2(num(amount)*sh);need[name]=r2((need[name]||0)+x);if(x>=1)lines.push({name:lbl||name,amount:x,part:sh<.99})};
-  for(const f of B.fixes)add(f.name,"fixes",f.amount);
+  /* a cost paid by a pocket that has its own top-up line ("Poche Subscriptions") is sent once, through that line */
+  const own=new Set(S.categories.filter(c=>c.group==="poches").map(c=>norm(c.name).replace(/^POCHE /,""))),viaOwn=n=>Object.keys(PL).some(k=>PL[k].includes(n)&&S.accounts[k]&&own.has(norm(S.accounts[k].name).replace(/^POCHE /,"")));
+  for(const f of B.fixes)if(!viaOwn(f.name))add(f.name,"fixes",f.amount);
   for(const f of B.sets.concat(B.shared||[])){const c=S.categories.find(c=>c.name===f.name)||{};add(f.name,c.group||"poches",f.amount)}
   for(const p of B.projects)if(!p.shifted&&p.amount>0)lines.push({name:p.name,amount:r2(p.amount),proj:true});
   let vie=0;const V={...vals};if(extra&&extra.amount>0)V[extra.cat]=num(V[extra.cat])+num(extra.amount);
@@ -1698,6 +1702,28 @@ function applyInbox(rows){let nOps=0,nCash=0,nFix=0,nPay=0;learnFix();pocketDupF
     if(row.kind==="paiement"){const t=payTx(row);if(t){paySeen(t.id);if(!S.tx.some(x=>x.id===t.id)){S.tx.push(t);nPay++}}}
     if(row.kind==="liquide"&&pl.text!=null){const P=noteDiff(String(pl.text));if(P.add.length){addNoteItems(P.add);nCash+=P.add.length}if(P.fixed)nFix+=P.fixed;S.settings.noteSeen=row.created_at}}
   return {nOps,nCash,nFix,nPay}}
+/* ================= what was agreed in the project chat, put into the app =================
+   The morning check can read a sealed copy of your data but cannot write in it. When something is agreed with Claude
+   (a month's budget…), the check publishes an order in reglages.json next to the app, encrypted with a key that only your
+   data holds (settings.chanKey, made at the first save; anyone else sees noise). The app applies each order once, and only where
+   the value is still the one the check saw: whatever you changed yourself in the meantime stays as you left it. */
+const b64=u=>btoa(String.fromCharCode(...u)),unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+function chanKeyMake(){if(S.settings.chanKey||!(self.crypto&&crypto.getRandomValues))return 0;const b=new Uint8Array(32);crypto.getRandomValues(b);S.settings.chanKey=b64(b);return 1}
+async function orderOpen(o,key){const k=await crypto.subtle.importKey("raw",unb64(key),"AES-GCM",false,["decrypt"]);
+  return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64(o.iv)},k,unb64(o.data))))}
+/* p = {budgets:{ym:{category:[seen,new]}}, proj:{ym:{projectId:[seen,new]}}, msg} */
+function orderApply(p){let n=0;const skip=[],same=(a,b)=>Math.abs(num(a)-num(b))<0.005;
+  for(const [ym,b] of Object.entries(p.budgets||{}))for(const [c,[from,to]] of Object.entries(b||{})){const cur=budgetOf(ym,c);
+    if(same(cur,to))continue;if(same(cur,from)){(S.budgets[ym]||(S.budgets[ym]={}))[c]=num(to);n++}else skip.push(c)}
+  for(const [ym,pj] of Object.entries(p.proj||{})){const st=((S.settings.prep||{})[ym]||{}).answers;if(!st)continue;const a=st.proj||(st.proj={});
+    for(const [id,[from,to]] of Object.entries(pj||{})){if(same(a[id],to))continue;if(same(a[id],from)){a[id]=num(to);n++}else skip.push(id)}}
+  return {n,skip}}
+async function ordersCheck(){if(!(self.crypto&&crypto.subtle)||!S.settings.chanKey)return 0;let L;
+  try{const r=await fetch("./reglages.json?t="+Date.now(),{cache:"no-store"});if(!r.ok)return 0;L=(await r.json()).orders||[]}catch(e){return 0}
+  const done=S.settings.chanDone||(S.settings.chanDone={}),msgs=[];let ch=0;
+  for(const o of L){if(!o||!o.id||done[o.id])continue;let p;try{p=await orderOpen(o,S.settings.chanKey)}catch(e){continue} /* made for other data */
+    const R=orderApply(p);done[o.id]={at:new Date().toISOString(),n:R.n,skip:R.skip};ch++;if(R.n&&p.msg)msgs.push(p.msg)}
+  if(ch){commit();if(msgs.length)toast(msgs.join(" · "))}return ch}
 let inboxAt=0;
 async function inboxCheck(force){
   if(!C.sb||!C.user||S.readOnly||C.state!=="ok"||C.busy)return;if(!force&&Date.now()-inboxAt<60000)return;inboxAt=Date.now();
@@ -1715,6 +1741,7 @@ async function inboxCheck(force){
   if(rows.some(r=>r.kind==="liquide"))S.settings.noteFix=2;
   /* once: Apple Pay payments made abroad before amounts in other currencies were understood (25 kr. read as 25 €) */
   if(learnFix()+pocketDupFix()+potNameFix())commit();
+  await ordersCheck();
   if(S.settings.fxFix!==1){try{const P=S.tx.filter(t=>t.src==="applepay"&&t.pending&&!t.fx&&/^pay:\d+$/.test(t.id));let n=0;
     if(P.length){const r=await C.sb.from("budget_inbox").select("id,payload,created_at").eq("kind","paiement").in("id",P.map(t=>+t.id.slice(4)));
       if(r.error)throw r.error;for(const row of r.data||[]){const f=payTx(row),t=f&&f.fx&&P.find(x=>x.id===f.id);if(t){t.amount=f.amount;t.fx=f.fx;n++}}}
@@ -1995,7 +2022,7 @@ const newerOnline=t=>!!t&&ME.length>1000&&!t.includes(ME);
     const last=+(sessionStorage.getItem("budget.upd")||0);if(Date.now()-last<120000)return; /* never loop */
     sessionStorage.setItem("budget.upd",String(Date.now()));location.replace(location.pathname+"?v="+Date.now()+location.hash)};
   check();setInterval(check,600000);document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")check()})})();
-window.__budget={C,comIn,monthEnds,potNameFix,sgRoom,pocketLinks,pocketBal,envelopeLeft,isEnvelope,pocketDupFix,ebAcc,planOf,budgetRows,learnFix,merchant,goodMerch,newerOnline,applyInbox,autoExcel,exportLines,render,autoCover,dLong,ebTx,splitInfo,syncStale,savAsk,bilanOf,liveMonths,monthFlow,flowOf,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,autoPockets,isUpcoming,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck,horizonsLine,savReserve,projectPlan};
+window.__budget={C,chanKeyMake,orderOpen,orderApply,ordersCheck,comIn,monthEnds,potNameFix,sgRoom,pocketLinks,pocketBal,envelopeLeft,isEnvelope,pocketDupFix,ebAcc,planOf,budgetRows,learnFix,merchant,goodMerch,newerOnline,applyInbox,autoExcel,exportLines,render,autoCover,dLong,ebTx,splitInfo,syncStale,savAsk,bilanOf,liveMonths,monthFlow,flowOf,prepRevolut,isSharedCat,prepBase,prepRows,prepTarget,invalidate,pocketOuts,coverCands,autoPockets,isUpcoming,linkCover,levelOf,payTx,payReconcile,taxOf,taxCheck,monthSeries,S,allOps,monthTrack,treasuryNow,classify,planMerge,parseNote,planNote,exportRows,projectsForMonth,inboxCheck,horizonsLine,savReserve,projectPlan};
 })();
 </script>
 </body>

@@ -77,7 +77,7 @@ const view = await page.evaluate((inbox) => {
       if (Math.abs(spentRows - F.spent) > 0.01) coh.push(`${m} : dépensé ${F.spent} ≠ somme des catégories ${spentRows}`);
       if (Math.abs(r2(F.sal + F.other - F.vie - F.poches - F.av) - F.reste) > 0.01) coh.push(`${m} : « ce que ton salaire a absorbé » ne se recoupe pas`); }
   } catch (e) { coh.push("recoupements impossibles : " + e.message); }
-  return { waiting, filed, treasury: B.treasuryNow(), today: txt("tab-today"), date: txt("today"), prelevements, coherence: coh };
+  return { waiting, filed, treasury: B.treasuryNow(), today: txt("tab-today"), date: txt("today"), prelevements, coherence: coh, reglages: { cle: !!B.S.settings.chanKey, faits: B.S.settings.chanDone || {} } };
 }, copy.inbox || []);
 await browser.close(); srv.close();
 
@@ -91,6 +91,15 @@ if (ageH(copy.updated_at) > 48) flags.push(`appli pas ouverte depuis ${Math.roun
 for (const w of ["pas relue", "n'a rien apporté", "injoignable", "Reconnecte-toi", "Aucune nouvelle opération SG"]) if ((view.today || "").includes(w)) flags.push(`message d'alerte à l'écran : « ${w} »`);
 for (const c of view.coherence || []) flags.push("cohérence : " + c);
 if (errors.length) flags.push(`erreurs dans l'appli : ${errors.slice(0, 3).join(" | ")}`);
+/* orders agreed in the project chat (reglages.json): one the app has not applied a day after it was published = look why */
+try {
+  const pub = JSON.parse(readFileSync(join(root, "reglages.json"), "utf8")).orders || [];
+  view.reglages.publies = pub.map((o) => o.id);
+  if (!view.reglages.cle) flags.push("réglages : pas encore de clé dans les données (appli pas ouverte avec la dernière version)");
+  for (const o of pub) { const f = view.reglages.faits[o.id];
+    if (!f && ageH(o.at + "T12:00:00Z") > 24) flags.push(`réglage « ${o.id} » publié le ${o.at} pas encore appliqué`);
+    if (f && f.skip && f.skip.length) flags.push(`réglage « ${o.id} » : laissé tel quel car déjà changé par Ulysse : ${f.skip.join(", ")}`); }
+} catch {}
 const out = { copie_du: copy.at, donnees_enregistrees_le: copy.updated_at, rev: copy.rev, ...view, erreurs: errors, alertes_controle: flags };
 const s = JSON.stringify(out, null, 1);
 if (outAt > 0) writeFileSync(process.argv[outAt + 1], s);
