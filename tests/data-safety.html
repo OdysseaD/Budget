@@ -648,6 +648,14 @@ function fakeSB(store){
    ok(R1.wanted===R0-100&&R1.lines.some(l=>l.adj&&l.amount===-100),"orders: money agreed to come back from a reserve is sent that much less from SG ("+R0+" → "+R1.wanted+")");delete S.settings.revAdj;}
   {const P0=S.settings.prep;S.settings.prep={"2031-05":{done:true,answers:{other:89}}};const a=B.orderApply({other:{"2031-05":[89,0]}}),b=B.orderApply({other:{"2031-05":[50,10]}});
    ok(a.n===1&&S.settings.prep["2031-05"].answers.other===0&&b.n===0&&b.skip.length===1,"orders: other income of a month corrected only if unchanged");S.settings.prep=P0;if(!P0)delete S.settings.prep;}
+  {const M0=S.months.length,H0=S.history.length;S.months.push({mois:"2031-02",reste_sur_salaire:7});S.history.push({mois:"2031-02",categorie:"Culture",groupe:"vie",reel:5,budget:5});
+   const imp={months:[{mois:"2031-01",salaire:10,reste_sur_salaire:1},{mois:"2031-02",reste_sur_salaire:99}],history:[{mois:"2031-01",categorie:"Culture",groupe:"vie",reel:3,budget:4},{mois:"2031-02",categorie:"Culture",groupe:"vie",reel:99,budget:99}]};
+   const a=B.orderApply(imp),b=B.orderApply(imp);
+   ok(a.n===2&&b.n===0&&S.months.find(m=>m.mois==="2031-02").reste_sur_salaire===7&&S.history.filter(h=>h.mois==="2031-02").length===1&&S.months.some(m=>m.mois==="2031-01"),"orders: past months from the Excel are added once, never over a month the app already has");
+   S.months.splice(M0);S.history.splice(H0);
+   S.settings.chanDone={t3:{at:"x",n:0,skip:[],v:2}};const o3=await seal({id:"t3",months:[{mois:"2031-03",reste_sur_salaire:2}]},S.settings.chanKey);
+   const f1=w.fetch;w.fetch=async()=>({ok:true,json:async()=>({orders:[o3]})});await B.ordersCheck();w.fetch=f1;
+   ok(S.months.some(m=>m.mois==="2031-03")&&S.settings.chanDone.t3.v===3,"orders: past months in an order already read by an older version are still added");S.months.splice(M0);}
   delete S.budgets["2031-05"];delete S.settings.chanDone;B.invalidate();}
  // savings total: the savings pockets are read from the bank at month end, not copied from the previous snapshot
  {const B=w.__budget,S=B.S,A0=JSON.stringify(S.accounts),BB0=S.settings.bankBal,SV0=S.savings,F0=S.settings.savFix,n0=S.tx.length;
